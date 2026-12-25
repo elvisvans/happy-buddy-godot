@@ -1,24 +1,16 @@
-# Chacha's Happy Buddy (Godot 4 Edition)
+# Chacha's Happy Buddy — Wool-Felt Toy World (Godot 4.8)
 
-Rebuilt from scratch in **Godot 4.8** for toddlers (~3 years old) to tap and play on **iPad** and Web browsers!
+Rebuilt from scratch in **Godot 4.8** in a warm handcrafted **Wool-Felt Toy World (毛氈玩具風)** aesthetic inspired by *Yoshi's Woolly World* — playable directly on **iPad / Web** AND as a **standalone Windows `.exe`**!
 
-- **Play online (GitHub Pages):** https://elvisvans.github.io/happy-buddy-godot/
+- **Play online (GitHub Pages / iPad Safari):** https://elvisvans.github.io/happy-buddy-godot/
+- **Download Windows Standalone `.exe`:** [GitHub Releases](https://github.com/elvisvans/happy-buddy-godot/releases/latest)
 - **Original HTML/JS version (unchanged):** https://github.com/elvisvans/happy-buddy
 
-## Features
-- **Choose Buddy (選夥伴):** 7 cute animal friends — Bunny, Cat, Dog, Axolotl, Baby Shark, Bear, and Pig (tap your buddy to say hello!).
-- **Choose Topic (選主題):** 15 topics including All, Food, Feelings, Colors, Numbers 1–20 (with counting, addition, subtraction & clock visuals), Animals, Shapes & Patterns, Home, Playground, Clothes, Animal Treats, Body & Sky, Logic, ABC Phonics, and Read Words.
-- **3 Game Modes (三種模式):**
-  - **Daily Play (每日挑戰):** Configurable 5/10/15/20 questions with score bar, daily streak, and prize unlocks.
-  - **Practice (自由練習):** Endless stress-free play with quick Friend / Topic / Level switching.
-  - **Find It (找東西):** 9 illustrated rooms (Home, Playground, Kitchen, Closet, Street, Picnic, Weather, Classroom, Zoo) with gentle hints.
-- **3 Difficulty Levels (三個難度):** Easy (2 choices / 4 room items), Medium (3 choices / 6 room items), and Advanced (4 choices + harder questions / 8 room items).
-- **Sticker Book (貼紙簿):** 29 unlockable stickers across 3 books with full-screen viewer.
-- **Song Book (歌曲庫):** 6 free background tracks + 8 unlockable songs with play/stop controls.
-- **Bilingual ZH / EN (中文／英文切換):** One-tap switch between Traditional Chinese (`繁體中文`), English, and Bilingual (`中英雙語`), plus Simplified Chinese (`简体中文`), Mandarin / Cantonese voice selection, and Web Speech TTS.
-- **iPad-Friendly UX:** Large rounded touch targets, warm pastel palette, forgiving hint animations, parent gate (1→2→3) for Settings & Reset, and single-threaded Godot Web export compatible with GitHub Pages & iPad Safari.
-
-## Exporting Web Build
-1. Open the project in **Godot 4.8** (GL Compatibility renderer).
-2. Ensure Web export templates are installed.
-3. Export the `Web` preset to `docs/index.html`, and copy `web/hb-bridge.js`, `assets/icons/apple-touch-icon.png`, `assets/music/*.mp3`, and `assets/unlock-music/*.mp3` into `docs/`.
+## What Makes This Edition Special (Godot Engine Showcase)
+- **Handcrafted Wool-Felt Diorama World:** Living sunlit meadow, cozy stitched playroom with arched window & braided wool rug, and 9 wool-felt Find rooms enhanced by custom Godot shaders (`sunbeam_atmosphere.gdshader`, `felt_fabric.gdshader`, `felt_applique.gdshader`, `felt_plush.gdshader`, `felt_wipe.gdshader`).
+- **7 Living Wool-Felt Plush Buddies:** Needle-felted Bunny, Cat, Dog, and Axolotl plus procedural plush-shaded Baby Shark, Bear, and Pig with breathing motion, blinking bead eyes, dynamic emotion overlays, and soft ground shadows.
+- **Parabolic Item-Fly-to-Buddy Animations:** Tapping the right answer launches the felt item in a playful arc straight into your buddy's paws, triggering munch/splash/heart/sleep reaction particles and a flying score star.
+- **Spatial Find-It Treasure Hunt:** Items rest naturally as die-cut cream-bordered felt appliqués on shelves, rugs, counters, and hills—with pulsing golden felt-aura hints on wrong taps.
+- **Tap-to-Open Wool-Felt Gift Box:** Completing a Daily or Find round spawns a shaking glowing wool-felt gift box for kids to tap open in a shower of confetti.
+- **Interactive Magic Touch & Sky Toys:** Tapping anywhere on screen spawns stitched pastel ripples & sparkles; tapping the meadow Sun or Clouds triggers playful surprises.
+- **Complete Core Gameplay:** 7 Buddies, 15 Topics, 3 Modes (Daily / Practice / Find), 9 Rooms, 3 Difficulties, 29 Stickers across 3 Books, 6 Free BGM + 8 Unlockable Songs, ZH / EN / Bilingual toggle (Trad/Simp + Mandarin/Cantonese TTS), and 1→2→3 Parent Gate.

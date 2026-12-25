@@ -231,6 +231,7 @@ const UI_STRINGS := {
 	"great_friend": {"en": "You're a super helper!", "zh": "你是最棒的小幫手！"},
 	"new_sticker": {"en": "New sticker unlocked!", "zh": "解鎖新貼紙啦！"},
 	"new_song": {"en": "New song unlocked!", "zh": "解鎖新歌曲啦！"},
+	"tap_open_gift": {"en": "Tap the gift box to open!", "zh": "點一點打開驚喜禮物盒！"},
 	"keep_trying_prize": {"en": "Get %d+ right to unlock a new prize!", "zh": "答對 %d 題以上就能解鎖新獎品喔！"},
 	"all_prizes_done": {"en": "You unlocked every sticker and song!", "zh": "所有貼紙和歌曲都收集完啦！"},
 	"btn_play_again": {"en": "Play Again", "zh": "再玩一次"},

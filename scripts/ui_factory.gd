@@ -1,24 +1,26 @@
 class_name UIFactory
 extends RefCounted
 
+# Handcrafted Wool-Felt Toy UI Factory (stitched patchwork cushions, felt appliqué icons, elastic bounce)
+
 const COL_BG := Color("#b8e0d2")
-const COL_BG_DEEP := Color("#8ecfb8")
 const COL_ROOM := Color("#fff6e8")
-const COL_FLOOR := Color("#f0d9b5")
-const COL_CREAM := Color("#fffaf3")
-const COL_INK := Color("#3d2c29")
-const COL_INK_SOFT := Color("#6b534e")
-const COL_PINK := Color("#ffb4c8")
-const COL_YELLOW := Color("#ffe066")
-const COL_ORANGE := Color("#ffb347")
-const COL_BLUE := Color("#a8d8ff")
-const COL_GREEN := Color("#9be7a8")
-const COL_GREEN_DEEP := Color("#43b567")
-const COL_PURPLE := Color("#d4b8ff")
-const COL_RED_SOFT := Color("#ff9aa2")
-const COL_SHADOW := Color(0.24, 0.17, 0.16, 0.16)
+const COL_CREAM := Color("#fcf4e6")
+const COL_INK := Color("#463128")
+const COL_INK_SOFT := Color("#74584b")
+const COL_PINK := Color("#f9b4c4")
+const COL_YELLOW := Color("#fce077")
+const COL_ORANGE := Color("#f5a65b")
+const COL_BLUE := Color("#a8d7f5")
+const COL_GREEN := Color("#a8e3b3")
+const COL_GREEN_DEEP := Color("#4ea96b")
+const COL_PURPLE := Color("#d7bef5")
+const COL_RED_SOFT := Color("#f2969c")
+const COL_SHADOW := Color(0.28, 0.19, 0.14, 0.22)
 
 static var _tex_cache: Dictionary = {}
+static var _fabric_mat: ShaderMaterial = null
+static var _applique_shader: Shader = null
 
 static func load_tex(path: String) -> Texture2D:
 	if path == "":
@@ -32,36 +34,61 @@ static func load_tex(path: String) -> Texture2D:
 			return t
 	return null
 
+static func get_fabric_mat() -> ShaderMaterial:
+	if _fabric_mat == null:
+		var sh := load("res://shaders/felt_fabric.gdshader") as Shader
+		if sh:
+			_fabric_mat = ShaderMaterial.new()
+			_fabric_mat.shader = sh
+	return _fabric_mat
+
+static func make_applique_mat(border_px: float = 4.8) -> ShaderMaterial:
+	if _applique_shader == null:
+		_applique_shader = load("res://shaders/felt_applique.gdshader") as Shader
+	if _applique_shader == null:
+		return null
+	var m := ShaderMaterial.new()
+	m.shader = _applique_shader
+	m.set_shader_parameter("border_px", border_px)
+	m.set_shader_parameter("hint_glow", 0.0)
+	return m
+
+# Plush 3D wool-felt cushion StyleBox (thick tactile bottom lip + soft cream rim)
 static func make_box(
 	bg: Color,
-	radius: int = 24,
-	border_width: int = 0,
-	border_col: Color = Color(0, 0, 0, 0),
-	shadow_y: int = 6,
-	pad_x: int = 16,
-	pad_y: int = 12
+	radius: int = 26,
+	border_width: int = 3,
+	border_col: Color = Color(0.32, 0.21, 0.16, 0.16),
+	shadow_y: int = 7,
+	pad_x: int = 18,
+	pad_y: int = 12,
+	cushion_lip: int = 5
 ) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.set_corner_radius_all(radius)
-	if border_width > 0:
-		sb.set_border_width_all(border_width)
-		sb.border_color = border_col
+	if border_width > 0 or cushion_lip > 0:
+		sb.border_width_left = border_width
+		sb.border_width_right = border_width
+		sb.border_width_top = border_width
+		sb.border_width_bottom = maxi(border_width, cushion_lip)
+		sb.border_color = border_col if border_col.a > 0.05 else bg.darkened(0.20)
 	if shadow_y > 0:
 		sb.shadow_color = COL_SHADOW
-		sb.shadow_size = 2
+		sb.shadow_size = 5
 		sb.shadow_offset = Vector2(0, shadow_y)
 	sb.content_margin_left = pad_x
 	sb.content_margin_right = pad_x
 	sb.content_margin_top = pad_y
-	sb.content_margin_bottom = pad_y
+	sb.content_margin_bottom = pad_y + maxi(0, cushion_lip - border_width)
 	return sb
 
-static func style_button(btn: Button, bg: Color, radius: int = 28, border_col: Color = Color(0.24, 0.17, 0.16, 0.10), font_size: int = 22, shadow_y: int = 6) -> void:
-	var normal := make_box(bg, radius, 3, border_col, shadow_y, 18, 12)
-	var hover := make_box(bg.lightened(0.06), radius, 3, border_col, shadow_y, 18, 12)
-	var pressed := make_box(bg.darkened(0.05), radius, 3, border_col, 2, 18, 14)
-	var disabled := make_box(bg.lerp(Color(0.9, 0.9, 0.9), 0.35), radius, 3, border_col, 2, 18, 12)
+static func style_button(btn: Button, bg: Color, radius: int = 28, border_col: Color = Color(0, 0, 0, 0), font_size: int = 22, shadow_y: int = 7, add_stitches: bool = true) -> void:
+	var lip_col := border_col if border_col.a > 0.12 else bg.darkened(0.22)
+	var normal := make_box(bg, radius, 3, lip_col, shadow_y, 18, 12, 6)
+	var hover := make_box(bg.lightened(0.05), radius, 3, lip_col, shadow_y + 1, 18, 12, 6)
+	var pressed := make_box(bg.darkened(0.04), radius, 3, lip_col, 2, 18, 15, 2)
+	var disabled := make_box(bg.lerp(Color(0.92, 0.89, 0.85), 0.42), radius, 3, lip_col.lerp(Color.GRAY, 0.4), 2, 18, 12, 3)
 	btn.add_theme_stylebox_override("normal", normal)
 	btn.add_theme_stylebox_override("hover", hover)
 	btn.add_theme_stylebox_override("pressed", pressed)
@@ -73,11 +100,38 @@ static func style_button(btn: Button, bg: Color, radius: int = 28, border_col: C
 	btn.add_theme_color_override("font_disabled_color", COL_INK_SOFT)
 	btn.add_theme_font_size_override("font_size", font_size)
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.material = get_fabric_mat()
+
+	# Add subtle hand-stitched dashed embroidery seam inside the wool-felt patch!
+	if add_stitches:
+		var old := btn.get_node_or_null("_StitchedSeam")
+		if old:
+			old.set("stitch_color", bg.darkened(0.28))
+			old.set("corner_radius", maxf(10.0, float(radius) - 8.0))
+			old.queue_redraw()
+		else:
+			var seam := StitchedSeam.new()
+			seam.name = "_StitchedSeam"
+			seam.stitch_color = bg.darkened(0.28)
+			seam.corner_radius = maxf(10.0, float(radius) - 8.0)
+			seam.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			seam.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			btn.add_child(seam)
+
+static func add_stitch_to_panel(panel: PanelContainer, bg: Color, radius: int = 24) -> void:
+	panel.material = get_fabric_mat()
+	var seam := StitchedSeam.new()
+	seam.name = "_StitchedSeam"
+	seam.stitch_color = bg.darkened(0.24)
+	seam.corner_radius = maxf(10.0, float(radius) - 8.0)
+	seam.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	seam.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(seam)
 
 static func make_pill_button(text: String, bg: Color, icon_path: String = "", font_size: int = 20, min_h: int = 56) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(0, min_h)
-	style_button(b, bg, min_h / 2, Color(0.24, 0.17, 0.16, 0.10), font_size, 5)
+	style_button(b, bg, min_h / 2, Color(0, 0, 0, 0), font_size, 5, true)
 	if icon_path != "":
 		var tex := load_tex(icon_path)
 		if tex:
@@ -92,10 +146,10 @@ static func make_pill_button(text: String, bg: Color, icon_path: String = "", fo
 	b.text = text
 	return b
 
-static func make_icon_circle_button(icon_path: String, fallback_text: String, bg: Color, diameter: int = 60) -> Button:
+static func make_icon_circle_button(icon_path: String, fallback_text: String, bg: Color, diameter: int = 62) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(diameter, diameter)
-	style_button(b, bg, diameter / 2, Color(0.24, 0.17, 0.16, 0.12), 26, 5)
+	style_button(b, bg, diameter / 2, Color(0, 0, 0, 0), 26, 5, true)
 	if icon_path != "":
 		var tex := load_tex(icon_path)
 		if tex:
@@ -104,42 +158,51 @@ static func make_icon_circle_button(icon_path: String, fallback_text: String, bg
 			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			tr.offset_left = 12
-			tr.offset_right = -12
-			tr.offset_top = 12
-			tr.offset_bottom = -12
+			tr.offset_left = 13
+			tr.offset_right = -13
+			tr.offset_top = 13
+			tr.offset_bottom = -13
 			tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			tr.material = make_applique_mat(2.2)
 			b.add_child(tr)
 			return b
 	b.text = fallback_text
 	return b
 
-static func make_label(text: String, font_size: int = 24, col: Color = COL_INK, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_CENTER, autowrap: bool = false) -> Label:
+static func make_label(text: String, font_size: int = 24, col: Color = COL_INK, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_CENTER, autowrap: bool = false, soft_outline: bool = false) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", font_size)
 	l.add_theme_color_override("font_color", col)
 	l.horizontal_alignment = align
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	if soft_outline:
+		l.add_theme_color_override("font_outline_color", Color(1.0, 0.98, 0.94, 0.95))
+		l.add_theme_constant_override("outline_size", 8)
+		l.add_theme_color_override("font_shadow_color", Color(0.28, 0.19, 0.14, 0.22))
+		l.add_theme_constant_override("shadow_offset_y", 3)
+		l.add_theme_constant_override("shadow_offset_x", 0)
 	if autowrap:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return l
 
-static func make_tex_rect(path: String, min_size: Vector2) -> TextureRect:
+static func make_tex_rect(path: String, min_size: Vector2, use_applique: bool = false, border_px: float = 4.6) -> TextureRect:
 	var tr := TextureRect.new()
 	tr.texture = load_tex(path)
 	tr.custom_minimum_size = min_size
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if use_applique:
+		tr.material = make_applique_mat(border_px)
 	return tr
 
-# Build crisp visual widget for any item (SVG, Color Swatch, Number+Dots, Shape, Letter, Word)
-static func make_item_visual(item: Dictionary, size_px: int = 110) -> Control:
+# Build crisp wool-felt appliqué visual for ANY item (SVG -> felt appliqué, Color wool ball, Number+felt dots, Stitched Shape, Letter/Word)
+static func make_item_visual(item: Dictionary, size_px: int = 112, border_px: float = 4.8) -> Control:
 	var itype: String = item.get("type", "svg")
 
 	if itype == "svg":
-		return make_tex_rect(item.get("icon", ""), Vector2(size_px, size_px))
+		return make_tex_rect(item.get("icon", ""), Vector2(size_px, size_px), true, border_px)
 
 	if itype == "color":
 		var holder := CenterContainer.new()
@@ -149,17 +212,16 @@ static func make_item_visual(item: Dictionary, size_px: int = 110) -> Control:
 		var circle := Panel.new()
 		circle.custom_minimum_size = Vector2(d, d)
 		circle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		circle.material = get_fabric_mat()
 		var c: Color = item.get("color", Color.RED)
-		var border_c := Color(0.24, 0.17, 0.16, 0.28) if c == Color.WHITE else Color(1, 1, 1, 0.9)
-		circle.add_theme_stylebox_override("panel", make_box(c, d / 2, 5, border_c, 4, 0, 0))
-		# Cute glossy highlight dot
-		var shine := Panel.new()
-		shine.position = Vector2(d * 0.22, d * 0.18)
-		shine.size = Vector2(d * 0.24, d * 0.16)
-		shine.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var shine_col := Color(0.85, 0.92, 1.0, 0.45) if c == Color.WHITE else Color(1, 1, 1, 0.45)
-		shine.add_theme_stylebox_override("panel", make_box(shine_col, 12, 0, Color.TRANSPARENT, 0, 0, 0))
-		circle.add_child(shine)
+		var border_c := Color(0.45, 0.34, 0.28, 0.32) if c == Color.WHITE else Color(1, 0.98, 0.94, 0.95)
+		circle.add_theme_stylebox_override("panel", make_box(c, d / 2, 5, border_c, 5, 0, 0, 5))
+		var seam := StitchedSeam.new()
+		seam.stitch_color = Color(0.55, 0.45, 0.40, 0.45) if c == Color.WHITE else Color(1, 1, 1, 0.52)
+		seam.corner_radius = float(d) * 0.5 - 8.0
+		seam.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		seam.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		circle.add_child(seam)
 		holder.add_child(circle)
 		return holder
 
@@ -170,22 +232,22 @@ static func make_item_visual(item: Dictionary, size_px: int = 110) -> Control:
 		vb.alignment = BoxContainer.ALIGNMENT_CENTER
 		vb.add_theme_constant_override("separation", 4)
 		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var num_lbl := make_label(str(n), int(size_px * 0.56), Color("#2c5ea8"))
+		var num_lbl := make_label(str(n), int(size_px * 0.56), Color("#3b6ab0"), HORIZONTAL_ALIGNMENT_CENTER, false, true)
 		num_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		vb.add_child(num_lbl)
 		if n <= 10:
 			var dots := GridContainer.new()
 			dots.columns = mini(5, n)
-			dots.add_theme_constant_override("h_separation", 5)
+			dots.add_theme_constant_override("h_separation", 6)
 			dots.add_theme_constant_override("v_separation", 4)
 			dots.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			dots.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			var dot_sz := maxi(8, int(size_px * 0.11))
+			var dot_sz := maxi(9, int(size_px * 0.12))
 			for _i in range(n):
 				var dp := Panel.new()
 				dp.custom_minimum_size = Vector2(dot_sz, dot_sz)
 				dp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				dp.add_theme_stylebox_override("panel", make_box(Color("#ff8fa3"), dot_sz / 2, 0, Color.TRANSPARENT, 0, 0, 0))
+				dp.add_theme_stylebox_override("panel", make_box(Color("#f2869a"), dot_sz / 2, 0, Color.TRANSPARENT, 2, 0, 0, 0))
 				dots.add_child(dp)
 			vb.add_child(dots)
 		return vb
@@ -196,41 +258,41 @@ static func make_item_visual(item: Dictionary, size_px: int = 110) -> Control:
 		sc.fill_color = item.get("color", Color("#ff7b7b"))
 		sc.custom_minimum_size = Vector2(size_px, size_px)
 		sc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sc.material = FeltPuppets.get_plush_mat()
 		return sc
 
 	if itype == "letter":
-		var lbl := make_label(item.get("text", "A"), int(size_px * 0.64), Color("#7a3db8"))
+		var lbl := make_label(item.get("text", "A"), int(size_px * 0.64), Color("#7d46b8"), HORIZONTAL_ALIGNMENT_CENTER, false, true)
 		lbl.custom_minimum_size = Vector2(size_px, size_px)
 		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		return lbl
 
-	# word card
 	var txt: String = item.get("text", item.get("en", ""))
 	var fsz := int(size_px * 0.34) if txt.length() <= 4 else int(size_px * 0.24)
-	var wlbl := make_label(txt, fsz, Color("#2b4c7e"))
+	var wlbl := make_label(txt, fsz, Color("#34588a"), HORIZONTAL_ALIGNMENT_CENTER, false, true)
 	wlbl.custom_minimum_size = Vector2(size_px, size_px)
 	wlbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return wlbl
 
-# Build visual clue card for Math (count/add/sub/clock), Patterns, Pictures, Big Letters
 static func make_question_visual(visual: Dictionary) -> Control:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", make_box(Color(1, 1, 1, 0.92), 22, 3, Color(0.24, 0.17, 0.16, 0.12), 4, 16, 10))
+	panel.add_theme_stylebox_override("panel", make_box(Color(1.0, 0.97, 0.91, 0.95), 24, 3, Color("#e4be96"), 6, 18, 12, 6))
+	add_stitch_to_panel(panel, Color("#fcf3e3"), 24)
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var vtype: String = visual.get("type", "")
 	if vtype == "picture":
 		var it := GameData.get_item(visual.get("item_id", "star"))
-		panel.add_child(make_item_visual(it, 92))
+		panel.add_child(make_item_visual(it, 96))
 	elif vtype == "big-letter":
-		var l := make_label(visual.get("text", "A"), 68, Color("#7a3db8"))
+		var l := make_label(visual.get("text", "A"), 68, Color("#7d46b8"), HORIZONTAL_ALIGNMENT_CENTER, false, true)
 		l.custom_minimum_size = Vector2(96, 86)
 		panel.add_child(l)
 	elif vtype == "clock":
 		var clk := ClockCanvas.new()
 		clk.hour = int(visual.get("hour", 3))
-		clk.custom_minimum_size = Vector2(116, 116)
+		clk.custom_minimum_size = Vector2(120, 120)
 		panel.add_child(clk)
 	elif vtype == "count":
 		var cnt: int = int(visual.get("count", 3))
@@ -239,9 +301,9 @@ static func make_question_visual(visual: Dictionary) -> Control:
 		grid.columns = mini(6, cnt) if cnt <= 12 else 6
 		grid.add_theme_constant_override("h_separation", 8)
 		grid.add_theme_constant_override("v_separation", 6)
-		var icon_sz := 44 if cnt <= 6 else (38 if cnt <= 10 else 32)
+		var icon_sz := 48 if cnt <= 6 else (40 if cnt <= 10 else 34)
 		for _i in range(cnt):
-			grid.add_child(make_item_visual(it, icon_sz))
+			grid.add_child(make_item_visual(it, icon_sz, 2.5))
 		panel.add_child(grid)
 	elif vtype == "add":
 		var a: int = int(visual.get("a", 1))
@@ -252,15 +314,13 @@ static func make_question_visual(visual: Dictionary) -> Control:
 		hb.add_theme_constant_override("separation", 12)
 		var ga := GridContainer.new()
 		ga.columns = mini(3, a)
-		ga.add_theme_constant_override("h_separation", 4)
 		for _i in range(a):
-			ga.add_child(make_item_visual(it, 38))
-		var plus := make_label("+", 38, Color("#e66a2e"))
+			ga.add_child(make_item_visual(it, 40, 2.5))
+		var plus := make_label("+", 38, Color("#e06d38"))
 		var gb := GridContainer.new()
 		gb.columns = mini(3, b)
-		gb.add_theme_constant_override("h_separation", 4)
 		for _i in range(b):
-			gb.add_child(make_item_visual(it, 38))
+			gb.add_child(make_item_visual(it, 40, 2.5))
 		var eq := make_label("= ?", 34, COL_INK_SOFT)
 		hb.add_child(ga)
 		hb.add_child(plus)
@@ -275,9 +335,9 @@ static func make_question_visual(visual: Dictionary) -> Control:
 		hb.alignment = BoxContainer.ALIGNMENT_CENTER
 		hb.add_theme_constant_override("separation", 6)
 		for i in range(tot):
-			var w := make_item_visual(it, 40)
+			var w := make_item_visual(it, 42, 2.5)
 			if i >= tot - tk:
-				w.modulate = Color(1, 0.55, 0.55, 0.32)
+				w.modulate = Color(1, 0.55, 0.55, 0.30)
 			hb.add_child(w)
 		panel.add_child(hb)
 	elif vtype == "pattern":
@@ -286,16 +346,73 @@ static func make_question_visual(visual: Dictionary) -> Control:
 		hb.alignment = BoxContainer.ALIGNMENT_CENTER
 		hb.add_theme_constant_override("separation", 8)
 		for sid in seq:
-			hb.add_child(make_item_visual(GameData.get_item(str(sid)), 48))
+			hb.add_child(make_item_visual(GameData.get_item(str(sid)), 50, 2.5))
 		var qbox := PanelContainer.new()
-		qbox.add_theme_stylebox_override("panel", make_box(COL_YELLOW, 14, 2, COL_ORANGE, 0, 12, 4))
+		qbox.add_theme_stylebox_override("panel", make_box(COL_YELLOW, 16, 2, COL_ORANGE, 2, 12, 4, 3))
 		qbox.add_child(make_label("?", 34, COL_INK))
 		hb.add_child(qbox)
 		panel.add_child(hb)
 	return panel
 
 
-# Crisp antialiased vector shape renderer
+# Hand-stitched dashed thread seam drawn cleanly inside rounded wool-felt cards!
+class StitchedSeam extends Control:
+	var stitch_color: Color = Color(0.45, 0.32, 0.25, 0.38)
+	var corner_radius: float = 18.0
+	var inset: float = 8.0
+
+	func _draw() -> void:
+		var w := size.x - inset * 2.0
+		var h := size.y - inset * 2.0 - 3.0
+		if w < 18.0 or h < 18.0:
+			return
+		var r := minf(corner_radius, minf(w, h) * 0.48)
+		var ox := inset
+		var oy := inset
+		var pts := PackedVector2Array()
+		var arc_steps := 5
+		# Build smooth rounded-rect perimeter polyline
+		var corners := [
+			[Vector2(ox + w - r, oy + r), -PI * 0.5, 0.0],
+			[Vector2(ox + w - r, oy + h - r), 0.0, PI * 0.5],
+			[Vector2(ox + r, oy + h - r), PI * 0.5, PI],
+			[Vector2(ox + r, oy + r), PI, PI * 1.5],
+		]
+		for c in corners:
+			var cc: Vector2 = c[0]
+			var a0: float = c[1]
+			var a1: float = c[2]
+			for s in range(arc_steps + 1):
+				var a := lerpf(a0, a1, float(s) / float(arc_steps))
+				pts.append(cc + Vector2(cos(a), sin(a)) * r)
+		pts.append(pts[0])
+
+		# Walk perimeter at constant dash/gap spacing
+		var dash_len := 7.0
+		var gap_len := 5.5
+		var draw_on := true
+		var rem := dash_len
+		var col := Color(stitch_color.r, stitch_color.g, stitch_color.b, 0.44)
+		for i in range(pts.size() - 1):
+			var p0 := pts[i]
+			var p1 := pts[i + 1]
+			var seg_len := p0.distance_to(p1)
+			if seg_len < 0.01:
+				continue
+			var dir := (p1 - p0) / seg_len
+			var cur := 0.0
+			while cur < seg_len:
+				var take := minf(rem, seg_len - cur)
+				if draw_on:
+					draw_line(p0 + dir * cur, p0 + dir * (cur + take), col, 2.0, true)
+				cur += take
+				rem -= take
+				if rem <= 0.01:
+					draw_on = not draw_on
+					rem = dash_len if draw_on else gap_len
+
+
+# Plush stitched felt Shape renderer (warm thread outline instead of harsh black!)
 class ShapeCanvas extends Control:
 	var shape_name: String = "circle"
 	var fill_color: Color = Color("#ff7b7b")
@@ -303,46 +420,49 @@ class ShapeCanvas extends Control:
 	func _draw() -> void:
 		var c := size * 0.5
 		var r := minf(size.x, size.y) * 0.40
-		var outline := Color("#3d2c29")
+		var thread := fill_color.darkened(0.32)
+		var cream := Color("#fff8ee")
 		match shape_name:
 			"circle":
-				draw_circle(c, r, fill_color)
-				draw_arc(c, r, 0, TAU, 48, outline, 3.5, true)
+				draw_circle(c + Vector2(0, 3), r * 1.05, Color(0.28, 0.19, 0.14, 0.18))
+				draw_circle(c, r * 1.04, cream)
+				draw_circle(c, r * 0.94, fill_color)
+				draw_arc(c, r * 0.80, 0, TAU, 36, thread, 2.5, true)
 			"square":
 				var rect := Rect2(c - Vector2(r * 0.88, r * 0.88), Vector2(r * 1.76, r * 1.76))
+				draw_rect(Rect2(rect.position - Vector2(4, 4), rect.size + Vector2(8, 8)), cream, true)
 				draw_rect(rect, fill_color, true)
-				draw_rect(rect, outline, false, 3.5)
+				draw_rect(Rect2(rect.position + Vector2(7, 7), rect.size - Vector2(14, 14)), thread, false, 2.5)
 			"rectangle":
-				var rect := Rect2(c - Vector2(r * 1.05, r * 0.66), Vector2(r * 2.1, r * 1.32))
+				var rect := Rect2(c - Vector2(r * 1.04, r * 0.66), Vector2(r * 2.08, r * 1.32))
+				draw_rect(Rect2(rect.position - Vector2(4, 4), rect.size + Vector2(8, 8)), cream, true)
 				draw_rect(rect, fill_color, true)
-				draw_rect(rect, outline, false, 3.5)
+				draw_rect(Rect2(rect.position + Vector2(7, 7), rect.size - Vector2(14, 14)), thread, false, 2.5)
 			"triangle":
 				var pts := PackedVector2Array([
-					c + Vector2(0, -r * 0.95),
-					c + Vector2(r * 0.98, r * 0.82),
-					c + Vector2(-r * 0.98, r * 0.82),
+					c + Vector2(0, -r * 0.94),
+					c + Vector2(r * 0.96, r * 0.80),
+					c + Vector2(-r * 0.96, r * 0.80),
 				])
 				draw_colored_polygon(pts, fill_color)
 				pts.append(pts[0])
-				draw_polyline(pts, outline, 3.5, true)
+				draw_polyline(pts, thread, 3.0, true)
 			"diamond":
 				var pts := PackedVector2Array([
-					c + Vector2(0, -r),
-					c + Vector2(r * 0.78, 0),
-					c + Vector2(0, r),
-					c + Vector2(-r * 0.78, 0),
+					c + Vector2(0, -r), c + Vector2(r * 0.78, 0),
+					c + Vector2(0, r), c + Vector2(-r * 0.78, 0),
 				])
 				draw_colored_polygon(pts, fill_color)
 				pts.append(pts[0])
-				draw_polyline(pts, outline, 3.5, true)
+				draw_polyline(pts, thread, 3.0, true)
 			"oval":
 				var pts := PackedVector2Array()
 				for i in range(40):
 					var a := TAU * float(i) / 40.0
-					pts.append(c + Vector2(cos(a) * r * 1.08, sin(a) * r * 0.74))
+					pts.append(c + Vector2(cos(a) * r * 1.06, sin(a) * r * 0.74))
 				draw_colored_polygon(pts, fill_color)
 				pts.append(pts[0])
-				draw_polyline(pts, outline, 3.5, true)
+				draw_polyline(pts, thread, 3.0, true)
 			"star":
 				var pts := PackedVector2Array()
 				for i in range(10):
@@ -351,7 +471,7 @@ class ShapeCanvas extends Control:
 					pts.append(c + Vector2(cos(a) * rad, sin(a) * rad))
 				draw_colored_polygon(pts, fill_color)
 				pts.append(pts[0])
-				draw_polyline(pts, outline, 3.2, true)
+				draw_polyline(pts, thread, 2.8, true)
 			"heart":
 				var pts := PackedVector2Array()
 				for i in range(44):
@@ -361,104 +481,23 @@ class ShapeCanvas extends Control:
 					pts.append(c + Vector2(hx, hy) * (r / 16.5))
 				draw_colored_polygon(pts, fill_color)
 				pts.append(pts[0])
-				draw_polyline(pts, outline, 3.2, true)
+				draw_polyline(pts, thread, 2.8, true)
 
 
-# Crisp analog clock renderer for Math o'clock questions
 class ClockCanvas extends Control:
 	var hour: int = 3
 
 	func _draw() -> void:
 		var c := size * 0.5
 		var r := minf(size.x, size.y) * 0.44
-		draw_circle(c, r, Color("#fffdf7"))
-		draw_arc(c, r, 0, TAU, 48, Color("#ff9f43"), 5.0, true)
+		draw_circle(c, r, Color("#fffaf0"))
+		draw_arc(c, r, 0, TAU, 48, Color("#eba157"), 6.0, true)
 		for i in range(12):
 			var a := -PI * 0.5 + TAU * float(i) / 12.0
-			var p1 := c + Vector2(cos(a), sin(a)) * (r * 0.80)
-			var p2 := c + Vector2(cos(a), sin(a)) * (r * 0.92)
-			draw_line(p1, p2, Color("#3d2c29"), 3.0 if i % 3 == 0 else 1.8, true)
-		# Minute hand pointing to 12
-		draw_line(c, c + Vector2(0, -r * 0.72), Color("#3b82f6"), 4.0, true)
-		# Hour hand pointing to hour
+			var p1 := c + Vector2(cos(a), sin(a)) * (r * 0.78)
+			var p2 := c + Vector2(cos(a), sin(a)) * (r * 0.90)
+			draw_line(p1, p2, Color("#5b3b2e"), 3.2 if i % 3 == 0 else 1.8, true)
+		draw_line(c, c + Vector2(0, -r * 0.70), Color("#4a90d9"), 4.2, true)
 		var ha := -PI * 0.5 + TAU * float(hour % 12) / 12.0
-		draw_line(c, c + Vector2(cos(ha), sin(ha)) * (r * 0.50), Color("#ef4444"), 6.0, true)
-		draw_circle(c, 5.5, Color("#3d2c29"))
-
-
-# Joyful floating sparkles & confetti FX overlay
-class FXBurst extends Control:
-	var particles: Array = []
-	var is_confetti: bool = false
-
-	func _ready() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
-	func trigger_sparkles(origin: Vector2, count: int = 18) -> void:
-		is_confetti = false
-		var cols := [Color("#ffe066"), Color("#ff8fa3"), Color("#7bdff2"), Color("#9be7a8"), Color("#d4b8ff")]
-		for _i in range(count):
-			var ang := randf() * TAU
-			var spd := randf_range(90.0, 260.0)
-			particles.append({
-				"pos": origin,
-				"vel": Vector2(cos(ang), sin(ang)) * spd - Vector2(0, 70),
-				"life": randf_range(0.55, 0.95),
-				"max_life": 0.95,
-				"size": randf_range(7.0, 14.0),
-				"col": cols[randi() % cols.size()],
-			})
-
-	func trigger_confetti(width_px: float, count: int = 55) -> void:
-		is_confetti = true
-		var cols := [Color("#ff6b8b"), Color("#ffd93d"), Color("#6bcb77"), Color("#4d96ff"), Color("#c77dff"), Color("#ff9f43")]
-		for _i in range(count):
-			particles.append({
-				"pos": Vector2(randf_range(20.0, maxf(100.0, width_px - 20.0)), randf_range(-160.0, -10.0)),
-				"vel": Vector2(randf_range(-55.0, 55.0), randf_range(130.0, 270.0)),
-				"life": randf_range(2.2, 3.6),
-				"max_life": 3.6,
-				"size": randf_range(9.0, 16.0),
-				"rot": randf() * TAU,
-				"rspd": randf_range(-6.0, 6.0),
-				"col": cols[randi() % cols.size()],
-			})
-
-	func _process(delta: float) -> void:
-		if particles.is_empty():
-			return
-		var kept: Array = []
-		for p in particles:
-			p["life"] -= delta
-			if p["life"] > 0.0:
-				p["pos"] += p["vel"] * delta
-				p["vel"].y += (120.0 if is_confetti else 380.0) * delta
-				if p.has("rot"):
-					p["rot"] += p["rspd"] * delta
-				kept.append(p)
-		particles = kept
-		queue_redraw()
-
-	func _draw() -> void:
-		for p in particles:
-			var a := clampf(p["life"] / p["max_life"], 0.0, 1.0)
-			var c: Color = p["col"]
-			c.a = a
-			var s: float = p["size"]
-			var pos: Vector2 = p["pos"]
-			if is_confetti:
-				draw_rect(Rect2(pos - Vector2(s * 0.5, s * 0.35), Vector2(s, s * 0.65)), c)
-			else:
-				# 4-point star sparkle
-				var pts := PackedVector2Array([
-					pos + Vector2(0, -s),
-					pos + Vector2(s * 0.32, -s * 0.32),
-					pos + Vector2(s, 0),
-					pos + Vector2(s * 0.32, s * 0.32),
-					pos + Vector2(0, s),
-					pos + Vector2(-s * 0.32, s * 0.32),
-					pos + Vector2(-s, 0),
-					pos + Vector2(-s * 0.32, -s * 0.32),
-				])
-				draw_colored_polygon(pts, c)
+		draw_line(c, c + Vector2(cos(ha), sin(ha)) * (r * 0.48), Color("#e55b5b"), 6.2, true)
+		draw_circle(c, 5.8, Color("#5b3b2e"))

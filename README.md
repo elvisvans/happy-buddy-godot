@@ -1,16 +1,19 @@
-# Chacha's Happy Buddy — Wool-Felt Toy World (Godot 4.8)
+# Chacha's Happy Buddy — Wool-Felt Toy Village (Godot 4.8 · v3.0)
 
-Rebuilt from scratch in **Godot 4.8** in a warm handcrafted **Wool-Felt Toy World (毛氈玩具風)** aesthetic inspired by *Yoshi's Woolly World* — playable directly on **iPad / Web** AND as a **standalone Windows `.exe`**!
+A full handcrafted **Wool-Felt Toy World (毛氈玩具世界)** game built from scratch in **Godot 4.8** for toddlers (~3 years old) — playable natively as a **Windows `.exe`** AND directly in **iPad Safari / Web browsers**!
 
 - **Play online (GitHub Pages / iPad Safari):** https://elvisvans.github.io/happy-buddy-godot/
-- **Download Windows Standalone `.exe`:** [GitHub Releases](https://github.com/elvisvans/happy-buddy-godot/releases/latest)
+- **Download Windows Standalone `.exe`:** [GitHub Releases (v3.0)](https://github.com/elvisvans/happy-buddy-godot/releases/latest)
 - **Original HTML/JS version (unchanged):** https://github.com/elvisvans/happy-buddy
 
-## What Makes This Edition Special (Godot Engine Showcase)
-- **Handcrafted Wool-Felt Diorama World:** Living sunlit meadow, cozy stitched playroom with arched window & braided wool rug, and 9 wool-felt Find rooms enhanced by custom Godot shaders (`sunbeam_atmosphere.gdshader`, `felt_fabric.gdshader`, `felt_applique.gdshader`, `felt_plush.gdshader`, `felt_wipe.gdshader`).
-- **7 Living Wool-Felt Plush Buddies:** Needle-felted Bunny, Cat, Dog, and Axolotl plus procedural plush-shaded Baby Shark, Bear, and Pig with breathing motion, blinking bead eyes, dynamic emotion overlays, and soft ground shadows.
-- **Parabolic Item-Fly-to-Buddy Animations:** Tapping the right answer launches the felt item in a playful arc straight into your buddy's paws, triggering munch/splash/heart/sleep reaction particles and a flying score star.
-- **Spatial Find-It Treasure Hunt:** Items rest naturally as die-cut cream-bordered felt appliqués on shelves, rugs, counters, and hills—with pulsing golden felt-aura hints on wrong taps.
-- **Tap-to-Open Wool-Felt Gift Box:** Completing a Daily or Find round spawns a shaking glowing wool-felt gift box for kids to tap open in a shower of confetti.
-- **Interactive Magic Touch & Sky Toys:** Tapping anywhere on screen spawns stitched pastel ripples & sparkles; tapping the meadow Sun or Clouds triggers playful surprises.
-- **Complete Core Gameplay:** 7 Buddies, 15 Topics, 3 Modes (Daily / Practice / Find), 9 Rooms, 3 Difficulties, 29 Stickers across 3 Books, 6 Free BGM + 8 Unlockable Songs, ZH / EN / Bilingual toggle (Trad/Simp + Mandarin/Cantonese TTS), and 1→2→3 Parent Gate.
+## What's New in v3.0 (True Game Architecture — Zero Webpage Menus!)
+- **Living Wool-Felt Village Meadow Hub:** All 7 wool-felt buddies sit together in the grass (tap any buddy directly to play as them!) alongside 5 physical toy landmarks (Daily Cottage, Practice Hot-Air Balloon, Find-It Treehouse, Spinning Music Record Player, Quiet-Book Sticker Box) with smooth zoom-in camera transitions.
+- **Carved Wooden Toy Tray + Tap-or-Drag-to-Buddy Playroom:** No multiple-choice boxes or webpage banners — toys sit directly on a wooden play tray! Kids can **tap OR drag** any toy straight to their buddy:
+  - **Wearable Clothes:** Hats, caps, glasses, and outfits snap right onto your buddy!
+  - **Physics Bouncing Ball:** Real 2D gravity & elastic wall/floor bounces!
+  - **Soap Bubble Bath:** Swirl of shimmering bubbles floats over your buddy!
+  - **Hanging Star Garland & Cloud Speech Bubble:** Flying golden stars swing the hanging felt stars across the room.
+- **Living Find-It Rooms (9 Wool-Felt Dioramas):** Micro-parallax depth, spatial die-cut felt items on shelves/rugs/counters/hills, per-item toy animations, and pulsing golden felt-aura hints.
+- **7-Buddy Dance Party & Spinning Wool-Felt Record Player:** Drop colorful yarn vinyl discs onto the spinning turntable and watch all 7 buddies dance together in rhythm while musical notes float from the speaker!
+- **Interactive Quiet-Book Sticker Canvas + 3-Book Flip Album:** Freely stick and drag unlocked stickers anywhere onto the felt meadow (auto-saved!) or flip through the 3 sticker albums.
+- **Tap-to-Open Wool-Felt Gift Box:** Shake and pop open a glowing wool-felt gift box on celebration to reveal new stickers or songs.

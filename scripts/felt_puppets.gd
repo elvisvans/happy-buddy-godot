@@ -42,6 +42,9 @@ class FeltBuddy extends Control:
 	var _photo_rect: TextureRect
 	var _procedural_node: ProceduralFeltAnimal
 	var _emotion_fx: EmotionOverlay
+	var _wearable_slot: Control
+	var _excited: bool = false
+	var _dance_mode: bool = false
 	var _hit_btn: Button
 
 	func _ready() -> void:
@@ -73,6 +76,11 @@ class FeltBuddy extends Control:
 		_emotion_fx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_emotion_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_emotion_fx)
+
+		_wearable_slot = Control.new()
+		_wearable_slot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_wearable_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_body_pivot.add_child(_wearable_slot)
 
 		_hit_btn = Button.new()
 		_hit_btn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -123,6 +131,40 @@ class FeltBuddy extends Control:
 			_procedural_node.queue_redraw()
 		_emotion_fx.feeling = feeling
 
+	func set_excited(val: bool) -> void:
+		_excited = val
+
+	func set_dance_mode(val: bool) -> void:
+		_dance_mode = val
+
+	func clear_wearable() -> void:
+		if is_instance_valid(_wearable_slot):
+			for ch in _wearable_slot.get_children():
+				ch.queue_free()
+
+	func wear_item(item: Dictionary) -> void:
+		clear_wearable()
+		if not is_instance_valid(_wearable_slot):
+			return
+		var iid: String = item.get("id", "")
+		var w_sz := int(minf(size.x, size.y) * 0.44)
+		if w_sz < 48:
+			w_sz = 92
+		var prop := UIFactory.make_item_visual(item, w_sz, 3.5)
+		prop.size = Vector2(w_sz, w_sz)
+		prop.pivot_offset = Vector2(w_sz * 0.5, w_sz * 0.5)
+		# Position naturally on head (hat/cap), eyes (glasses), or neck/body (scarf/coat/dress/shirt)!
+		var norm_y := 0.10
+		if iid == "glasses":
+			norm_y = 0.34
+		elif iid in ["scarf", "coat", "dress", "shirt", "gloves"]:
+			norm_y = 0.62
+		elif iid in ["shoes", "boots", "socks"]:
+			norm_y = 0.78
+		prop.position = Vector2(size.x * 0.5 - w_sz * 0.5, size.y * norm_y - w_sz * 0.35)
+		prop.scale = Vector2(0.2, 0.2)
+		_wearable_slot.add_child(prop)
+		create_tween().tween_property(prop, "scale", Vector2.ONE, 0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	func look_toward(global_pt: Vector2) -> void:
 		var center := global_position + size * 0.5
 		var delta := (global_pt - center) / maxf(140.0, size.x)
@@ -183,12 +225,14 @@ class FeltBuddy extends Control:
 			btw.tween_property(self, "_blink_amount", 1.0, 0.07)
 			btw.tween_property(self, "_blink_amount", 0.0, 0.09)
 
-		# Continuous gentle breathing + emotion micro-motion
-		var breath_spd := 1.4 if feeling == "sleepy" else 2.4
+		# Continuous gentle breathing + dance party rhythm + excited drag anticipation!
+		var breath_spd := 7.2 if _dance_mode else (5.8 if _excited else (1.4 if feeling == "sleepy" else 2.4))
 		var breath := sin(_time * breath_spd)
-		var sx := (1.0 + breath * 0.025) * _squash.x
-		var sy := (1.0 - breath * 0.028) * _squash.y
-		var sway := sin(_time * 1.5) * 2.2
+		var amp := 0.075 if _dance_mode else (0.055 if _excited else 0.026)
+		var sx := (1.0 + breath * amp) * _squash.x
+		var sy := (1.0 - breath * amp) * _squash.y
+		var sway := sin(_time * (5.2 if _dance_mode else 1.5)) * (9.5 if _dance_mode else 2.2)
+		var dance_hop := -absf(sin(_time * 4.8)) * 18.0 if _dance_mode else (-absf(sin(_time * 6.5)) * 7.0 if _excited else 0.0)
 		if feeling == "scared":
 			sway += sin(_time * 28.0) * 1.8
 		elif feeling == "hungry":
@@ -196,7 +240,7 @@ class FeltBuddy extends Control:
 
 		_body_pivot.pivot_offset = Vector2(size.x * 0.5, size.y * 0.88)
 		_body_pivot.scale = Vector2(sx, sy)
-		_body_pivot.position = Vector2(0, _jump_offset)
+		_body_pivot.position = Vector2(0, _jump_offset + dance_hop)
 		_body_pivot.rotation_degrees = _tilt_deg + sway
 
 		if is_instance_valid(_shadow_node):

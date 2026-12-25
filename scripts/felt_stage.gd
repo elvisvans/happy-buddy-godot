@@ -19,6 +19,10 @@ var _sunbeam_mat: ShaderMaterial
 var _cur_scene_key: String = ""
 var _bg_time: float = 0.0
 var _night_tint_val: float = 0.0
+var _cam_zoom: float = 1.0
+var _cam_pivot := Vector2(0.5, 0.5)
+var _parallax_target := Vector2.ZERO
+var _parallax_cur := Vector2.ZERO
 
 const SCENE_TEXTURES := {
 	"meadow": "res://assets/felt/scenes/meadow.jpg",
@@ -211,21 +215,56 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenTouch and event.pressed:
 		_tap_fx.add_ripple(event.position)
 
+func set_parallax(norm_offset: Vector2) -> void:
+	_parallax_target = norm_offset.clamp(Vector2(-1, -1), Vector2(1, 1)) * 18.0
+
+func punch_zoom(strength: float = 0.045) -> void:
+	var tw := create_tween()
+	tw.tween_property(self, "_cam_zoom", 1.0 + strength, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "_cam_zoom", 1.0, 0.28).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+
+func zoom_transition_at(global_pt: Vector2, mid_callback: Callable) -> void:
+	var vp := get_viewport_rect().size
+	_cam_pivot = Vector2(clampf(global_pt.x / maxf(1.0, vp.x), 0.15, 0.85), clampf(global_pt.y / maxf(1.0, vp.y), 0.15, 0.85))
+	var tw := create_tween()
+	tw.tween_property(self, "_cam_zoom", 1.26, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	if _wipe_mat != null:
+		tw.parallel().tween_method(func(v: float): _wipe_mat.set_shader_parameter("progress", v), 0.0, 1.0, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func():
+		_cam_zoom = 1.12
+		_cam_pivot = Vector2(0.5, 0.5)
+		mid_callback.call()
+	)
+	tw.tween_property(self, "_cam_zoom", 1.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if _wipe_mat != null:
+		tw.parallel().tween_method(func(v: float): _wipe_mat.set_shader_parameter("progress", v), 1.0, 0.0, 0.26).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
 func burst_reaction(origin: Vector2, reaction: String) -> void:
 	if not is_instance_valid(_tap_fx):
 		return
+	punch_zoom(0.04)
 	match reaction:
 		"eat":
 			_tap_fx.burst_hearts(origin, 10)
 			_tap_fx.burst_stars(origin, 14, Color("#ffb84d"))
 		"drink":
-			_tap_fx.burst_bubbles(origin, 16)
+			_tap_fx.burst_bubbles(origin, 18)
+		"wash":
+			_tap_fx.burst_bubbles(origin, 26)
+			_tap_fx.burst_stars(origin, 12, Color("#a8eeff"))
 		"hug":
-			_tap_fx.burst_hearts(origin, 16)
+			_tap_fx.burst_hearts(origin, 18)
 		"sleep":
 			_tap_fx.burst_stars(origin, 16, Color("#b9a8ff"))
 		_:
-			_tap_fx.burst_stars(origin, 20, Color("#ffe066"))
+			_tap_fx.burst_stars(origin, 22, Color("#ffe066"))
+
+func emit_music_note(origin: Vector2) -> void:
+	if is_instance_valid(_tap_fx):
+		_tap_fx.emit_note(origin)
+
+func get_fx_layer() -> Control:
+	return _fx_layer
 
 func burst_confetti(width_px: float) -> void:
 	if is_instance_valid(_tap_fx):
@@ -288,10 +327,12 @@ func fly_star_to_hud(start_pos: Vector2, end_pos: Vector2) -> void:
 
 func _process(delta: float) -> void:
 	_bg_time += delta
-	# Very subtle breathing parallax scale on background diorama so the craft table feels alive
-	var z := 1.018 + sin(_bg_time * 0.38) * 0.012
-	_bg_cur.pivot_offset = _bg_cur.size * 0.5
+	_parallax_cur = _parallax_cur.lerp(_parallax_target, clampf(delta * 5.0, 0.0, 1.0))
+	var z: float = (1.035 + sin(_bg_time * 0.36) * 0.010) * _cam_zoom
+	_bg_cur.pivot_offset = Vector2(_bg_cur.size.x * _cam_pivot.x, _bg_cur.size.y * _cam_pivot.y)
 	_bg_cur.scale = Vector2(z, z)
+	_bg_cur.position = -_parallax_cur
+	_room_deco.position = -_parallax_cur * 1.15
 
 
 # Handcrafted stitched wool-felt extra room details for Closet, Street, Picnic, Weather & Classroom!
@@ -415,10 +456,20 @@ class TapRippleLayer extends Control:
 			var a := randf_range(-PI * 0.95, -PI * 0.05)
 			var spd := randf_range(65.0, 190.0)
 			_particles.append({
-				"kind": "bubble", "pos": origin + Vector2(randf_range(-20, 20), 0),
+				"kind": "bubble", "pos": origin + Vector2(randf_range(-28, 28), randf_range(-16, 16)),
 				"vel": Vector2(cos(a), sin(a)) * spd,
-				"life": randf_range(0.65, 1.15), "max_life": 1.15, "sz": randf_range(7.0, 14.0), "col": Color("#85d4ff")
+				"life": randf_range(0.75, 1.35), "max_life": 1.35, "sz": randf_range(7.0, 16.0), "col": Color("#85d4ff")
 			})
+
+	func emit_note(origin: Vector2) -> void:
+		var cols := [Color("#ff7b9c"), Color("#ffd04d"), Color("#6ad0f5"), Color("#86e095"), Color("#c39ef8")]
+		_particles.append({
+			"kind": "note",
+			"pos": origin + Vector2(randf_range(-16, 16), 0),
+			"vel": Vector2(randf_range(-42.0, 42.0), randf_range(-115.0, -70.0)),
+			"life": 1.45, "max_life": 1.45, "sz": randf_range(10.0, 15.0),
+			"col": cols[randi() % cols.size()]
+		})
 
 	func burst_confetti(width_px: float, count: int) -> void:
 		var cols := [Color("#ff6b8b"), Color("#ffd93d"), Color("#6bcb77"), Color("#56abff"), Color("#c77dff"), Color("#ff9f43")]
@@ -445,7 +496,7 @@ class TapRippleLayer extends Control:
 			p["life"] -= delta
 			if p["life"] > 0.0:
 				p["pos"] += p["vel"] * delta
-				var grav := 115.0 if p["kind"] == "confetti" else (-40.0 if p["kind"] in ["heart", "bubble"] else 340.0)
+				var grav := 115.0 if p["kind"] == "confetti" else (-28.0 if p["kind"] in ["heart", "bubble", "note"] else 340.0)
 				p["vel"].y += grav * delta
 				kp.append(p)
 		_particles = kp
@@ -475,6 +526,11 @@ class TapRippleLayer extends Control:
 				"bubble":
 					draw_arc(pos, s, 0, TAU, 20, c, 2.8, true)
 					draw_circle(pos + Vector2(-s * 0.3, -s * 0.3), s * 0.24, Color(1, 1, 1, al * 0.85))
+				"note":
+					# Cute stitched eighth-note icon drawn cleanly!
+					draw_circle(pos, s * 0.45, c)
+					draw_line(pos + Vector2(s * 0.38, 0), pos + Vector2(s * 0.38, -s * 1.65), c, 3.4, true)
+					draw_line(pos + Vector2(s * 0.38, -s * 1.65), pos + Vector2(s * 1.05, -s * 1.22), c, 4.0, true)
 				"heart":
 					var pts := PackedVector2Array()
 					for i in range(20):

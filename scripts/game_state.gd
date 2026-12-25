@@ -27,6 +27,7 @@ var parent_gate: bool = true
 # Collections & Streak (persisted)
 var unlocked_stickers: Array = []
 var unlocked_music: Array = []
+var placed_stickers: Array = [] # [{"id": String, "x": float, "y": float}] normalized 0..1 on Quiet Book canvas
 var streak_days: int = 0
 var streak_last_date: String = ""
 
@@ -138,8 +139,25 @@ func set_parent_gate(v: bool) -> void:
 
 func reset_stickers() -> void:
 	unlocked_stickers.clear()
+	placed_stickers.clear()
 	save_all()
 	state_changed.emit()
+
+func add_placed_sticker(sid: String, nx: float, ny: float) -> void:
+	placed_stickers.append({"id": sid, "x": clampf(nx, 0.08, 0.92), "y": clampf(ny, 0.12, 0.88)})
+	if placed_stickers.size() > 24:
+		placed_stickers.pop_front()
+	save_all()
+
+func update_placed_sticker(idx: int, nx: float, ny: float) -> void:
+	if idx >= 0 and idx < placed_stickers.size():
+		placed_stickers[idx]["x"] = clampf(nx, 0.08, 0.92)
+		placed_stickers[idx]["y"] = clampf(ny, 0.12, 0.88)
+		save_all()
+
+func clear_placed_stickers() -> void:
+	placed_stickers.clear()
+	save_all()
 
 func reset_music() -> void:
 	unlocked_music.clear()
@@ -219,6 +237,7 @@ func to_dict() -> Dictionary:
 		"parent_gate": parent_gate,
 		"unlocked_stickers": unlocked_stickers,
 		"unlocked_music": unlocked_music,
+		"placed_stickers": placed_stickers,
 		"streak_days": streak_days,
 		"streak_last_date": streak_last_date,
 		"animal_id": animal_id,
@@ -243,6 +262,8 @@ func apply_dict(d: Dictionary) -> void:
 	unlocked_stickers = st.duplicate() if st is Array else []
 	var mu = d.get("unlocked_music", [])
 	unlocked_music = mu.duplicate() if mu is Array else []
+	var ps = d.get("placed_stickers", [])
+	placed_stickers = ps.duplicate(true) if ps is Array else []
 	streak_days = int(d.get("streak_days", 0))
 	streak_last_date = str(d.get("streak_last_date", ""))
 	var aid := str(d.get("animal_id", "bunny"))

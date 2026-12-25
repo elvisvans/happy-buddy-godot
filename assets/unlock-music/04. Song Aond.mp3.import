@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://cbdhnvq4u5vi0"
+path="res://.godot/imported/04. Song Aond.mp3-b52fb96cad6cb938a9753607b1397883.mp3str"
+
+[deps]
+
+source_file="res://assets/unlock-music/04. Song Aond.mp3"
+dest_files=["res://.godot/imported/04. Song Aond.mp3-b52fb96cad6cb938a9753607b1397883.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

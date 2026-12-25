@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" width="800" height="520">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#87d2fa"/>
+      <stop offset="100%" stop-color="#d8f4ff"/>
+    </linearGradient>
+    <linearGradient id="meadow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9be084"/>
+      <stop offset="100%" stop-color="#6ec45e"/>
+    </linearGradient>
+  </defs>
+  <!-- Bright sky -->
+  <rect width="800" height="310" fill="url(#sky)"/>
+  <!-- Warm sun -->
+  <circle cx="696" cy="72" r="46" fill="#ffe57f" opacity="0.35"/>
+  <circle cx="696" cy="72" r="32" fill="#ffd95a"/>
+  <!-- Fluffy clouds -->
+  <g fill="#ffffff" opacity="0.92">
+    <ellipse cx="140" cy="68" rx="44" ry="20"/>
+    <ellipse cx="172" cy="60" rx="34" ry="18"/>
+    <ellipse cx="114" cy="72" rx="26" ry="14"/>
+    <ellipse cx="420" cy="54" rx="48" ry="20"/>
+    <ellipse cx="456" cy="48" rx="32" ry="16"/>
+    <ellipse cx="390" cy="58" rx="26" ry="14"/>
+  </g>
+  <!-- Distant rolling hills -->
+  <path d="M0,255 Q200,180 430,248 T800,235 L800,320 L0,320 Z" fill="#b7eb9c"/>
+  <path d="M0,278 Q260,224 520,272 T800,260 L800,340 L0,340 Z" fill="#9ee082"/>
+  <!-- Clean white picket fence -->
+  <g fill="#fffdf8" stroke="#e4decb" stroke-width="2">
+    <rect x="0" y="274" width="800" height="10" rx="3"/>
+    <rect x="0" y="302" width="800" height="10" rx="3"/>
+    <g>
+      <path d="M22,320 L22,262 L32,250 L42,262 L42,320 Z"/>
+      <path d="M74,320 L74,262 L84,250 L94,262 L94,320 Z"/>
+      <path d="M126,320 L126,262 L136,250 L146,262 L146,320 Z"/>
+      <path d="M178,320 L178,262 L188,250 L198,262 L198,320 Z"/>
+      <path d="M230,320 L230,262 L240,250 L250,262 L250,320 Z"/>
+      <path d="M282,320 L282,262 L292,250 L302,262 L302,320 Z"/>
+      <path d="M334,320 L334,262 L344,250 L354,262 L354,320 Z"/>
+      <path d="M386,320 L386,262 L396,250 L406,262 L406,320 Z"/>
+      <path d="M438,320 L438,262 L448,250 L458,262 L458,320 Z"/>
+      <path d="M490,320 L490,262 L500,250 L510,262 L510,320 Z"/>
+      <path d="M542,320 L542,262 L552,250 L562,262 L562,320 Z"/>
+      <path d="M594,320 L594,262 L604,250 L614,262 L614,320 Z"/>
+      <path d="M646,320 L646,262 L656,250 L666,262 L666,320 Z"/>
+      <path d="M698,320 L698,262 L708,250 L718,262 L718,320 Z"/>
+      <path d="M750,320 L750,262 L760,250 L770,262 L770,320 Z"/>
+    </g>
+  </g>
+  <!-- Grass lawn -->
+  <rect x="0" y="314" width="800" height="206" fill="url(#meadow)"/>
+  <!-- Soft curved sandy play path -->
+  <ellipse cx="400" cy="438" rx="340" ry="64" fill="#f7e2b2" opacity="0.72"/>
+  <ellipse cx="400" cy="438" rx="280" ry="44" fill="#fcedca" opacity="0.65"/>
+  <!-- Tiny daisies on grass -->
+  <g opacity="0.8">
+    <circle cx="84" cy="368" r="5" fill="#fff"/><circle cx="84" cy="368" r="2.2" fill="#ffd447"/>
+    <circle cx="718" cy="362" r="5" fill="#fff"/><circle cx="718" cy="362" r="2.2" fill="#ffd447"/>
+    <circle cx="122" cy="488" r="5" fill="#fff"/><circle cx="122" cy="488" r="2.2" fill="#ff9ab5"/>
+    <circle cx="678" cy="492" r="5" fill="#fff"/><circle cx="678" cy="492" r="2.2" fill="#ff9ab5"/>
+  </g>
+</svg>

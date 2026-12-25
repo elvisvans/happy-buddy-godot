@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" width="800" height="520">
+  <defs>
+    <linearGradient id="cwall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff4f7"/>
+      <stop offset="100%" stop-color="#fce8f0"/>
+    </linearGradient>
+    <linearGradient id="cfloor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#edd0a8"/>
+      <stop offset="100%" stop-color="#dbb481"/>
+    </linearGradient>
+  </defs>
+  <!-- Soft blush nursery wallpaper -->
+  <rect width="800" height="350" fill="url(#cwall)"/>
+  <!-- Subtle vertical pastel stripes -->
+  <g fill="#f9d8e5" opacity="0.42">
+    <rect x="0" y="0" width="50" height="350"/>
+    <rect x="100" y="0" width="50" height="350"/>
+    <rect x="200" y="0" width="50" height="350"/>
+    <rect x="300" y="0" width="50" height="350"/>
+    <rect x="400" y="0" width="50" height="350"/>
+    <rect x="500" y="0" width="50" height="350"/>
+    <rect x="600" y="0" width="50" height="350"/>
+    <rect x="700" y="0" width="50" height="350"/>
+  </g>
+  <!-- Cozy natural-wood wardrobe frame -->
+  <rect x="36" y="34" width="728" height="320" rx="22" fill="#fffaf3" stroke="#d8a878" stroke-width="10"/>
+  <!-- Cute rounded top crown ornament -->
+  <circle cx="400" cy="34" r="16" fill="#ffd97d" stroke="#d8a878" stroke-width="5"/>
+  <!-- Brass hanging rod across upper wardrobe -->
+  <rect x="56" y="96" width="688" height="9" rx="4.5" fill="#e5b96a"/>
+  <circle cx="62" cy="100" r="7" fill="#c79545"/>
+  <circle cx="738" cy="100" r="7" fill="#c79545"/>
+  <!-- Clean middle wardrobe wooden shelf -->
+  <rect x="40" y="274" width="720" height="16" rx="4" fill="#d8a878"/>
+  <rect x="40" y="286" width="720" height="5" fill="#bc8a58" opacity="0.45"/>
+  <!-- Warm wood floor -->
+  <rect x="0" y="352" width="800" height="168" fill="url(#cfloor)"/>
+  <!-- Soft pastel lavender oval dressing rug -->
+  <ellipse cx="400" cy="442" rx="318" ry="58" fill="#dfd2fb" opacity="0.88"/>
+  <ellipse cx="400" cy="442" rx="258" ry="43" fill="#f3edff" opacity="0.92"/>
+</svg>

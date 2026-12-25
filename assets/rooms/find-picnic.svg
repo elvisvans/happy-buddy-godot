@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" width="800" height="520">
+  <defs>
+    <linearGradient id="psky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#96dcff"/>
+      <stop offset="100%" stop-color="#e3f7ff"/>
+    </linearGradient>
+    <linearGradient id="pgrass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9be383"/>
+      <stop offset="100%" stop-color="#70c45e"/>
+    </linearGradient>
+    <pattern id="gingham" width="44" height="44" patternUnits="userSpaceOnUse">
+      <rect width="44" height="44" fill="#fffaf4"/>
+      <rect width="22" height="44" fill="#ff9e9e" opacity="0.32"/>
+      <rect width="44" height="22" fill="#ff9e9e" opacity="0.32"/>
+    </pattern>
+  </defs>
+  <!-- Sunny sky -->
+  <rect width="800" height="210" fill="url(#psky)"/>
+  <circle cx="110" cy="64" r="38" fill="#ffe57f" opacity="0.35"/>
+  <circle cx="110" cy="64" r="26" fill="#ffd95a"/>
+  <g fill="#ffffff" opacity="0.92">
+    <ellipse cx="450" cy="54" rx="48" ry="18"/>
+    <ellipse cx="486" cy="48" rx="30" ry="15"/>
+    <ellipse cx="670" cy="68" rx="38" ry="16"/>
+  </g>
+  <!-- Gentle green hills & meadow -->
+  <path d="M0,180 Q240,124 460,174 T800,158 L800,240 L0,240 Z" fill="#b4ea99"/>
+  <rect x="0" y="182" width="800" height="338" fill="url(#pgrass)"/>
+  <!-- Cheerful red-and-cream gingham picnic blanket -->
+  <rect x="44" y="148" width="712" height="346" rx="30" fill="#e67e7e" opacity="0.22"/>
+  <rect x="44" y="140" width="712" height="344" rx="28" fill="url(#gingham)" stroke="#ffffff" stroke-width="8"/>
+  <!-- Subtle inner stitched border -->
+  <rect x="58" y="154" width="684" height="316" rx="20" fill="none" stroke="#ff9494" stroke-width="3" stroke-dasharray="10 8" opacity="0.65"/>
+</svg>

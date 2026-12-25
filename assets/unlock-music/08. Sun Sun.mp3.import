@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://cng74gyd216qh"
+path="res://.godot/imported/08. Sun Sun.mp3-cd9f8515f2ff3a9431c289d6568d54e5.mp3str"
+
+[deps]
+
+source_file="res://assets/unlock-music/08. Sun Sun.mp3"
+dest_files=["res://.godot/imported/08. Sun Sun.mp3-cd9f8515f2ff3a9431c289d6568d54e5.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

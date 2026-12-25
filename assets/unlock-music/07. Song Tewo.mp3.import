@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://djyriy1tg8muu"
+path="res://.godot/imported/07. Song Tewo.mp3-7c5f30653786e18937ee8109d3d292e9.mp3str"
+
+[deps]
+
+source_file="res://assets/unlock-music/07. Song Tewo.mp3"
+dest_files=["res://.godot/imported/07. Song Tewo.mp3-7c5f30653786e18937ee8109d3d292e9.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

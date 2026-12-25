@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" width="800" height="520">
+  <defs>
+    <linearGradient id="kwall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff8e8"/>
+      <stop offset="100%" stop-color="#f2f9f4"/>
+    </linearGradient>
+    <linearGradient id="ksky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#a8e0ff"/>
+      <stop offset="100%" stop-color="#e3f6ff"/>
+    </linearGradient>
+    <linearGradient id="kfloor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f7e4c8"/>
+      <stop offset="100%" stop-color="#ebd0aa"/>
+    </linearGradient>
+  </defs>
+  <!-- Bright pastel wall -->
+  <rect width="800" height="310" fill="url(#kwall)"/>
+  <!-- Soft mint tile backsplash band -->
+  <rect x="0" y="164" width="800" height="140" fill="#dff4ea"/>
+  <g stroke="#ffffff" stroke-width="2" opacity="0.75">
+    <line x1="0" y1="198" x2="800" y2="198"/>
+    <line x1="0" y1="234" x2="800" y2="234"/>
+    <line x1="0" y1="270" x2="800" y2="270"/>
+    <line x1="100" y1="164" x2="100" y2="304"/>
+    <line x1="200" y1="164" x2="200" y2="304"/>
+    <line x1="300" y1="164" x2="300" y2="304"/>
+    <line x1="400" y1="164" x2="400" y2="304"/>
+    <line x1="500" y1="164" x2="500" y2="304"/>
+    <line x1="600" y1="164" x2="600" y2="304"/>
+    <line x1="700" y1="164" x2="700" y2="304"/>
+  </g>
+  <!-- Bright sunny kitchen window -->
+  <rect x="305" y="24" width="190" height="122" rx="14" fill="url(#ksky)" stroke="#e0b27c" stroke-width="9"/>
+  <line x1="400" y1="24" x2="400" y2="146" stroke="#e0b27c" stroke-width="6"/>
+  <line x1="305" y1="86" x2="495" y2="86" stroke="#e0b27c" stroke-width="6"/>
+  <!-- Cute coral valance -->
+  <path d="M298,24 L502,24 L502,48 Q476,62 450,48 Q425,62 400,48 Q375,62 350,48 Q324,62 298,48 Z" fill="#ff9e8a"/>
+  <!-- Upper cabinets (soft buttercream) -->
+  <rect x="36" y="22" width="220" height="118" rx="14" fill="#fff2d6" stroke="#e5c899" stroke-width="4"/>
+  <line x1="146" y1="22" x2="146" y2="140" stroke="#e5c899" stroke-width="4"/>
+  <circle cx="132" cy="84" r="5" fill="#d49b62"/><circle cx="160" cy="84" r="5" fill="#d49b62"/>
+  <rect x="544" y="22" width="220" height="118" rx="14" fill="#fff2d6" stroke="#e5c899" stroke-width="4"/>
+  <line x1="654" y1="22" x2="654" y2="140" stroke="#e5c899" stroke-width="4"/>
+  <circle cx="640" cy="84" r="5" fill="#d49b62"/><circle cx="668" cy="84" r="5" fill="#d49b62"/>
+  <!-- Warm oak counter surface (Row 1 sits cleanly here) -->
+  <rect x="0" y="290" width="800" height="22" fill="#dca46c"/>
+  <rect x="0" y="310" width="800" height="8" fill="#bf854e" opacity="0.55"/>
+  <!-- Lower cabinet front & warm kitchen floor -->
+  <rect x="0" y="318" width="800" height="202" fill="url(#kfloor)"/>
+  <!-- Cozy kitchen dining mat / table area (Row 2 sits cleanly here) -->
+  <rect x="44" y="346" width="712" height="148" rx="28" fill="#fff6e5" stroke="#edd4ad" stroke-width="5"/>
+  <rect x="64" y="362" width="672" height="116" rx="20" fill="#ffe9cc" opacity="0.55"/>
+</svg>

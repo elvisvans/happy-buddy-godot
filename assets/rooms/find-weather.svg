@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" width="800" height="520">
+  <defs>
+    <linearGradient id="wsky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7ec8f8"/>
+      <stop offset="60%" stop-color="#cbeeff"/>
+      <stop offset="100%" stop-color="#eef9ff"/>
+    </linearGradient>
+    <linearGradient id="whill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9fe08b"/>
+      <stop offset="100%" stop-color="#72c263"/>
+    </linearGradient>
+  </defs>
+  <!-- Sky backdrop -->
+  <rect width="800" height="520" fill="url(#wsky)"/>
+  <!-- Soft pastel rainbow arch -->
+  <g fill="none" stroke-width="14" opacity="0.52">
+    <path d="M120,330 A280,240 0 0,1 680,330" stroke="#ff8fa3"/>
+    <path d="M134,330 A266,226 0 0,1 666,330" stroke="#ffb86c"/>
+    <path d="M148,330 A252,212 0 0,1 652,330" stroke="#ffe066"/>
+    <path d="M162,330 A238,198 0 0,1 638,330" stroke="#8de08b"/>
+    <path d="M176,330 A224,184 0 0,1 624,330" stroke="#7fc8ff"/>
+    <path d="M190,330 A210,170 0 0,1 610,330" stroke="#b99cff"/>
+  </g>
+  <!-- Fluffy clouds -->
+  <g fill="#ffffff" opacity="0.92">
+    <ellipse cx="148" cy="76" rx="48" ry="20"/>
+    <ellipse cx="182" cy="68" rx="34" ry="18"/>
+    <ellipse cx="640" cy="68" rx="52" ry="20"/>
+    <ellipse cx="678" cy="62" rx="34" ry="16"/>
+  </g>
+  <!-- Subtle twilight-side stars top left -->
+  <g fill="#fff4b0" opacity="0.9">
+    <circle cx="52" cy="48" r="4"/>
+    <circle cx="88" cy="34" r="3"/>
+    <circle cx="748" cy="44" r="4"/>
+  </g>
+  <!-- Gentle meadow hills at bottom -->
+  <path d="M0,350 Q220,295 450,342 T800,330 L800,520 L0,520 Z" fill="#b4ec9d"/>
+  <path d="M0,382 Q280,334 560,378 T800,368 L800,520 L0,520 Z" fill="url(#whill)"/>
+</svg>

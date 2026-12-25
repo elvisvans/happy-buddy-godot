@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://degxxgmo3pjre"
+path="res://.godot/imported/65. Rh 04 Haru.mp3-dc6087bdfca51209f7bd76e9c041a0b3.mp3str"
+
+[deps]
+
+source_file="res://assets/music/65. Rh 04 Haru.mp3"
+dest_files=["res://.godot/imported/65. Rh 04 Haru.mp3-dc6087bdfca51209f7bd76e9c041a0b3.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

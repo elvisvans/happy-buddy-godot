@@ -16,6 +16,8 @@ var _current_screen: String = "title"
 var _locked: bool = false
 var _misses: int = 0
 var _question_missed: bool = false
+var _combo_streak: int = 0
+var _last_drag_sparkle_ms: int = 0
 var _recent_round_ids: Array = []
 var _find_used_targets: Array = []
 var _find_active_props: Array = []
@@ -558,6 +560,7 @@ func _begin_session(zoom_from: Vector2 = Vector2(-1, -1)) -> void:
 	_locked = false
 	_misses = 0
 	_question_missed = false
+	_combo_streak = 0
 	_recent_round_ids.clear()
 	_find_used_targets.clear()
 	GameState.question_index = 0
@@ -697,6 +700,7 @@ func _build_play_screen() -> void:
 		mid_stage.add_child(right_col)
 
 		_play_bubble = ToyWidgets.FeltSpeechBubble.new()
+		_play_bubble.show_left_tail = true
 		_play_bubble.speaker_tapped.connect(_speak_current_prompt)
 		right_col.add_child(_play_bubble)
 
@@ -828,11 +832,24 @@ func _build_choice_round() -> void:
 		toy.label_text = _tp(item["en"], item["zh"])
 		toy.custom_minimum_size = Vector2(toy_w, 178)
 
+		toy.toy_hovered.connect(func(_tid: String, gpos: Vector2):
+			if _locked:
+				return
+			if is_instance_valid(_play_buddy):
+				_play_buddy.look_toward(gpos)
+			_stage.emit_drag_sparkle(gpos + Vector2(0, -18.0), Color("#ffe066"))
+		)
 		toy.toy_drag_moved.connect(func(gpos: Vector2):
 			if is_instance_valid(_play_buddy):
 				_play_buddy.look_toward(gpos)
 				var bcenter := _play_buddy.global_position + _play_buddy.size * 0.5
-				_play_buddy.set_excited(gpos.distance_to(bcenter) < 230.0)
+				var near := gpos.distance_to(bcenter) < 240.0
+				_play_buddy.set_excited(near)
+				_play_buddy.set_drop_target_glow(near)
+			var now_ms := Time.get_ticks_msec()
+			if now_ms - _last_drag_sparkle_ms >= 55:
+				_last_drag_sparkle_ms = now_ms
+				_stage.emit_drag_sparkle(gpos, Color("#ffe066"))
 		)
 		toy.toy_tapped.connect(func(tid: String, node: Control):
 			_on_toy_chosen(tid, node.global_position + node.size * 0.5, node, false)
@@ -840,16 +857,22 @@ func _build_choice_round() -> void:
 		toy.toy_dropped.connect(func(tid: String, drop_pos: Vector2, node: Control):
 			if is_instance_valid(_play_buddy):
 				_play_buddy.set_excited(false)
+				_play_buddy.set_drop_target_glow(false)
 			_on_toy_chosen(tid, drop_pos, node, true)
 		)
 		_play_tray_row.add_child(toy)
 
-		# Playful pop-onto-tray entrance!
-		toy.scale = Vector2(0.5, 0.5)
-		toy.pivot_offset = Vector2(float(toy_w) * 0.5, 90.0)
+		# Playful pop-onto-tray entrance with soft toybox dust puff!
+		toy.scale = Vector2(0.45, 0.45)
+		toy.pivot_offset = Vector2(float(toy_w) * 0.5, 92.0)
 		var ptw := create_tween()
-		ptw.tween_interval(float(idx) * 0.07)
-		ptw.tween_property(toy, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		ptw.tween_interval(float(idx) * 0.08)
+		ptw.tween_property(toy, "scale", Vector2.ONE, 0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		var cap_toy: Control = toy
+		ptw.tween_callback(func():
+			if is_instance_valid(cap_toy):
+				_stage.burst_dust_puff(cap_toy.global_position + Vector2(cap_toy.size.x * 0.5, cap_toy.size.y * 0.82), Color("#fff5e0"), 5)
+		)
 
 	_speak_current_prompt()
 
@@ -858,6 +881,7 @@ func _on_toy_chosen(chosen_id: String, origin_pos: Vector2, toy_node: Control, w
 		return
 	if is_instance_valid(_play_buddy):
 		_play_buddy.set_excited(false)
+		_play_buddy.set_drop_target_glow(false)
 		_play_buddy.look_toward(origin_pos)
 
 	if chosen_id == _current_round["correct_id"]:
@@ -865,27 +889,59 @@ func _on_toy_chosen(chosen_id: String, origin_pos: Vector2, toy_node: Control, w
 	else:
 		_handle_play_wrong(toy_node, chosen_id, false)
 
+func _pick_praise_sticker(combo: int) -> String:
+	var is_en := (GameState.lang == "en")
+	if combo >= 2:
+		return ("%dx COMBO! ★" % combo) if is_en else ("%d 連勝！★" % combo)
+	var zh_list := ["好棒！★", "答對了！★", "太厲害了！★", "真聰明！★"]
+	var en_list := ["YAY! ★", "GREAT! ★", "AWESOME! ★", "SUPER! ★"]
+	var raw: String = en_list[randi() % en_list.size()] if is_en else zh_list[randi() % zh_list.size()]
+	return raw if is_en else GameData.fmt_zh(raw, GameState.zh_script)
+
 func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Control, was_dragged: bool) -> void:
 	_locked = true
 	if _hint_tween and _hint_tween.is_valid():
 		_hint_tween.kill()
+
+	if not _question_missed:
+		_combo_streak += 1
+	else:
+		_combo_streak = 0
+
+	# Fade & shrink unchosen toys so all eyes focus on the joyful magic!
 	if is_instance_valid(_play_tray_row):
 		for ch in _play_tray_row.get_children():
 			if ch is ToyWidgets.DraggableFeltToy:
 				ch.locked = true
+				if ch != toy_node:
+					ch.fade_away_unchosen()
+	if GameState.mode == "find" and is_instance_valid(_play_find_stage):
+		for ch in _play_find_stage.get_children():
+			if ch != _play_buddy and ch != toy_node and ch is Control:
+				var ctrl: Control = ch as Control
+				create_tween().tween_property(ctrl, "modulate:a", 0.30, 0.22)
 
 	var item := GameData.get_item(correct_id)
 	var reaction: String = ITEM_REACTION.get(correct_id, "play")
 	var buddy_pos := (_play_buddy.global_position + _play_buddy.size * 0.5) if is_instance_valid(_play_buddy) else (get_viewport_rect().size * 0.5)
 
-	if is_instance_valid(toy_node) and toy_node is ToyWidgets.DraggableFeltToy:
-		toy_node.visible = false
+	# Instant golden shockwave + sparkle burst right at the tapped answer!
+	_stage.burst_shockwave(origin_pos, Color("#ffd84d"), 125.0, 5.5)
+	_stage.burst_stars(origin_pos, 16, Color("#ffe066"))
 	AudioMgr.sfx_pick()
+	AudioMgr.sfx_sparkle()
+
+	if is_instance_valid(toy_node):
+		if toy_node is ToyWidgets.DraggableFeltToy:
+			# Keep HBoxContainer layout slot rock-solid so unchosen toys don't shift sideways!
+			toy_node.modulate.a = 0.0
+		else:
+			toy_node.visible = false
 
 	var on_land := func():
 		if _current_screen != "play":
 			return
-		AudioMgr.sfx_success()
+		AudioMgr.sfx_combo(maxi(1, _combo_streak))
 		AudioMgr.sfx_star()
 		if is_instance_valid(_play_buddy):
 			if reaction == "wear":
@@ -898,14 +954,21 @@ func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Con
 					var ball := ToyWidgets.PhysicsBouncingBall.new()
 					ball.setup(item, buddy_pos + Vector2(0, -30.0), get_viewport_rect().size)
 					fx_host.add_child(ball)
+			elif _combo_streak >= 2 and not (reaction in ["sleep", "hug"]):
+				_play_buddy.play_combo_hop()
 			else:
 				_play_buddy.play_celebrate_dance(reaction)
 		if GameState.mode != "find":
 			_set_buddy_feeling("sleepy" if reaction == "sleep" else ("love" if reaction == "hug" else "happy"))
-		_stage.burst_reaction(buddy_pos, reaction)
+
+		_stage.burst_reaction(buddy_pos, reaction, maxi(1, _combo_streak))
+		var sticker_fill := Color("#ffd6ec") if _combo_streak >= 2 else Color("#ffe675")
+		var sticker_rim := Color("#e86399") if _combo_streak >= 2 else Color("#e08b28")
+		_stage.show_floating_badge(buddy_pos + Vector2(0, -108.0), _pick_praise_sticker(_combo_streak), sticker_fill, sticker_rim, true)
+
 		AudioMgr.speak_bilingual(_current_round["praise_en"], _current_round["praise_zh"])
 		if is_instance_valid(_play_bubble):
-			_play_bubble.set_prompt(_tp(_current_round["praise_en"], _current_round["praise_zh"]))
+			_play_bubble.set_prompt(_tp(_current_round["praise_en"], _current_round["praise_zh"]), "praise")
 
 		if GameState.mode in ["play", "find"]:
 			var cur_idx := GameState.question_index
@@ -913,16 +976,27 @@ func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Con
 				GameState.results[cur_idx] = "wrong" if _question_missed else "right"
 				if is_instance_valid(_play_garland):
 					var slot_pos := _play_garland.get_slot_global_pos(cur_idx)
-					_stage.fly_star_to_hud(buddy_pos, slot_pos)
-					_play_garland.set_results(GameState.results, cur_idx)
+					var cap_idx: int = cur_idx
+					_stage.fly_star_to_hud(buddy_pos, slot_pos, func():
+						if is_instance_valid(_play_garland):
+							_play_garland.set_results(GameState.results, cap_idx)
+							_play_garland.pop_star(cap_idx)
+						AudioMgr.sfx_star()
+					)
 		else:
 			GameState.practice_total += 1
 			if not _question_missed:
 				GameState.practice_correct += 1
 			if is_instance_valid(_play_practice_lbl):
 				_play_practice_lbl.text = str(GameState.practice_correct)
+				var jar_panel := _play_practice_lbl.get_parent().get_parent() as Control
+				if is_instance_valid(jar_panel):
+					jar_panel.pivot_offset = jar_panel.size * 0.5
+					var jtw := create_tween()
+					jtw.tween_property(jar_panel, "scale", Vector2(1.24, 1.24), 0.12).set_trans(Tween.TRANS_BACK)
+					jtw.tween_property(jar_panel, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_ELASTIC)
 
-		var t := get_tree().create_timer(1.48)
+		var t := get_tree().create_timer(1.55)
 		t.timeout.connect(func():
 			if _current_screen != "play":
 				return
@@ -946,11 +1020,27 @@ func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Con
 func _handle_play_wrong(node: Control, tapped_id: String, is_find: bool) -> void:
 	_misses += 1
 	_question_missed = true
-	AudioMgr.sfx_wrong()
+	_combo_streak = 0
+	AudioMgr.sfx_boing()
+	_stage.micro_shake(6.0)
+
+	var tap_center := (node.global_position + node.size * 0.5) if is_instance_valid(node) else (get_viewport_rect().size * 0.5)
+	_stage.burst_dust_puff(tap_center, Color("#ffe3d4"), 11)
+	var oops_txt := "Oops~ ?" if GameState.lang == "en" else GameData.fmt_zh("哎呀~ 再找找！", GameState.zh_script)
+	_stage.show_floating_badge(tap_center + Vector2(0, -68.0), oops_txt, Color("#fff0e4"), Color("#e89a72"), false)
+
+	if is_instance_valid(_play_buddy):
+		_play_buddy.play_confused_tilt()
+	if is_instance_valid(_play_bubble) and not _current_round.is_empty():
+		_play_bubble.set_prompt(_tp(_current_round["prompt_en"], _current_round["prompt_zh"]), "oops")
+
 	if node is ToyWidgets.DraggableFeltToy:
-		node.return_home()
-	# Fun per-item micro toy reaction even on wrong tap so Find rooms feel alive!
-	_play_prop_reaction(node, tapped_id)
+		node.play_wrong_wobble()
+	else:
+		# Fun per-item micro toy reaction + squishy bounce + gentle dim on wrong Find prop!
+		_play_prop_reaction(node, tapped_id)
+		if is_instance_valid(node):
+			create_tween().tween_property(node, "modulate", Color(0.88, 0.85, 0.82, 0.72), 0.24)
 
 	if is_find:
 		var tapped := GameData.get_item(tapped_id)
@@ -967,18 +1057,33 @@ func _handle_play_wrong(node: Control, tapped_id: String, is_find: bool) -> void
 	if is_instance_valid(container):
 		var right_node := container.get_node_or_null(target_name) as Control
 		if right_node:
+			var hint_lvl := 2 if _misses >= 2 else 1
+			if hint_lvl >= 2:
+				AudioMgr.sfx_sparkle()
 			if right_node is ToyWidgets.DraggableFeltToy:
-				right_node.set_hint_glow(true)
+				right_node.set_hint_guide(hint_lvl)
 			else:
 				var art := right_node.find_child("_ItemArt", true, false)
 				if art and art.material is ShaderMaterial:
 					(art.material as ShaderMaterial).set_shader_parameter("hint_glow", 1.0)
+				var spot := right_node.find_child("_FindSpot", true, false)
+				if spot is ToyWidgets.ToySpotlightMat:
+					(spot as ToyWidgets.ToySpotlightMat).hint_mode = true
+					(spot as ToyWidgets.ToySpotlightMat).highlight = true
+				if hint_lvl >= 2 and right_node.find_child("_GuidePtr", true, false) == null:
+					var ptr := ToyWidgets.GuideStarPointer.new()
+					ptr.name = "_GuidePtr"
+					ptr.set_anchors_preset(Control.PRESET_TOP_WIDE)
+					ptr.offset_top = -38
+					ptr.offset_bottom = 12
+					ptr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+					right_node.add_child(ptr)
 			if _hint_tween and _hint_tween.is_valid():
 				_hint_tween.kill()
 			right_node.pivot_offset = right_node.size * 0.5
 			_hint_tween = create_tween().set_loops()
-			_hint_tween.tween_property(right_node, "scale", Vector2(1.11, 1.11), 0.40).set_trans(Tween.TRANS_SINE)
-			_hint_tween.tween_property(right_node, "scale", Vector2.ONE, 0.40).set_trans(Tween.TRANS_SINE)
+			_hint_tween.tween_property(right_node, "scale", Vector2(1.13, 1.13), 0.38).set_trans(Tween.TRANS_SINE)
+			_hint_tween.tween_property(right_node, "scale", Vector2.ONE, 0.38).set_trans(Tween.TRANS_SINE)
 
 func _play_prop_reaction(node: Control, item_id: String) -> void:
 	if not is_instance_valid(node):
@@ -986,21 +1091,25 @@ func _play_prop_reaction(node: Control, item_id: String) -> void:
 	node.pivot_offset = node.size * 0.5
 	var tw := create_tween()
 	if item_id in ["car", "bus", "truck", "taxi", "train", "bike", "plane", "helicopter", "rocket"]:
-		# Vehicle scoots forward & back!
 		var ox := node.position.x
-		tw.tween_property(node, "position:x", ox + 22.0, 0.14).set_trans(Tween.TRANS_QUAD)
-		tw.tween_property(node, "position:x", ox, 0.22).set_trans(Tween.TRANS_BACK)
+		tw.tween_property(node, "position:x", ox + 26.0, 0.14).set_trans(Tween.TRANS_QUAD)
+		tw.parallel().tween_property(node, "scale", Vector2(1.14, 0.88), 0.10)
+		tw.tween_property(node, "position:x", ox, 0.24).set_trans(Tween.TRANS_BACK)
+		tw.parallel().tween_property(node, "scale", Vector2.ONE, 0.20)
 	elif item_id in ["flower", "sun", "star", "clock", "carousel"]:
-		# Twirls playfully!
-		tw.tween_property(node, "rotation_degrees", 24.0, 0.12)
-		tw.tween_property(node, "rotation_degrees", -24.0, 0.14)
-		tw.tween_property(node, "rotation_degrees", 0.0, 0.12)
+		tw.tween_property(node, "rotation_degrees", 26.0, 0.11)
+		tw.parallel().tween_property(node, "scale", Vector2(1.16, 0.86), 0.10)
+		tw.tween_property(node, "rotation_degrees", -24.0, 0.13)
+		tw.tween_property(node, "rotation_degrees", 0.0, 0.14).set_trans(Tween.TRANS_ELASTIC)
+		tw.parallel().tween_property(node, "scale", Vector2.ONE, 0.16)
 	else:
-		# Classic soft felt squish-wiggle!
-		var ox := node.position.x
-		tw.tween_property(node, "position:x", ox - 9.0, 0.06)
-		tw.tween_property(node, "position:x", ox + 9.0, 0.06)
-		tw.tween_property(node, "position:x", ox, 0.08)
+		# Expressive squishy felt jelly-wobble!
+		tw.tween_property(node, "scale", Vector2(1.22, 0.78), 0.08).set_trans(Tween.TRANS_QUAD)
+		tw.parallel().tween_property(node, "rotation_degrees", -13.0, 0.08)
+		tw.tween_property(node, "scale", Vector2(0.88, 1.14), 0.09)
+		tw.parallel().tween_property(node, "rotation_degrees", 11.0, 0.09)
+		tw.tween_property(node, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_ELASTIC)
+		tw.parallel().tween_property(node, "rotation_degrees", 0.0, 0.14)
 
 # ==============================================================================
 # SPATIAL LIVING FIND ROOMS
@@ -1073,6 +1182,12 @@ func _build_find_round() -> void:
 		btn.size = Vector2(prop_px, prop_px)
 		btn.pivot_offset = Vector2(prop_px * 0.5, prop_px * 0.5)
 
+		var spot := ToyWidgets.ToySpotlightMat.new()
+		spot.name = "_FindSpot"
+		spot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		spot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(spot)
+
 		var sh := FeltPuppets.GroundShadow.new()
 		sh.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		sh.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1089,15 +1204,41 @@ func _build_find_round() -> void:
 		btn.add_child(art)
 
 		var captured_id: String = pid
+		var cap_btn: Button = btn
+		var cap_spot: ToyWidgets.ToySpotlightMat = spot
+		btn.mouse_entered.connect(func():
+			if _locked:
+				return
+			cap_spot.highlight = true
+			AudioMgr.sfx_hover()
+			var cpos := cap_btn.global_position + cap_btn.size * 0.5
+			if is_instance_valid(_play_buddy):
+				_play_buddy.look_toward(cpos)
+			_stage.emit_drag_sparkle(cpos + Vector2(0, -14.0), Color("#ffe066"))
+			var htw := create_tween()
+			htw.tween_property(cap_btn, "scale", Vector2(1.14, 1.14), 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		)
+		btn.mouse_exited.connect(func():
+			if not cap_spot.hint_mode:
+				cap_spot.highlight = false
+			if not _locked:
+				create_tween().tween_property(cap_btn, "scale", Vector2.ONE, 0.15).set_trans(Tween.TRANS_SINE)
+		)
 		btn.pressed.connect(func():
 			if _locked or _current_round.is_empty():
 				return
 			if captured_id == _current_round["correct_id"]:
-				_handle_play_correct(captured_id, btn.global_position + btn.size * 0.5, btn, false)
+				_handle_play_correct(captured_id, cap_btn.global_position + cap_btn.size * 0.5, cap_btn, false)
 			else:
-				_handle_play_wrong(btn, captured_id, true)
+				_handle_play_wrong(cap_btn, captured_id, true)
 		)
 		_play_find_stage.add_child(btn)
+
+		# Playful pop-in entrance + gentle floating bob!
+		btn.scale = Vector2(0.4, 0.4)
+		var pop := create_tween()
+		pop.tween_interval(float(i) * 0.06)
+		pop.tween_property(btn, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 		var base_y := btn.position.y
 		var bob := create_tween().set_loops()

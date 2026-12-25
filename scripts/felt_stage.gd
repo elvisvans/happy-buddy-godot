@@ -2,7 +2,7 @@ class_name FeltStage
 extends Control
 
 # Living Wool-Felt 2D Diorama World + Interactive Sky/Clouds + Global Finger-Tap Ripples
-# + Parabolic Item-Fly-to-Buddy Animations + Context Reaction Particles!
+# + Parabolic Item-Fly-to-Buddy Animations + Shockwaves + Sunbursts + Comic Sticker Pop-Ups!
 
 var _bg_cur: TextureRect
 var _bg_next: TextureRect
@@ -23,6 +23,7 @@ var _cam_zoom: float = 1.0
 var _cam_pivot := Vector2(0.5, 0.5)
 var _parallax_target := Vector2.ZERO
 var _parallax_cur := Vector2.ZERO
+var _shake_offset := Vector2.ZERO
 
 const SCENE_TEXTURES := {
 	"meadow": "res://assets/felt/scenes/meadow.jpg",
@@ -86,7 +87,7 @@ func _ready() -> void:
 	add_child(_ambient_motes)
 
 func create_overlay_layers(parent: Control) -> void:
-	# Top-most FX layer (flying items, sparkles, confetti, tap ripples, felt wipe curtain)
+	# Top-most FX layer (flying items, floating comic stickers, shockwaves, sunbursts, confetti, tap ripples, felt wipe curtain)
 	_fx_layer = Control.new()
 	_fx_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fx_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -133,7 +134,9 @@ func _build_interactive_sky_toys() -> void:
 	sun_btn.pressed.connect(func():
 		AudioMgr.sfx_star()
 		if is_instance_valid(_tap_fx):
-			_tap_fx.burst_stars(sun_btn.global_position + sun_btn.size * 0.5, 16, Color("#ffd84d"))
+			var c := sun_btn.global_position + sun_btn.size * 0.5
+			_tap_fx.burst_sunburst(c, Color("#ffe066"), 110.0)
+			_tap_fx.burst_stars(c, 16, Color("#ffd84d"))
 	)
 	_sky_toys.add_child(sun_btn)
 
@@ -153,7 +156,9 @@ func _build_interactive_sky_toys() -> void:
 	cloud_btn.pressed.connect(func():
 		AudioMgr.sfx_pick()
 		if is_instance_valid(_tap_fx):
-			_tap_fx.burst_stars(cloud_btn.global_position + cloud_btn.size * 0.5, 14, Color("#9ad8ff"))
+			var c := cloud_btn.global_position + cloud_btn.size * 0.5
+			_tap_fx.burst_dust_puff(c, Color("#fffaf0"), 12)
+			_tap_fx.burst_stars(c, 12, Color("#9ad8ff"))
 	)
 	_sky_toys.add_child(cloud_btn)
 
@@ -218,10 +223,17 @@ func _input(event: InputEvent) -> void:
 func set_parallax(norm_offset: Vector2) -> void:
 	_parallax_target = norm_offset.clamp(Vector2(-1, -1), Vector2(1, 1)) * 18.0
 
-func punch_zoom(strength: float = 0.045) -> void:
+func punch_zoom(strength: float = 0.055) -> void:
 	var tw := create_tween()
-	tw.tween_property(self, "_cam_zoom", 1.0 + strength, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(self, "_cam_zoom", 1.0, 0.28).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "_cam_zoom", 1.0 + strength, 0.11).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "_cam_zoom", 1.0, 0.32).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+
+func micro_shake(strength: float = 7.0) -> void:
+	var tw := create_tween()
+	tw.tween_property(self, "_shake_offset", Vector2(-strength, strength * 0.35), 0.045)
+	tw.tween_property(self, "_shake_offset", Vector2(strength * 0.85, -strength * 0.25), 0.05)
+	tw.tween_property(self, "_shake_offset", Vector2(-strength * 0.45, 0.0), 0.05)
+	tw.tween_property(self, "_shake_offset", Vector2.ZERO, 0.06)
 
 func zoom_transition_at(global_pt: Vector2, mid_callback: Callable) -> void:
 	var vp := get_viewport_rect().size
@@ -239,25 +251,49 @@ func zoom_transition_at(global_pt: Vector2, mid_callback: Callable) -> void:
 	if _wipe_mat != null:
 		tw.parallel().tween_method(func(v: float): _wipe_mat.set_shader_parameter("progress", v), 1.0, 0.0, 0.26).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
-func burst_reaction(origin: Vector2, reaction: String) -> void:
+func burst_reaction(origin: Vector2, reaction: String, combo: int = 1) -> void:
 	if not is_instance_valid(_tap_fx):
 		return
-	punch_zoom(0.04)
+	punch_zoom(0.05 + minf(0.03, float(combo - 1) * 0.008))
+	_tap_fx.burst_sunburst(origin, Color("#ffe166") if combo < 3 else Color("#ff9eb5"), 155.0 + minf(40.0, float(combo) * 8.0))
+	_tap_fx.burst_shockwave(origin, Color("#ffd84d"), 150.0, 6.0)
+	if combo >= 2:
+		_tap_fx.burst_shockwave(origin, Color("#ff8cb0"), 195.0, 4.5)
 	match reaction:
 		"eat":
-			_tap_fx.burst_hearts(origin, 10)
-			_tap_fx.burst_stars(origin, 14, Color("#ffb84d"))
+			_tap_fx.burst_crumbs(origin, 14)
+			_tap_fx.burst_hearts(origin, 12)
+			_tap_fx.burst_stars(origin, 16, Color("#ffb84d"))
 		"drink":
-			_tap_fx.burst_bubbles(origin, 18)
+			_tap_fx.burst_bubbles(origin, 22)
+			_tap_fx.burst_stars(origin, 12, Color("#8ce0ff"))
 		"wash":
-			_tap_fx.burst_bubbles(origin, 26)
-			_tap_fx.burst_stars(origin, 12, Color("#a8eeff"))
+			_tap_fx.burst_bubbles(origin, 30)
+			_tap_fx.burst_stars(origin, 14, Color("#a8eeff"))
 		"hug":
-			_tap_fx.burst_hearts(origin, 18)
+			_tap_fx.burst_hearts(origin, 22)
+			_tap_fx.burst_stars(origin, 12, Color("#ff94b2"))
 		"sleep":
-			_tap_fx.burst_stars(origin, 16, Color("#b9a8ff"))
+			_tap_fx.burst_stars(origin, 20, Color("#b9a8ff"))
 		_:
-			_tap_fx.burst_stars(origin, 22, Color("#ffe066"))
+			_tap_fx.burst_stars(origin, 24 + mini(14, combo * 3), Color("#ffe066"))
+			_tap_fx.burst_hearts(origin, 8)
+
+func burst_shockwave(origin: Vector2, col: Color = Color("#ffd84d"), max_r: float = 120.0, thick: float = 5.0) -> void:
+	if is_instance_valid(_tap_fx):
+		_tap_fx.burst_shockwave(origin, col, max_r, thick)
+
+func burst_sunburst(origin: Vector2, col: Color = Color("#ffe066"), max_r: float = 140.0) -> void:
+	if is_instance_valid(_tap_fx):
+		_tap_fx.burst_sunburst(origin, col, max_r)
+
+func burst_dust_puff(origin: Vector2, col: Color = Color("#ffdfd3"), count: int = 10) -> void:
+	if is_instance_valid(_tap_fx):
+		_tap_fx.burst_dust_puff(origin, col, count)
+
+func emit_drag_sparkle(pos: Vector2, col: Color = Color("#ffe066")) -> void:
+	if is_instance_valid(_tap_fx):
+		_tap_fx.emit_sparkle_dot(pos, col)
 
 func emit_music_note(origin: Vector2) -> void:
 	if is_instance_valid(_tap_fx):
@@ -274,31 +310,73 @@ func burst_stars(origin: Vector2, count: int = 18, col: Color = Color("#ffe066")
 	if is_instance_valid(_tap_fx):
 		_tap_fx.burst_stars(origin, count, col)
 
-# Parabolic Item-Fly-to-Buddy animation (true game engine delight!)
+# Elastic Hand-Stitched Comic Sticker Pop-Up (e.g. "好棒！★", "3 連勝！", "哎呀~ ?")
+func show_floating_badge(origin: Vector2, text_str: String, fill_col: Color = Color("#ffe26a"), rim_col: Color = Color("#e08b28"), is_big: bool = true) -> void:
+	if not is_instance_valid(_fx_layer):
+		return
+	var badge := PanelContainer.new()
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_theme_stylebox_override("panel", UIFactory.make_box(fill_col, 24, 3, rim_col, 5, 18 if is_big else 14, 8 if is_big else 6, 4))
+	var lbl := UIFactory.make_label(text_str, 26 if is_big else 20, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, false)
+	badge.add_child(lbl)
+	_fx_layer.add_child(badge)
+
+	# Measure & center cleanly over origin
+	var approx_w := clampf(float(text_str.length()) * (22.0 if is_big else 17.0) + 46.0, 120.0, 320.0)
+	var approx_h := 56.0 if is_big else 44.0
+	badge.size = Vector2(approx_w, approx_h)
+	badge.pivot_offset = Vector2(approx_w * 0.5, approx_h * 0.5)
+	var vp := get_viewport_rect().size
+	var px := clampf(origin.x - approx_w * 0.5, 18.0, vp.x - approx_w - 18.0)
+	var py := clampf(origin.y - approx_h * 0.5, 58.0, vp.y - approx_h - 24.0)
+	badge.global_position = Vector2(px, py)
+	badge.scale = Vector2(0.25, 0.25)
+	badge.rotation_degrees = randf_range(-9.0, 9.0)
+
+	var tw := create_tween()
+	tw.tween_property(badge, "scale", Vector2(1.16, 1.16), 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(badge, "global_position:y", py - 34.0, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(badge, "scale", Vector2.ONE, 0.12)
+	tw.tween_interval(0.62 if is_big else 0.58)
+	tw.tween_property(badge, "global_position:y", py - 76.0, 0.34).set_trans(Tween.TRANS_SINE)
+	tw.parallel().tween_property(badge, "modulate:a", 0.0, 0.34)
+	tw.parallel().tween_property(badge, "scale", Vector2(0.85, 0.85), 0.34)
+	tw.finished.connect(func():
+		if is_instance_valid(badge):
+			badge.queue_free()
+	)
+
+# Parabolic Item-Fly-to-Buddy animation with Sparkle Yarn Trail!
 func fly_item_to_target(item: Dictionary, start_pos: Vector2, end_pos: Vector2, on_arrive: Callable) -> void:
 	if not is_instance_valid(_fx_layer):
 		on_arrive.call()
 		return
 	var flyer := CenterContainer.new()
-	flyer.custom_minimum_size = Vector2(116, 116)
-	flyer.size = Vector2(116, 116)
-	flyer.pivot_offset = Vector2(58, 58)
+	flyer.custom_minimum_size = Vector2(124, 124)
+	flyer.size = Vector2(124, 124)
+	flyer.pivot_offset = Vector2(62, 62)
 	flyer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	flyer.add_child(UIFactory.make_item_visual(item, 104))
-	flyer.global_position = start_pos - Vector2(58, 58)
+	flyer.add_child(UIFactory.make_item_visual(item, 112))
+	flyer.global_position = start_pos - Vector2(62, 62)
 	_fx_layer.add_child(flyer)
 
-	var mid := (start_pos + end_pos) * 0.5 + Vector2(0, -145.0)
+	var mid := (start_pos + end_pos) * 0.5 + Vector2(0, -155.0)
+	var trail_tick := [0.0]
 	var tw := create_tween()
 	tw.tween_method(func(t: float):
 		if not is_instance_valid(flyer):
 			return
 		var a := start_pos.lerp(mid, t)
 		var b := mid.lerp(end_pos, t)
-		flyer.global_position = a.lerp(b, t) - Vector2(58, 58)
-		var sc := 1.0 + sin(t * PI) * 0.35 - t * 0.28
+		var cur_c := a.lerp(b, t)
+		flyer.global_position = cur_c - Vector2(62, 62)
+		var sc := 1.0 + sin(t * PI) * 0.40 - t * 0.24
 		flyer.scale = Vector2(sc, sc)
-		flyer.rotation_degrees = sin(t * PI * 2.0) * 16.0
+		flyer.rotation_degrees = sin(t * PI * 2.5) * 18.0
+		if t - trail_tick[0] >= 0.065:
+			trail_tick[0] = t
+			if is_instance_valid(_tap_fx):
+				_tap_fx.emit_sparkle_dot(cur_c, Color("#ffe066"))
 	, 0.0, 1.0, 0.44).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tw.finished.connect(func():
 		if is_instance_valid(flyer):
@@ -306,23 +384,42 @@ func fly_item_to_target(item: Dictionary, start_pos: Vector2, end_pos: Vector2, 
 		on_arrive.call()
 	)
 
-func fly_star_to_hud(start_pos: Vector2, end_pos: Vector2) -> void:
+func fly_star_to_hud(start_pos: Vector2, end_pos: Vector2, on_land: Callable = Callable()) -> void:
 	if not is_instance_valid(_fx_layer):
+		if on_land.is_valid():
+			on_land.call()
 		return
-	var st := UIFactory.make_tex_rect("res://assets/ui/star.svg", Vector2(46, 46))
-	st.size = Vector2(46, 46)
-	st.pivot_offset = Vector2(23, 23)
-	st.global_position = start_pos - Vector2(23, 23)
+	var st := UIFactory.make_tex_rect("res://assets/ui/star.svg", Vector2(50, 50))
+	st.size = Vector2(50, 50)
+	st.pivot_offset = Vector2(25, 25)
+	st.global_position = start_pos - Vector2(25, 25)
 	_fx_layer.add_child(st)
+	var mid := (start_pos + end_pos) * 0.5 + Vector2(0, -70.0)
+	var trail_tick := [0.0]
 	var tw := create_tween()
-	tw.tween_property(st, "global_position", end_pos - Vector2(23, 23), 0.48).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN_OUT)
-	tw.parallel().tween_property(st, "rotation_degrees", 360.0, 0.48)
-	tw.parallel().tween_property(st, "scale", Vector2(0.55, 0.55), 0.48)
+	tw.tween_method(func(t: float):
+		if not is_instance_valid(st):
+			return
+		var a := start_pos.lerp(mid, t)
+		var b := mid.lerp(end_pos, t)
+		var cur := a.lerp(b, t)
+		st.global_position = cur - Vector2(25, 25)
+		st.rotation_degrees = t * 420.0
+		var sc := lerpf(1.15, 0.62, t)
+		st.scale = Vector2(sc, sc)
+		if t - trail_tick[0] >= 0.08:
+			trail_tick[0] = t
+			if is_instance_valid(_tap_fx):
+				_tap_fx.emit_sparkle_dot(cur, Color("#ffd84d"))
+	, 0.0, 1.0, 0.50).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	tw.finished.connect(func():
 		if is_instance_valid(st):
 			st.queue_free()
 		if is_instance_valid(_tap_fx):
-			_tap_fx.burst_stars(end_pos, 10, Color("#ffd84d"))
+			_tap_fx.burst_shockwave(end_pos, Color("#ffd84d"), 48.0, 3.5)
+			_tap_fx.burst_stars(end_pos, 12, Color("#ffd84d"))
+		if on_land.is_valid():
+			on_land.call()
 	)
 
 func _process(delta: float) -> void:
@@ -331,8 +428,8 @@ func _process(delta: float) -> void:
 	var z: float = (1.035 + sin(_bg_time * 0.36) * 0.010) * _cam_zoom
 	_bg_cur.pivot_offset = Vector2(_bg_cur.size.x * _cam_pivot.x, _bg_cur.size.y * _cam_pivot.y)
 	_bg_cur.scale = Vector2(z, z)
-	_bg_cur.position = -_parallax_cur
-	_room_deco.position = -_parallax_cur * 1.15
+	_bg_cur.position = -_parallax_cur + _shake_offset
+	_room_deco.position = -_parallax_cur * 1.15 + _shake_offset
 
 
 # Handcrafted stitched wool-felt extra room details for Closet, Street, Picnic, Weather & Classroom!
@@ -343,7 +440,6 @@ class RoomFeltProps extends Control:
 		var w := size.x
 		var h := size.y
 		if room_key == "room_street":
-			# Stitched soft grey-wool road across bottom half with cream lane dashes
 			var road := Rect2(0, h * 0.62, w, h * 0.24)
 			draw_rect(road, Color("#8b94a3"), true)
 			draw_line(Vector2(0, h * 0.625), Vector2(w, h * 0.625), Color("#f6efe4"), 4.0)
@@ -352,7 +448,6 @@ class RoomFeltProps extends Control:
 				var rx := float(i) * (w / 10.0) + 18.0
 				draw_rect(Rect2(rx, h * 0.725, w * 0.055, 10.0), Color("#fff5cf"), true)
 		elif room_key == "room_picnic":
-			# Cozy red-and-cream stitched felt picnic quilt on the lower grass
 			var q := Rect2(w * 0.14, h * 0.56, w * 0.72, h * 0.32)
 			draw_rect(q, Color("#fff5e6"), true)
 			var cols := 8
@@ -365,20 +460,17 @@ class RoomFeltProps extends Control:
 						draw_rect(Rect2(q.position.x + c * cw, q.position.y + r * ch, cw, ch), Color(0.95, 0.56, 0.58, 0.55), true)
 			draw_rect(q, Color("#e87a7a"), false, 5.0)
 		elif room_key == "room_weather":
-			# Stitched pastel wool rainbow arching across the blue sky
 			var center := Vector2(w * 0.5, h * 0.68)
 			var r_cols := [Color("#ff8a8a"), Color("#ffbe76"), Color("#ffe57f"), Color("#8de29b"), Color("#7ec8f8"), Color("#c39ef8")]
 			for i in range(r_cols.size()):
 				var rad := minf(w, h) * (0.46 - float(i) * 0.032)
 				draw_arc(center, rad, PI, TAU, 48, Color(r_cols[i].r, r_cols[i].g, r_cols[i].b, 0.72), 18.0, true)
 		elif room_key == "room_classroom":
-			# Handcrafted stitched green-felt classroom chalkboard with wood frame
 			var cb := Rect2(w * 0.22, h * 0.14, w * 0.56, h * 0.34)
 			draw_rect(Rect2(cb.position - Vector2(10, 10), cb.size + Vector2(20, 20)), Color("#c48b58"), true)
 			draw_rect(cb, Color("#3f6f58"), true)
 			draw_rect(Rect2(cb.position + Vector2(8, 8), cb.size - Vector2(16, 16)), Color(0.95, 0.94, 0.85, 0.45), false, 2.5)
 		elif room_key == "room_closet":
-			# Soft wooden closet hanging rail & pastel curtain canopy
 			draw_rect(Rect2(w * 0.14, h * 0.24, w * 0.72, 12.0), Color("#b57e52"), true)
 			draw_circle(Vector2(w * 0.14, h * 0.24 + 6.0), 11.0, Color("#9a653d"))
 			draw_circle(Vector2(w * 0.86, h * 0.24 + 6.0), 11.0, Color("#9a653d"))
@@ -416,12 +508,13 @@ class AmbientMotes extends Control:
 
 class TapRippleLayer extends Control:
 	var _ripples: Array = []
+	var _sunbursts: Array = []
 	var _particles: Array = []
 
 	func add_ripple(pos: Vector2) -> void:
 		var cols := [Color("#ffd859"), Color("#ff9bb8"), Color("#8ad4ff"), Color("#9ee5a8"), Color("#d6b5ff")]
 		var c: Color = cols[randi() % cols.size()]
-		_ripples.append({"pos": pos, "life": 0.42, "max_life": 0.42, "col": c})
+		_ripples.append({"pos": pos, "life": 0.42, "max_life": 0.42, "col": c, "max_r": 62.0, "thick": 4.2, "dashed": true})
 		for _i in range(6):
 			var a := randf() * TAU
 			var spd := randf_range(55.0, 145.0)
@@ -430,35 +523,71 @@ class TapRippleLayer extends Control:
 				"life": randf_range(0.32, 0.52), "max_life": 0.52, "sz": randf_range(5.0, 9.0), "col": c
 			})
 
+	func burst_shockwave(pos: Vector2, col: Color, max_r: float = 120.0, thick: float = 5.5) -> void:
+		_ripples.append({"pos": pos, "life": 0.52, "max_life": 0.52, "col": col, "max_r": max_r, "thick": thick, "dashed": true})
+		_ripples.append({"pos": pos, "life": 0.36, "max_life": 0.36, "col": Color("#fff8e0"), "max_r": max_r * 0.72, "thick": thick * 0.7, "dashed": false})
+
+	func burst_sunburst(pos: Vector2, col: Color, max_r: float = 145.0) -> void:
+		_sunbursts.append({"pos": pos, "life": 0.95, "max_life": 0.95, "col": col, "max_r": max_r, "rot": randf() * TAU})
+
+	func emit_sparkle_dot(pos: Vector2, col: Color) -> void:
+		var cols := [col, Color("#fff3b0"), Color("#ff9eb5"), Color("#8ce0ff")]
+		_particles.append({
+			"kind": "star", "pos": pos + Vector2(randf_range(-10, 10), randf_range(-10, 10)),
+			"vel": Vector2(randf_range(-38, 38), randf_range(-52, 16)),
+			"life": randf_range(0.30, 0.50), "max_life": 0.50, "sz": randf_range(5.5, 10.5), "col": cols[randi() % cols.size()]
+		})
+
+	func burst_dust_puff(origin: Vector2, col: Color, count: int = 10) -> void:
+		for _i in range(count):
+			var a := randf() * TAU
+			var spd := randf_range(45.0, 130.0)
+			_particles.append({
+				"kind": "puff", "pos": origin + Vector2(randf_range(-16, 16), randf_range(-12, 12)),
+				"vel": Vector2(cos(a), sin(a)) * spd - Vector2(0, 24.0),
+				"life": randf_range(0.45, 0.75), "max_life": 0.75, "sz": randf_range(10.0, 20.0), "col": col
+			})
+
+	func burst_crumbs(origin: Vector2, count: int = 14) -> void:
+		var cols := [Color("#e09f5a"), Color("#ffd27d"), Color("#c97e42"), Color("#fff0cc")]
+		for _i in range(count):
+			var a := randf_range(-PI * 0.9, -PI * 0.1)
+			var spd := randf_range(85.0, 210.0)
+			_particles.append({
+				"kind": "crumb", "pos": origin + Vector2(randf_range(-18, 18), randf_range(-6, 10)),
+				"vel": Vector2(cos(a), sin(a)) * spd,
+				"life": randf_range(0.45, 0.75), "max_life": 0.75, "sz": randf_range(4.5, 8.5), "col": cols[randi() % cols.size()]
+			})
+
 	func burst_stars(origin: Vector2, count: int, main_col: Color) -> void:
 		var cols := [main_col, Color("#ffe066"), Color("#ff94b2"), Color("#8ce0ff"), Color("#a4eb9e")]
 		for _i in range(count):
 			var a := randf() * TAU
-			var spd := randf_range(95.0, 270.0)
+			var spd := randf_range(95.0, 285.0)
 			_particles.append({
-				"kind": "star", "pos": origin, "vel": Vector2(cos(a), sin(a)) * spd - Vector2(0, 80.0),
-				"life": randf_range(0.55, 0.95), "max_life": 0.95, "sz": randf_range(8.0, 15.0), "col": cols[randi() % cols.size()]
+				"kind": "star", "pos": origin, "vel": Vector2(cos(a), sin(a)) * spd - Vector2(0, 85.0),
+				"life": randf_range(0.55, 0.98), "max_life": 0.98, "sz": randf_range(8.5, 16.0), "col": cols[randi() % cols.size()]
 			})
 
 	func burst_hearts(origin: Vector2, count: int) -> void:
 		var cols := [Color("#ff7b9c"), Color("#ffa5be"), Color("#ff5c8a"), Color("#ffd0dc")]
 		for _i in range(count):
 			var a := randf_range(-PI * 0.9, -PI * 0.1)
-			var spd := randf_range(70.0, 195.0)
+			var spd := randf_range(70.0, 205.0)
 			_particles.append({
 				"kind": "heart", "pos": origin + Vector2(randf_range(-24, 24), randf_range(-12, 12)),
 				"vel": Vector2(cos(a), sin(a)) * spd,
-				"life": randf_range(0.75, 1.25), "max_life": 1.25, "sz": randf_range(9.0, 15.0), "col": cols[randi() % cols.size()]
+				"life": randf_range(0.75, 1.30), "max_life": 1.30, "sz": randf_range(9.5, 16.0), "col": cols[randi() % cols.size()]
 			})
 
 	func burst_bubbles(origin: Vector2, count: int) -> void:
 		for _i in range(count):
 			var a := randf_range(-PI * 0.95, -PI * 0.05)
-			var spd := randf_range(65.0, 190.0)
+			var spd := randf_range(65.0, 195.0)
 			_particles.append({
 				"kind": "bubble", "pos": origin + Vector2(randf_range(-28, 28), randf_range(-16, 16)),
 				"vel": Vector2(cos(a), sin(a)) * spd,
-				"life": randf_range(0.75, 1.35), "max_life": 1.35, "sz": randf_range(7.0, 16.0), "col": Color("#85d4ff")
+				"life": randf_range(0.75, 1.35), "max_life": 1.35, "sz": randf_range(7.5, 17.0), "col": Color("#85d4ff")
 			})
 
 	func emit_note(origin: Vector2) -> void:
@@ -482,7 +611,7 @@ class TapRippleLayer extends Control:
 			})
 
 	func _process(delta: float) -> void:
-		if _ripples.is_empty() and _particles.is_empty():
+		if _ripples.is_empty() and _sunbursts.is_empty() and _particles.is_empty():
 			return
 		var kr: Array = []
 		for r in _ripples:
@@ -491,59 +620,104 @@ class TapRippleLayer extends Control:
 				kr.append(r)
 		_ripples = kr
 
+		var ks: Array = []
+		for sb in _sunbursts:
+			sb["life"] -= delta
+			sb["rot"] += delta * 1.15
+			if sb["life"] > 0.0:
+				ks.append(sb)
+		_sunbursts = ks
+
 		var kp: Array = []
 		for p in _particles:
 			p["life"] -= delta
 			if p["life"] > 0.0:
 				p["pos"] += p["vel"] * delta
-				var grav := 115.0 if p["kind"] == "confetti" else (-28.0 if p["kind"] in ["heart", "bubble", "note"] else 340.0)
-				p["vel"].y += grav * delta
+				var k: String = p["kind"]
+				if k == "puff":
+					p["vel"] *= (1.0 - minf(0.9, delta * 3.8))
+				else:
+					var grav := 115.0 if k == "confetti" else (460.0 if k == "crumb" else (-28.0 if k in ["heart", "bubble", "note"] else 340.0))
+					p["vel"].y += grav * delta
 				kp.append(p)
 		_particles = kp
 		queue_redraw()
 
 	func _draw() -> void:
-		for r in _ripples:
-			var t: float = 1.0 - float(r["life"]) / float(r["max_life"])
-			var rad: float = lerpf(10.0, 52.0, t)
-			var c: Color = r["col"]
-			c.a = (1.0 - t) * 0.85
-			# Dashed stitched circle ring!
-			for i in range(0, 16, 2):
-				var a1 := TAU * float(i) / 16.0
-				var a2 := TAU * float(i + 1) / 16.0
-				draw_line(r["pos"] + Vector2(cos(a1), sin(a1)) * rad, r["pos"] + Vector2(cos(a2), sin(a2)) * rad, c, 3.2, true)
+		# 1. Rotating Golden Sunburst Rays behind celebrations!
+		for sb in _sunbursts:
+			var t: float = 1.0 - (float(sb["life"]) / float(sb["max_life"]))
+			var env := sin(t * PI)
+			var rad: float = float(sb["max_r"]) * (0.45 + 0.65 * sin(minf(1.0, t * 1.8) * PI * 0.5))
+			var col: Color = sb["col"]
+			var c_pos: Vector2 = sb["pos"]
+			var base_rot: float = float(sb["rot"])
+			var rays := 12
+			for i in range(rays):
+				var a0 := base_rot + TAU * float(i) / float(rays)
+				var a1 := a0 + TAU / float(rays * 2.6)
+				var pts := PackedVector2Array([
+					c_pos + Vector2(cos(a0), sin(a0)) * (rad * 0.36),
+					c_pos + Vector2(cos(a0 - 0.06), sin(a0 - 0.06)) * rad,
+					c_pos + Vector2(cos(a1 + 0.06), sin(a1 + 0.06)) * rad,
+					c_pos + Vector2(cos(a1), sin(a1)) * (rad * 0.36),
+				])
+				draw_colored_polygon(pts, Color(col.r, col.g, col.b, env * 0.26))
 
+		# 2. Expanding Stitched Felt Ripples & Shockwave Rings
+		for r in _ripples:
+			var t: float = 1.0 - (float(r["life"]) / float(r["max_life"]))
+			var eased := 1.0 - pow(1.0 - t, 2.2)
+			var rad: float = 10.0 + eased * float(r.get("max_r", 62.0))
+			var col: Color = r["col"]
+			var thick: float = float(r.get("thick", 4.0)) * (1.0 - t * 0.5)
+			col.a = (1.0 - t) * 0.85
+			if r.get("dashed", true):
+				var segs := 14
+				for i in range(segs):
+					var a0 := TAU * float(i) / float(segs)
+					var a1 := a0 + TAU / float(segs) * 0.55
+					draw_arc(r["pos"], rad, a0, a1, 5, col, thick, true)
+			else:
+				draw_arc(r["pos"], rad, 0.0, TAU, 36, col, thick, true)
+
+		# 3. Expressive Toy-Box Particles (stars, hearts, bubbles, notes, crumbs, wool puffs, confetti)
 		for p in _particles:
-			var al := clampf(p["life"] / p["max_life"], 0.0, 1.0)
-			var c: Color = p["col"]
-			c.a = al
-			var s: float = p["sz"]
+			var t: float = 1.0 - (float(p["life"]) / float(p["max_life"]))
+			var al := clampf(1.0 - t * 0.9, 0.0, 1.0)
+			var col: Color = p["col"]
+			col.a = al
+			var sz: float = float(p["sz"]) * (1.0 - t * 0.30)
 			var pos: Vector2 = p["pos"]
-			match p["kind"]:
-				"confetti":
-					draw_rect(Rect2(pos - Vector2(s * 0.5, s * 0.35), Vector2(s, s * 0.65)), c)
-				"bubble":
-					draw_arc(pos, s, 0, TAU, 20, c, 2.8, true)
-					draw_circle(pos + Vector2(-s * 0.3, -s * 0.3), s * 0.24, Color(1, 1, 1, al * 0.85))
-				"note":
-					# Cute stitched eighth-note icon drawn cleanly!
-					draw_circle(pos, s * 0.45, c)
-					draw_line(pos + Vector2(s * 0.38, 0), pos + Vector2(s * 0.38, -s * 1.65), c, 3.4, true)
-					draw_line(pos + Vector2(s * 0.38, -s * 1.65), pos + Vector2(s * 1.05, -s * 1.22), c, 4.0, true)
-				"heart":
-					var pts := PackedVector2Array()
-					for i in range(20):
-						var a := TAU * float(i) / 20.0
-						var hx := 16.0 * pow(sin(a), 3.0)
-						var hy := -(13.0 * cos(a) - 5.0 * cos(2.0 * a) - 2.0 * cos(3.0 * a) - cos(4.0 * a))
-						pts.append(pos + Vector2(hx, hy) * (s / 16.0))
-					draw_colored_polygon(pts, c)
-				_:
-					var pts := PackedVector2Array([
-						pos + Vector2(0, -s), pos + Vector2(s * 0.32, -s * 0.32),
-						pos + Vector2(s, 0), pos + Vector2(s * 0.32, s * 0.32),
-						pos + Vector2(0, s), pos + Vector2(-s * 0.32, s * 0.32),
-						pos + Vector2(-s, 0), pos + Vector2(-s * 0.32, -s * 0.32),
-					])
-					draw_colored_polygon(pts, c)
+			var kind: String = p["kind"]
+			if kind == "confetti":
+				draw_rect(Rect2(pos - Vector2(sz * 0.5, sz * 0.3), Vector2(sz, sz * 0.62)), col, true)
+			elif kind == "puff":
+				var ps := float(p["sz"]) * (0.7 + t * 0.65)
+				draw_circle(pos, ps, Color(col.r, col.g, col.b, al * 0.88))
+				draw_circle(pos + Vector2(-ps * 0.45, ps * 0.15), ps * 0.65, Color(1, 1, 1, al * 0.55))
+			elif kind == "crumb":
+				draw_circle(pos, sz * 0.72, col)
+			elif kind == "heart":
+				var pts := PackedVector2Array()
+				for i in range(20):
+					var a := TAU * float(i) / 20.0
+					var hx := 16.0 * pow(sin(a), 3.0)
+					var hy := -(13.0 * cos(a) - 5.0 * cos(2.0 * a) - 2.0 * cos(3.0 * a) - cos(4.0 * a))
+					pts.append(pos + Vector2(hx, hy) * (sz / 16.0))
+				draw_colored_polygon(pts, col)
+			elif kind == "bubble":
+				draw_circle(pos, sz, Color(col.r, col.g, col.b, al * 0.35))
+				draw_arc(pos, sz, 0.0, TAU, 20, Color(1, 1, 1, al * 0.88), 2.2, true)
+				draw_circle(pos + Vector2(-sz * 0.32, -sz * 0.32), sz * 0.26, Color(1, 1, 1, al * 0.9))
+			elif kind == "note":
+				draw_circle(pos, sz * 0.46, col)
+				draw_line(pos + Vector2(sz * 0.38, 0), pos + Vector2(sz * 0.38, -sz * 1.35), col, 3.0, true)
+				draw_line(pos + Vector2(sz * 0.38, -sz * 1.35), pos + Vector2(sz * 1.05, -sz * 1.0), col, 3.5, true)
+			else:
+				var pts := PackedVector2Array()
+				for i in range(10):
+					var a := -PI * 0.5 + TAU * float(i) / 10.0
+					var rr := sz if i % 2 == 0 else sz * 0.45
+					pts.append(pos + Vector2(cos(a) * rr, sin(a) * rr))
+				draw_colored_polygon(pts, col)

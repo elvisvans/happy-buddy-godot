@@ -222,12 +222,21 @@ class StarGarland extends Control:
 	var _time: float = 0.0
 	var _swing_idx: int = -1
 	var _swing_amp: float = 0.0
+	var _pop_idx: int = -1
+	var _pop_t: float = 0.0
 
 	func set_results(res_arr: Array, swing_index: int = -1) -> void:
 		results = res_arr.duplicate()
 		if swing_index >= 0:
 			_swing_idx = swing_index
 			_swing_amp = 1.0
+		queue_redraw()
+
+	func pop_star(index: int) -> void:
+		_pop_idx = index
+		_pop_t = 1.0
+		_swing_idx = index
+		_swing_amp = 1.25
 		queue_redraw()
 
 	func get_slot_global_pos(index: int) -> Vector2:
@@ -241,8 +250,14 @@ class StarGarland extends Control:
 
 	func _process(delta: float) -> void:
 		_time += delta
+		var dirty := false
 		if _swing_amp > 0.01:
-			_swing_amp = maxf(0.0, _swing_amp - delta * 1.4)
+			_swing_amp = maxf(0.0, _swing_amp - delta * 1.3)
+			dirty = true
+		if _pop_t > 0.01:
+			_pop_t = maxf(0.0, _pop_t - delta * 2.4)
+			dirty = true
+		if dirty:
 			queue_redraw()
 
 	func _draw() -> void:
@@ -251,7 +266,6 @@ class StarGarland extends Control:
 			return
 		var pad := 26.0
 		var usable := maxf(40.0, size.x - pad * 2.0)
-		# Curved natural yarn string
 		var string_pts := PackedVector2Array()
 		for i in range(25):
 			var t := float(i) / 24.0
@@ -265,9 +279,8 @@ class StarGarland extends Control:
 			var t := float(i) / maxf(1.0, float(n - 1)) if n > 1 else 0.5
 			var x := pad + t * usable
 			var y_top := 10.0 + sin(t * PI) * 14.0
-			var sway := sin(_time * 10.0) * 6.0 * _swing_amp if i == _swing_idx else 0.0
+			var sway := sin(_time * 11.0) * 6.5 * _swing_amp if i == _swing_idx else 0.0
 			var sc := Vector2(x + sway, y_top + star_r + 3.0)
-			# Little vertical yarn tie
 			draw_line(Vector2(x, y_top), Vector2(sc.x, sc.y - star_r * 0.6), Color("#b88d65"), 2.0, true)
 
 			var r_state: String = str(results[i])
@@ -280,10 +293,14 @@ class StarGarland extends Control:
 				fill = Color("#ffb57a")
 				rim = Color("#c97236")
 
+			var pop_mul := 1.0 + (sin(_pop_t * PI) * 0.55 if i == _pop_idx else 0.0)
+			var cur_r := star_r * pop_mul
+			if i == _pop_idx and _pop_t > 0.05:
+				draw_circle(sc, cur_r * 1.35, Color(1.0, 0.90, 0.35, _pop_t * 0.45))
 			var pts := PackedVector2Array()
 			for k in range(10):
 				var a := -PI * 0.5 + TAU * float(k) / 10.0
-				var rad := star_r if k % 2 == 0 else star_r * 0.48
+				var rad := cur_r if k % 2 == 0 else cur_r * 0.48
 				pts.append(sc + Vector2(cos(a) * rad, sin(a) * rad))
 			draw_colored_polygon(pts, fill)
 			pts.append(pts[0])
@@ -291,30 +308,39 @@ class StarGarland extends Control:
 
 
 # ------------------------------------------------------------------------------
-# 3. FLOATING WOOL-CLOUD SPEECH BUBBLE (Replaces Full-Width Webpage Prompt Bar!)
+# 3. FLOATING WOOL-CLOUD SPEECH BUBBLE (With Stitched Tail & Mood Animations!)
 # ------------------------------------------------------------------------------
-class FeltSpeechBubble extends PanelContainer:
+class FeltSpeechBubble extends Control:
 	signal speaker_tapped
 
+	var show_left_tail: bool = false
+	var _panel: PanelContainer
 	var _lbl: Label
 	var _spk_btn: Button
+	var _tail_color: Color = Color(1.0, 0.985, 0.945, 0.96)
+	var _tail_rim: Color = Color("#e0be96")
 
 	func _ready() -> void:
-		add_theme_stylebox_override("panel", UIFactory.make_box(Color(1.0, 0.985, 0.945, 0.96), 34, 3, Color("#e0be96"), 6, 16, 10, 5))
-		UIFactory.add_stitch_to_panel(self, Color("#fcf4e6"), 34)
 		size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+		_panel = PanelContainer.new()
+		_panel.add_theme_stylebox_override("panel", UIFactory.make_box(_tail_color, 34, 3, _tail_rim, 6, 18, 10, 5))
+		UIFactory.add_stitch_to_panel(_panel, Color("#fcf4e6"), 34)
+		_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		add_child(_panel)
 
 		var hb := HBoxContainer.new()
 		hb.alignment = BoxContainer.ALIGNMENT_CENTER
 		hb.add_theme_constant_override("separation", 12)
-		add_child(hb)
+		_panel.add_child(hb)
 
 		_spk_btn = UIFactory.make_icon_circle_button("res://assets/ui/speaker.svg", "S", UIFactory.COL_YELLOW, 54)
 		_spk_btn.pressed.connect(func():
 			_spk_btn.pivot_offset = _spk_btn.size * 0.5
 			var tw := create_tween()
-			tw.tween_property(_spk_btn, "scale", Vector2(1.16, 0.88), 0.08)
-			tw.tween_property(_spk_btn, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_ELASTIC)
+			tw.tween_property(_spk_btn, "scale", Vector2(1.18, 0.86), 0.08)
+			tw.tween_property(_spk_btn, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_ELASTIC)
 			speaker_tapped.emit()
 		)
 		hb.add_child(_spk_btn)
@@ -324,46 +350,133 @@ class FeltSpeechBubble extends PanelContainer:
 		_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		hb.add_child(_lbl)
 
-	func set_prompt(txt: String) -> void:
-		if is_instance_valid(_lbl):
-			_lbl.text = txt
-			var desired_w := clampf(float(txt.length()) * 28.0 + 48.0, 260.0, 560.0)
-			_lbl.custom_minimum_size.x = desired_w
+	func _sync_layout() -> void:
+		if not is_instance_valid(_panel):
+			return
+		var tail_pad := 18.0 if show_left_tail else 0.0
+		_panel.position = Vector2(tail_pad, 0.0)
+		var pmin := _panel.get_combined_minimum_size()
+		_panel.size = pmin
+		custom_minimum_size = Vector2(pmin.x + tail_pad, pmin.y)
+		queue_redraw()
+
+	func _draw() -> void:
+		if not show_left_tail or not is_instance_valid(_panel):
+			return
+		var cy := _panel.size.y * 0.52
+		var tx := 22.0
+		# Soft drop shadow under speech tail
+		var sh_pts := PackedVector2Array([Vector2(0.0, cy + 5.0), Vector2(tx + 2.0, cy - 11.0), Vector2(tx + 2.0, cy + 16.0)])
+		draw_colored_polygon(sh_pts, Color(0.24, 0.16, 0.12, 0.14))
+		# Outer warm rim triangle
+		var rim_pts := PackedVector2Array([Vector2(0.0, cy), Vector2(tx + 3.0, cy - 15.0), Vector2(tx + 3.0, cy + 14.0)])
+		draw_colored_polygon(rim_pts, _tail_rim)
+		# Inner cream/gold wool fill blending seamlessly into the speech pill
+		var fill_pts := PackedVector2Array([Vector2(5.0, cy), Vector2(tx + 12.0, cy - 11.0), Vector2(tx + 12.0, cy + 10.0)])
+		draw_colored_polygon(fill_pts, _tail_color)
+
+	func set_prompt(txt: String, mood: String = "ask") -> void:
+		if not is_instance_valid(_lbl) or not is_instance_valid(_panel):
+			return
+		_lbl.text = txt
+		var desired_w := clampf(float(txt.length()) * 28.0 + 48.0, 260.0, 540.0)
+		_lbl.custom_minimum_size.x = desired_w
+
+		if mood == "praise":
+			_tail_color = Color("#fff5cc")
+			_tail_rim = Color("#f0a830")
+		elif mood == "oops":
+			_tail_color = Color("#fff0e8")
+			_tail_rim = Color("#eba07a")
+		else:
+			_tail_color = Color(1.0, 0.985, 0.945, 0.96)
+			_tail_rim = Color("#e0be96")
+		_panel.add_theme_stylebox_override("panel", UIFactory.make_box(_tail_color, 34, 3, _tail_rim, 6, 18, 10, 5))
+		_sync_layout()
+		call_deferred("_sync_layout")
+
+		# Elastic toy pop animation whenever prompt/praise updates!
+		pivot_offset = custom_minimum_size * 0.5
+		if mood == "praise":
+			scale = Vector2(0.90, 0.90)
+			var tw := create_tween()
+			tw.tween_property(self, "scale", Vector2(1.08, 1.08), 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			tw.tween_property(self, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_ELASTIC)
+		elif mood == "oops":
+			var tw := create_tween()
+			tw.tween_property(self, "rotation_degrees", -3.0, 0.07)
+			tw.tween_property(self, "rotation_degrees", 3.0, 0.08)
+			tw.tween_property(self, "rotation_degrees", 0.0, 0.08)
+		else:
+			scale = Vector2(0.92, 0.92)
+			create_tween().tween_property(self, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 # ------------------------------------------------------------------------------
-# 4. CARVED HONEY-WOOD PLAY TRAY (Replaces Rectangular Multiple-Choice Cards!)
+# 4. HANDCRAFTED ROUNDED HONEY-WOOD PLAY TABLE (Zero Sharp HTML Rectangles!)
 # ------------------------------------------------------------------------------
 class WoodenToyTray extends Control:
+	func _draw_rounded_rect(r: Rect2, rad: float, col: Color, filled: bool = true, width: float = 2.5) -> void:
+		var rr := minf(rad, minf(r.size.x, r.size.y) * 0.5)
+		var pts := PackedVector2Array()
+		var corners := [
+			[Vector2(r.end.x - rr, r.position.y + rr), -PI * 0.5, 0.0],
+			[Vector2(r.end.x - rr, r.end.y - rr), 0.0, PI * 0.5],
+			[Vector2(r.position.x + rr, r.end.y - rr), PI * 0.5, PI],
+			[Vector2(r.position.x + rr, r.position.y + rr), PI, PI * 1.5],
+		]
+		for c in corners:
+			var cen: Vector2 = c[0]
+			var a0: float = c[1]
+			var a1: float = c[2]
+			for s in range(7):
+				var a := lerpf(a0, a1, float(s) / 6.0)
+				pts.append(cen + Vector2(cos(a) * rr, sin(a) * rr))
+		if filled:
+			draw_colored_polygon(pts, col)
+		else:
+			pts.append(pts[0])
+			draw_polyline(pts, col, width, true)
+
 	func _draw() -> void:
 		var w := size.x
 		var h := size.y
-		var margin_x := 28.0
-		var tray_y := h * 0.30
-		var tray_h := h * 0.66
-		# Soft shadow beneath tray
-		var sh := Rect2(margin_x + 6.0, tray_y + 10.0, w - margin_x * 2.0, tray_h)
-		draw_rect(sh, Color(0.24, 0.15, 0.10, 0.24), true)
-		# Lower 3D wood edge
-		var lip := Rect2(margin_x, tray_y + 10.0, w - margin_x * 2.0, tray_h - 4.0)
-		draw_rect(lip, Color("#a66f3e"), true)
-		# Main honey-wood tabletop surface
-		var top := Rect2(margin_x, tray_y, w - margin_x * 2.0, tray_h - 12.0)
-		draw_rect(top, Color("#d49c63"), true)
-		# Soft recessed felt mat inlaid in center of wooden tray
-		var mat_r := Rect2(margin_x + 18.0, tray_y + 12.0, w - (margin_x + 18.0) * 2.0, tray_h - 36.0)
-		draw_rect(mat_r, Color("#f7ecd8"), true)
-		draw_rect(Rect2(mat_r.position + Vector2(6, 6), mat_r.size - Vector2(12, 12)), Color("#d5b794"), false, 2.2)
-		# Cute round wooden peg handles on left & right sides
-		draw_circle(Vector2(margin_x + 2.0, tray_y + tray_h * 0.45), 14.0, Color("#ba7e48"))
-		draw_circle(Vector2(w - margin_x - 2.0, tray_y + tray_h * 0.45), 14.0, Color("#ba7e48"))
+		var margin_x := 26.0
+		var tray_y := h * 0.26
+		var tray_h := h * 0.70
+
+		# Soft rounded tabletop drop shadow
+		_draw_rounded_rect(Rect2(margin_x + 4.0, tray_y + 12.0, w - margin_x * 2.0, tray_h), 32.0, Color(0.22, 0.14, 0.09, 0.24), true)
+		# Lower curved 3D wooden thickness lip
+		_draw_rounded_rect(Rect2(margin_x, tray_y + 9.0, w - margin_x * 2.0, tray_h - 4.0), 30.0, Color("#a56c3b"), true)
+		# Main warm honey-wood tabletop with rounded wooden corners
+		var top_r := Rect2(margin_x, tray_y, w - margin_x * 2.0, tray_h - 11.0)
+		_draw_rounded_rect(top_r, 30.0, Color("#d9a166"), true)
+		# Subtle warm wood highlight along top bevel
+		draw_line(Vector2(margin_x + 36.0, tray_y + 5.0), Vector2(w - margin_x - 36.0, tray_y + 5.0), Color(1.0, 0.92, 0.78, 0.45), 3.0, true)
+
+		# Recessed plush cream wool-felt mat inlaid inside the wooden table
+		var mat_r := Rect2(margin_x + 18.0, tray_y + 13.0, w - (margin_x + 18.0) * 2.0, tray_h - 36.0)
+		_draw_rounded_rect(mat_r, 22.0, Color("#f9f0df"), true)
+		# Cozy stitched embroidery border around felt mat
+		var stitch_r := Rect2(mat_r.position + Vector2(7, 7), mat_r.size - Vector2(14, 14))
+		_draw_rounded_rect(stitch_r, 17.0, Color("#d7b892"), false, 2.2)
+
+		# Rounded wooden side carry handles with soft brass shine
+		for side_x in [margin_x + 2.0, w - margin_x - 2.0]:
+			var hy := tray_y + tray_h * 0.44
+			draw_circle(Vector2(side_x, hy + 3.0), 15.0, Color("#8f5a2e"))
+			draw_circle(Vector2(side_x, hy), 14.0, Color("#c98a50"))
+			draw_circle(Vector2(side_x - 3.0, hy - 4.0), 4.0, Color(1.0, 0.92, 0.78, 0.55))
 
 
 # ------------------------------------------------------------------------------
-# 5. DRAGGABLE / TAPPABLE WOOL-FELT TOY (Tap OR Finger-Drag to Feed Buddy!!)
+# 5. DRAGGABLE / TAPPABLE WOOL-FELT TOY (Hover Spotlight + Drag Trail + Juice!)
 # ------------------------------------------------------------------------------
 class DraggableFeltToy extends Control:
 	signal toy_tapped(item_id: String, toy_node: Control)
+	signal toy_hovered(item_id: String, global_pos: Vector2)
+	signal toy_unhovered
 	signal toy_drag_moved(global_pos: Vector2)
 	signal toy_dropped(item_id: String, global_pos: Vector2, toy_node: Control)
 
@@ -374,21 +487,32 @@ class DraggableFeltToy extends Control:
 	var label_text: String = ""
 	var locked: bool = false
 
+	var _spotlight: ToySpotlightMat
 	var _visual_wrap: Control
 	var _art: Control
 	var _shadow: FeltPuppets.GroundShadow
+	var _guide_arrow: GuideStarPointer
 	var _dragging: bool = false
 	var _pressed: bool = false
+	var _hovered: bool = false
+	var _hint_level: int = 0
 	var _press_pos := Vector2.ZERO
 	var _drag_offset := Vector2.ZERO
 	var _home_pos := Vector2.ZERO
 	var _bob_time: float = 0.0
 	var _bob_phase: float = 0.0
+	var _hover_lift: float = 0.0
+	var _wobble_tween: Tween
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		_bob_phase = randf() * TAU
+
+		_spotlight = ToySpotlightMat.new()
+		_spotlight.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_spotlight.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_spotlight)
 
 		_shadow = FeltPuppets.GroundShadow.new()
 		_shadow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -423,17 +547,89 @@ class DraggableFeltToy extends Control:
 			pill.add_child(UIFactory.make_label(label_text, 16, UIFactory.COL_INK))
 			vb.add_child(pill)
 
+		_guide_arrow = GuideStarPointer.new()
+		_guide_arrow.set_anchors_preset(Control.PRESET_TOP_WIDE)
+		_guide_arrow.offset_top = -36
+		_guide_arrow.offset_bottom = 14
+		_guide_arrow.visible = false
+		_guide_arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_guide_arrow)
+
+		mouse_entered.connect(_on_mouse_enter)
+		mouse_exited.connect(_on_mouse_exit)
+
+	func _on_mouse_enter() -> void:
+		if locked or _dragging:
+			return
+		_hovered = true
+		_spotlight.highlight = true
+		_visual_wrap.pivot_offset = size * 0.5
+		AudioMgr.sfx_hover()
+		var tw := create_tween()
+		tw.tween_property(_visual_wrap, "scale", Vector2(1.13, 1.13), 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(_visual_wrap, "rotation_degrees", -4.5 if _bob_phase > PI else 4.5, 0.16).set_trans(Tween.TRANS_SINE)
+		toy_hovered.emit(item_id, global_position + size * 0.5)
+
+	func _on_mouse_exit() -> void:
+		if not _hovered:
+			return
+		_hovered = false
+		_spotlight.highlight = (_hint_level > 0)
+		if not _dragging and not _pressed and not locked:
+			var tw := create_tween()
+			tw.tween_property(_visual_wrap, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_SINE)
+			tw.parallel().tween_property(_visual_wrap, "rotation_degrees", 0.0, 0.16).set_trans(Tween.TRANS_SINE)
+		toy_unhovered.emit()
+
 	func set_hint_glow(enabled: bool) -> void:
+		set_hint_guide(1 if enabled else 0)
+
+	func set_hint_guide(level: int) -> void:
+		_hint_level = level
 		if is_instance_valid(_art) and _art.material is ShaderMaterial:
-			(_art.material as ShaderMaterial).set_shader_parameter("hint_glow", 1.0 if enabled else 0.0)
+			(_art.material as ShaderMaterial).set_shader_parameter("hint_glow", 1.0 if level > 0 else 0.0)
+		if is_instance_valid(_spotlight):
+			_spotlight.hint_mode = (level > 0)
+			_spotlight.highlight = (level > 0 or _hovered)
+		if is_instance_valid(_guide_arrow):
+			_guide_arrow.visible = (level >= 2)
+
+	func play_wrong_wobble() -> void:
+		# Playful squishy cartoon jelly-wobble + gentle dim so toddlers immediately know to pick another!
+		_dragging = false
+		_pressed = false
+		z_index = 0
+		_visual_wrap.pivot_offset = size * 0.5
+		if _wobble_tween and _wobble_tween.is_valid():
+			_wobble_tween.kill()
+		_wobble_tween = create_tween()
+		_wobble_tween.tween_property(_visual_wrap, "position", Vector2.ZERO, 0.14).set_trans(Tween.TRANS_BACK)
+		_wobble_tween.parallel().tween_property(_visual_wrap, "scale", Vector2(1.24, 0.76), 0.08).set_trans(Tween.TRANS_QUAD)
+		_wobble_tween.parallel().tween_property(_visual_wrap, "rotation_degrees", -15.0, 0.08)
+		_wobble_tween.tween_property(_visual_wrap, "scale", Vector2(0.86, 1.15), 0.09)
+		_wobble_tween.parallel().tween_property(_visual_wrap, "rotation_degrees", 13.0, 0.09)
+		_wobble_tween.tween_property(_visual_wrap, "scale", Vector2(1.07, 0.94), 0.08)
+		_wobble_tween.parallel().tween_property(_visual_wrap, "rotation_degrees", -7.0, 0.08)
+		_wobble_tween.tween_property(_visual_wrap, "scale", Vector2(0.94, 0.94), 0.14).set_trans(Tween.TRANS_ELASTIC)
+		_wobble_tween.parallel().tween_property(_visual_wrap, "rotation_degrees", 0.0, 0.12)
+		_wobble_tween.parallel().tween_property(self, "modulate", Color(0.88, 0.85, 0.82, 0.72), 0.22)
+
+	func fade_away_unchosen() -> void:
+		locked = true
+		_spotlight.highlight = false
+		_visual_wrap.pivot_offset = size * 0.5
+		var tw := create_tween()
+		tw.tween_property(_visual_wrap, "scale", Vector2(0.72, 0.72), 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+		tw.parallel().tween_property(self, "modulate:a", 0.22, 0.24)
 
 	func return_home() -> void:
 		_dragging = false
 		_pressed = false
 		z_index = 0
 		var tw := create_tween()
-		tw.tween_property(_visual_wrap, "position", Vector2.ZERO, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		tw.parallel().tween_property(_visual_wrap, "scale", Vector2.ONE, 0.24)
+		tw.tween_property(_visual_wrap, "position", Vector2.ZERO, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(_visual_wrap, "scale", Vector2.ONE, 0.22)
+		tw.parallel().tween_property(_visual_wrap, "rotation_degrees", 0.0, 0.22)
 
 	func _gui_input(event: InputEvent) -> void:
 		if locked:
@@ -446,8 +642,10 @@ class DraggableFeltToy extends Control:
 				_home_pos = global_position
 				_drag_offset = event.global_position - (global_position + size * 0.5)
 				_visual_wrap.pivot_offset = size * 0.5
-				create_tween().tween_property(_visual_wrap, "scale", Vector2(1.12, 1.12), 0.10)
-				AudioMgr.sfx_click()
+				AudioMgr.sfx_grab()
+				var tw := create_tween()
+				tw.tween_property(_visual_wrap, "scale", Vector2(1.22, 0.90), 0.06)
+				tw.tween_property(_visual_wrap, "scale", Vector2(1.18, 1.18), 0.10).set_trans(Tween.TRANS_BACK)
 			else:
 				if not _pressed:
 					return
@@ -472,37 +670,116 @@ class DraggableFeltToy extends Control:
 				var gp: Vector2 = (event as InputEventMouseMotion).global_position
 				var delta_global: Vector2 = gp - (_home_pos + size * 0.5) - _drag_offset
 				_visual_wrap.position = delta_global
-				_visual_wrap.scale = Vector2(1.18, 1.18)
+				_visual_wrap.scale = Vector2(1.22, 1.22)
+				_visual_wrap.rotation_degrees = clampf(delta_global.x * 0.04, -14.0, 14.0)
 				toy_drag_moved.emit(gp)
 
 	func _process(delta: float) -> void:
 		_bob_time += delta
+		var target_lift := -12.0 if (_hovered and not locked) else 0.0
+		_hover_lift = lerpf(_hover_lift, target_lift, clampf(delta * 12.0, 0.0, 1.0))
 		if not _dragging and not _pressed:
-			_visual_wrap.position.y = sin(_bob_time * 2.4 + _bob_phase) * 3.5
+			var hint_hop := -absf(sin(_bob_time * 5.2)) * 10.0 if _hint_level > 0 else 0.0
+			_visual_wrap.position.y = sin(_bob_time * 2.4 + _bob_phase) * 3.5 + _hover_lift + hint_hop
+		if is_instance_valid(_shadow):
+			var sh_sc := 0.55 if _dragging else (0.86 if _hovered else 1.0)
+			_shadow.set("shadow_scale", sh_sc)
+			_shadow.queue_redraw()
+
+
+class ToySpotlightMat extends Control:
+	var highlight: bool = false
+	var hint_mode: bool = false
+	var _alpha: float = 0.0
+	var _t: float = 0.0
+
+	func _process(delta: float) -> void:
+		_t += delta
+		var target := 1.0 if highlight else 0.0
+		if absf(_alpha - target) > 0.008 or _alpha > 0.01:
+			_alpha = lerpf(_alpha, target, clampf(delta * 10.0, 0.0, 1.0))
+			queue_redraw()
+
+	func _draw() -> void:
+		if _alpha <= 0.02:
+			return
+		var cx := size.x * 0.5
+		var cy := size.y * 0.86
+		var pulse := 1.0 + sin(_t * 6.5) * 0.07
+		var rx := size.x * 0.42 * pulse
+		var ry := size.y * 0.13 * pulse
+		var col := Color("#ffd23f") if hint_mode else Color("#ffbe55")
+		var pts := PackedVector2Array()
+		for i in range(28):
+			var a := TAU * float(i) / 28.0
+			pts.append(Vector2(cx + cos(a) * rx, cy + sin(a) * ry))
+		draw_colored_polygon(pts, Color(col.r, col.g, col.b, 0.34 * _alpha))
+		pts.append(pts[0])
+		draw_polyline(pts, Color(col.r, col.g, col.b, 0.88 * _alpha), 3.0, true)
+
+
+class GuideStarPointer extends Control:
+	var _t: float = 0.0
+
+	func _process(delta: float) -> void:
+		if visible:
+			_t += delta
+			queue_redraw()
+
+	func _draw() -> void:
+		var cx := size.x * 0.5
+		var cy := size.y * 0.5 + sin(_t * 7.5) * 7.0
+		# Cute bouncing golden wool star + downward pointer!
+		var glow_r := 21.0 + sin(_t * 7.5) * 2.5
+		draw_circle(Vector2(cx, cy), glow_r, Color(1.0, 0.88, 0.30, 0.32))
+		var pts := PackedVector2Array()
+		for i in range(10):
+			var a := -PI * 0.5 + TAU * float(i) / 10.0
+			var rad := 16.0 if i % 2 == 0 else 7.8
+			pts.append(Vector2(cx + cos(a) * rad, cy + sin(a) * rad))
+		draw_colored_polygon(pts, Color("#ffe04d"))
+		pts.append(pts[0])
+		draw_polyline(pts, Color("#d9821e"), 2.4, true)
+		# Small rounded triangle pointing down at the toy
+		var tri := PackedVector2Array([Vector2(cx - 8, cy + 16), Vector2(cx + 8, cy + 16), Vector2(cx, cy + 26)])
+		draw_colored_polygon(tri, Color("#f29d35"))
 
 
 # ------------------------------------------------------------------------------
-# 6. PHYSICS BOUNCING FELT BALL FX (Real Gravity + Elastic Wall/Floor Bounce!)
+# 6. PHYSICS BOUNCING FELT BALL FX (Real Gravity + Tappable Mid-Air Kicks!!)
 # ------------------------------------------------------------------------------
 class PhysicsBouncingBall extends Control:
 	var vel := Vector2(180.0, -340.0)
 	var floor_y: float = 680.0
 	var max_x: float = 980.0
-	var life: float = 1.65
+	var life: float = 2.0
 	var _art: Control
 
 	func setup(item_data: Dictionary, start_pos: Vector2, vp_size: Vector2) -> void:
-		custom_minimum_size = Vector2(96, 96)
-		size = Vector2(96, 96)
-		pivot_offset = Vector2(48, 48)
-		global_position = start_pos - Vector2(48, 48)
+		custom_minimum_size = Vector2(98, 98)
+		size = Vector2(98, 98)
+		pivot_offset = Vector2(49, 49)
+		global_position = start_pos - Vector2(49, 49)
 		floor_y = vp_size.y - 105.0
 		max_x = vp_size.x - 56.0
-		vel = Vector2(randf_range(160.0, 260.0) * (1.0 if randf() > 0.5 else -1.0), -360.0)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_art = UIFactory.make_item_visual(item_data, 88, 4.5)
+		vel = Vector2(randf_range(160.0, 260.0) * (1.0 if randf() > 0.5 else -1.0), -380.0)
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		_art = UIFactory.make_item_visual(item_data, 90, 4.5)
 		_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_art)
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			vel.y = -460.0
+			vel.x = randf_range(-260.0, 260.0)
+			life = maxf(life, 1.4)
+			AudioMgr.sfx_boing()
+			var tw := create_tween()
+			tw.tween_property(self, "scale", Vector2(1.30, 0.74), 0.06)
+			tw.tween_property(self, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_ELASTIC)
+			accept_event()
 
 	func _process(delta: float) -> void:
 		life -= delta
@@ -512,9 +789,9 @@ class PhysicsBouncingBall extends Control:
 		vel.y += 1180.0 * delta
 		global_position += vel * delta
 		rotation_degrees += vel.x * delta * 0.9
-		if global_position.y + 48.0 > floor_y:
-			global_position.y = floor_y - 48.0
-			vel.y = -absf(vel.y) * 0.76
+		if global_position.y + 49.0 > floor_y:
+			global_position.y = floor_y - 49.0
+			vel.y = -absf(vel.y) * 0.78
 			AudioMgr.sfx_click()
 			var tw := create_tween()
 			tw.tween_property(self, "scale", Vector2(1.24, 0.78), 0.06)
@@ -522,8 +799,8 @@ class PhysicsBouncingBall extends Control:
 		if global_position.x < 12.0:
 			global_position.x = 12.0
 			vel.x = absf(vel.x) * 0.85
-		elif global_position.x > max_x - 48.0:
-			global_position.x = max_x - 48.0
+		elif global_position.x > max_x - 49.0:
+			global_position.x = max_x - 49.0
 			vel.x = -absf(vel.x) * 0.85
 		if life < 0.35:
 			modulate.a = life / 0.35

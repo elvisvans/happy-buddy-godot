@@ -38,6 +38,7 @@ class FeltBuddy extends Control:
 	var _tilt_deg: float = 0.0
 	var _look_offset := Vector2.ZERO
 	var _shadow_node: Control
+	var _drop_halo: BuddyCatchHalo
 	var _body_pivot: Control
 	var _photo_rect: TextureRect
 	var _procedural_node: ProceduralFeltAnimal
@@ -45,10 +46,16 @@ class FeltBuddy extends Control:
 	var _wearable_slot: Control
 	var _excited: bool = false
 	var _dance_mode: bool = false
+	var _confused_timer: float = 0.0
 	var _hit_btn: Button
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_drop_halo = BuddyCatchHalo.new()
+		_drop_halo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_drop_halo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_drop_halo)
+
 		_shadow_node = GroundShadow.new()
 		_shadow_node.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_shadow_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -133,9 +140,41 @@ class FeltBuddy extends Control:
 
 	func set_excited(val: bool) -> void:
 		_excited = val
+		if is_instance_valid(_drop_halo):
+			_drop_halo.active = val
+
+	func set_drop_target_glow(val: bool) -> void:
+		if is_instance_valid(_drop_halo):
+			_drop_halo.active = val
 
 	func set_dance_mode(val: bool) -> void:
 		_dance_mode = val
+
+	func play_confused_tilt() -> void:
+		# Adorable curious head-tilt + bouncy '?' puff for gentle wrong answers!
+		_confused_timer = 1.25
+		if is_instance_valid(_emotion_fx):
+			_emotion_fx.show_confused = true
+		var tw := create_tween()
+		tw.tween_property(self, "_squash", Vector2(1.10, 0.90), 0.09)
+		tw.parallel().tween_property(self, "_tilt_deg", -14.0, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(self, "_tilt_deg", 11.0, 0.22).set_trans(Tween.TRANS_SINE)
+		tw.parallel().tween_property(self, "_squash", Vector2(0.95, 1.06), 0.16)
+		tw.tween_property(self, "_tilt_deg", -5.0, 0.18).set_trans(Tween.TRANS_SINE)
+		tw.tween_property(self, "_tilt_deg", 0.0, 0.18).set_trans(Tween.TRANS_SINE)
+		tw.parallel().tween_property(self, "_squash", Vector2.ONE, 0.18)
+
+	func play_combo_hop() -> void:
+		# Extra bouncy celebratory double-hop for combo streaks!
+		var tw := create_tween()
+		for i in range(2):
+			tw.tween_property(self, "_squash", Vector2(1.20, 0.82), 0.08)
+			tw.tween_property(self, "_jump_offset", -42.0 if i == 0 else -30.0, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(self, "_tilt_deg", 12.0 if i == 0 else -12.0, 0.15)
+			tw.parallel().tween_property(self, "_squash", Vector2(0.88, 1.18), 0.15)
+			tw.tween_property(self, "_jump_offset", 0.0, 0.20).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(self, "_tilt_deg", 0.0, 0.16)
+			tw.parallel().tween_property(self, "_squash", Vector2.ONE, 0.16)
 
 	func clear_wearable() -> void:
 		if is_instance_valid(_wearable_slot):
@@ -255,7 +294,48 @@ class FeltBuddy extends Control:
 			_procedural_node.queue_redraw()
 
 		_emotion_fx.anim_time = _time
+		if _confused_timer > 0.0:
+			_confused_timer -= delta
+			if _confused_timer <= 0.0:
+				_emotion_fx.show_confused = false
 		_emotion_fx.queue_redraw()
+		if is_instance_valid(_drop_halo):
+			_drop_halo.anim_time = _time
+			_drop_halo.queue_redraw()
+
+
+class BuddyCatchHalo extends Control:
+	var active: bool = false
+	var anim_time: float = 0.0
+	var _strength: float = 0.0
+
+	func _process(delta: float) -> void:
+		var target := 1.0 if active else 0.0
+		if absf(_strength - target) > 0.005:
+			_strength = lerpf(_strength, target, clampf(delta * 9.0, 0.0, 1.0))
+			queue_redraw()
+
+	func _draw() -> void:
+		if _strength <= 0.02:
+			return
+		var center := size * 0.52
+		var base_r := minf(size.x, size.y) * 0.48
+		var pulse := 1.0 + sin(anim_time * 7.0) * 0.06
+		var r := base_r * pulse
+		# Soft warm golden felt glow behind buddy
+		draw_circle(center, r, Color(1.0, 0.90, 0.45, 0.24 * _strength))
+		# Rotating stitched wool catch-ring!
+		var segs := 16
+		var rot := anim_time * 1.4
+		for i in range(segs):
+			var a0 := rot + TAU * float(i) / float(segs)
+			var a1 := a0 + TAU / float(segs) * 0.56
+			draw_arc(center, r * 1.06, a0, a1, 5, Color(1.0, 0.78, 0.22, 0.85 * _strength), 4.2, true)
+		# Tiny orbiting golden stars
+		for k in range(3):
+			var ka := rot * 1.6 + TAU * float(k) / 3.0
+			var sp := center + Vector2(cos(ka), sin(ka)) * (r * 1.16)
+			draw_circle(sp, 5.5 * _strength, Color(1.0, 0.88, 0.32, 0.92 * _strength))
 
 
 class GroundShadow extends Control:
@@ -278,12 +358,25 @@ class GroundShadow extends Control:
 class EmotionOverlay extends Control:
 	var feeling: String = "happy"
 	var anim_time: float = 0.0
+	var show_confused: bool = false
 
 	func _draw() -> void:
-		if feeling == "happy":
-			return
 		var w := size.x
 		var h := size.y
+		if show_confused:
+			# Cute bouncy wool-felt '?' thought bubble above Buddy!
+			var bob := sin(anim_time * 9.0) * 5.0
+			var c := Vector2(w * 0.80, h * 0.16 + bob)
+			draw_circle(c + Vector2(0, 3), 21.0, Color(0.24, 0.16, 0.12, 0.16))
+			draw_circle(c, 21.0, Color("#fff7e8"))
+			draw_arc(c, 21.0, 0.0, TAU, 24, Color("#f2a65a"), 3.2, true)
+			draw_circle(c + Vector2(-13, 18), 6.0, Color("#fff7e8"))
+			draw_arc(c + Vector2(-13, 18), 6.0, 0.0, TAU, 12, Color("#f2a65a"), 2.0, true)
+			var fnt := ThemeDB.fallback_font
+			draw_string(fnt, c + Vector2(-10, 9), "?", HORIZONTAL_ALIGNMENT_CENTER, 20, 26, Color("#e07246"))
+			return
+		if feeling == "happy":
+			return
 		if feeling == "sleepy":
 			# Floating cozy stitched Zzz clouds
 			var font := ThemeDB.fallback_font

@@ -10,23 +10,27 @@ float hash21(vec2 p) {
 }
 
 void fragment() {
+	// Preserve TEXTURE sampling and alpha via Godot 4's pre-populated COLOR.
+	// Use FRAGCOORD-only wool-fiber grain (no UV.y gradients) so StyleBoxTexture 9-patch
+	// cushions, button text glyphs, and button icons stay crisp and uncorrupted.
 	vec4 base = COLOR;
 	if (base.a < 0.01) {
 		discard;
 	}
-	// Screen-space consistent soft wool-felt fibers
-	vec2 p1 = floor(FRAGCOORD.xy * 0.65);
-	vec2 p2 = floor(FRAGCOORD.xy * 1.45);
+
+	vec2 p1 = floor(FRAGCOORD.xy * 0.62);
+	vec2 p2 = floor(FRAGCOORD.xy * 1.48);
 	float n1 = hash21(p1);
 	float n2 = hash21(p2);
-	// Subtle diagonal cross-stitch micro weave
 	float weave = sin(FRAGCOORD.x * 0.85 + FRAGCOORD.y * 0.85) * 0.5 + 0.5;
-	float fiber = (n1 * 0.5 + n2 * 0.35 + weave * 0.15) - 0.5;
+	float fiber = (n1 * 0.48 + n2 * 0.36 + weave * 0.16) - 0.5;
 
-	// Warm top-left plush light pillow falloff
-	float top_glow = clamp(1.0 - UV.y * 1.25, 0.0, 1.0) * sheen_amount;
-	float bot_shade = clamp((UV.y - 0.55) * 1.4, 0.0, 1.0) * (sheen_amount * 0.75);
+	// Guard dark cocoa ink text/glyphs from noisy grain while giving pastel/cream wool rich fiber
+	float luma = dot(base.rgb, vec3(0.299, 0.587, 0.114));
+	float wool_mask = smoothstep(0.18, 0.46, luma);
+	float grain = fiber * grain_strength * mix(0.22, 1.0, wool_mask);
+	vec3 warm_sheen = vec3(0.018, 0.013, 0.005) * (sheen_amount * 1.1) * wool_mask;
 
-	vec3 col = base.rgb + vec3(fiber * grain_strength) + vec3(top_glow, top_glow * 0.92, top_glow * 0.75) - vec3(bot_shade * 0.7, bot_shade * 0.8, bot_shade * 0.9);
+	vec3 col = base.rgb + vec3(grain) + warm_sheen;
 	COLOR = vec4(clamp(col, 0.0, 1.0), base.a);
 }

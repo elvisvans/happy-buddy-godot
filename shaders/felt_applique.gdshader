@@ -31,14 +31,14 @@ float wool_noise(vec2 uv) {
 	float d = hash21(i + vec2(1.0, 1.0));
 	float n1 = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 	float fiber = hash21(floor(uv * 210.0));
-	return mix(n1, fiber, 0.35) - 0.5;
+	return mix(n1, fiber, 0.38) - 0.5;
 }
 
 void fragment() {
 	vec2 ps = TEXTURE_PIXEL_SIZE;
 	vec4 src = texture(TEXTURE, UV);
 
-	// 8-direction ring sample for cream die-cut felt backing & golden hint glow
+	// 8-direction ring sample for cream die-cut stuffed felt backing & golden hint glow
 	float max_a = src.a;
 	float glow_a = src.a;
 	float r_border = border_px;
@@ -54,23 +54,27 @@ void fragment() {
 		}
 	}
 
-	// Soft drop shadow beneath die-cut felt patch
-	float sh_a = texture(TEXTURE, UV - vec2(2.2, 4.2) * ps).a;
-	sh_a = max(sh_a, texture(TEXTURE, UV - vec2(2.2, 4.2) * ps + vec2(r_border * 0.7, 0.0) * ps).a);
+	// Soft drop shadow beneath die-cut stuffed felt patch
+	float sh_a = texture(TEXTURE, UV - vec2(2.0, 4.6) * ps).a;
+	sh_a = max(sh_a, texture(TEXTURE, UV - vec2(2.0, 4.6) * ps + vec2(r_border * 0.75, 0.0) * ps).a);
 
 	float grain = wool_noise(UV);
 
-	// Soften harsh pure-black SVG strokes into warm cocoa embroidery thread + plush wool warmth
+	// Soften harsh pure-black SVG strokes into warm cocoa wool (#463128) + plush wool dome
 	vec3 fg = src.rgb;
 	float luma = dot(fg, vec3(0.299, 0.587, 0.114));
-	float dark_mask = 1.0 - smoothstep(0.06, 0.28, luma);
-	fg = mix(fg, thread_color.rgb, dark_mask * 0.88);
-	// Warm plush top-left puff highlight
-	float puff = clamp(1.0 - length((UV - vec2(0.36, 0.32)) * 1.45), 0.0, 1.0);
-	fg = mix(fg, fg * 1.08 + vec3(0.04, 0.03, 0.015), puff * 0.55);
-	fg += vec3(grain * felt_grain);
+	float dark_mask = 1.0 - smoothstep(0.04, 0.36, luma);
+	vec3 warm_cocoa = mix(vec3(0.275, 0.192, 0.157), thread_color.rgb, 0.45);
+	fg = mix(fg, warm_cocoa, dark_mask * 0.90);
 
-	// Compose layers: shadow -> golden hint aura -> cream felt backing -> felt icon
+	// Pillowy 3D studio dome lighting on foreground applique
+	float top_puff = clamp(1.0 - length((UV - vec2(0.35, 0.30)) * 1.38), 0.0, 1.0);
+	float bot_shade = clamp(1.0 - length((UV - vec2(0.68, 0.76)) * 1.45), 0.0, 1.0);
+	fg = mix(fg, fg * 1.10 + vec3(0.055, 0.042, 0.020), top_puff * mix(0.62, 0.34, dark_mask));
+	fg = mix(fg, fg * 0.89, bot_shade * 0.32 * (1.0 - dark_mask));
+	fg += vec3(grain * (felt_grain * mix(1.08, 1.40, dark_mask)));
+
+	// Compose layers: shadow -> golden hint aura -> stuffed cream felt backing -> felt icon
 	vec4 out_col = vec4(0.0);
 
 	if (sh_a > 0.05) {
@@ -85,8 +89,11 @@ void fragment() {
 	}
 
 	if (max_a > 0.05) {
-		vec3 back_rgb = backing_color.rgb + vec3(grain * (felt_grain * 0.75));
-		float ba = smoothstep(0.1, 0.55, max_a);
+		// Subtle warm cream cushion bevel along lower edge of the backing pad
+		float upper_sample = texture(TEXTURE, UV - vec2(0.0, -r_border * 0.48) * ps).a;
+		float lip_shade = clamp(max_a - upper_sample, 0.0, 1.0) * 0.14;
+		vec3 back_rgb = backing_color.rgb + vec3(grain * (felt_grain * 0.82)) - vec3(lip_shade * 0.55, lip_shade * 0.68, lip_shade * 0.85);
+		float ba = smoothstep(0.08, 0.52, max_a);
 		out_col.rgb = mix(out_col.rgb, back_rgb, ba);
 		out_col.a = max(out_col.a, ba);
 	}

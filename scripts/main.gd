@@ -44,43 +44,111 @@ var _party_note_timer: float = 0.0
 var _sticker_tab: String = "canvas" # "canvas" | "album"
 var _sticker_book_idx: int = 0
 
-const ROOM_SPOTS := {
-	"home": [
-		Vector2(0.22, 0.44), Vector2(0.41, 0.44), Vector2(0.59, 0.44), Vector2(0.78, 0.44),
-		Vector2(0.24, 0.84), Vector2(0.42, 0.86), Vector2(0.58, 0.86), Vector2(0.76, 0.84),
-	],
-	"kitchen": [
-		Vector2(0.57, 0.30), Vector2(0.70, 0.30), Vector2(0.83, 0.30), Vector2(0.29, 0.43),
-		Vector2(0.18, 0.78), Vector2(0.39, 0.80), Vector2(0.61, 0.80), Vector2(0.82, 0.78),
-	],
-	"playground": [
-		Vector2(0.22, 0.24), Vector2(0.42, 0.28), Vector2(0.62, 0.26), Vector2(0.82, 0.24),
-		Vector2(0.18, 0.76), Vector2(0.40, 0.82), Vector2(0.64, 0.80), Vector2(0.84, 0.74),
-	],
-	"zoo": [
-		Vector2(0.18, 0.34), Vector2(0.40, 0.28), Vector2(0.62, 0.28), Vector2(0.84, 0.34),
-		Vector2(0.18, 0.78), Vector2(0.40, 0.82), Vector2(0.62, 0.82), Vector2(0.82, 0.80),
-	],
-	"closet": [
-		Vector2(0.24, 0.36), Vector2(0.42, 0.36), Vector2(0.60, 0.36), Vector2(0.78, 0.36),
-		Vector2(0.24, 0.84), Vector2(0.42, 0.86), Vector2(0.58, 0.86), Vector2(0.76, 0.84),
-	],
-	"street": [
-		Vector2(0.22, 0.22), Vector2(0.42, 0.26), Vector2(0.62, 0.22), Vector2(0.82, 0.26),
-		Vector2(0.18, 0.78), Vector2(0.40, 0.78), Vector2(0.62, 0.78), Vector2(0.84, 0.78),
-	],
-	"picnic": [
-		Vector2(0.24, 0.62), Vector2(0.42, 0.60), Vector2(0.60, 0.60), Vector2(0.78, 0.62),
-		Vector2(0.22, 0.84), Vector2(0.42, 0.86), Vector2(0.60, 0.86), Vector2(0.80, 0.84),
-	],
-	"weather": [
-		Vector2(0.20, 0.24), Vector2(0.40, 0.20), Vector2(0.60, 0.20), Vector2(0.80, 0.24),
-		Vector2(0.22, 0.74), Vector2(0.42, 0.80), Vector2(0.60, 0.80), Vector2(0.80, 0.74),
-	],
-	"classroom": [
-		Vector2(0.28, 0.30), Vector2(0.44, 0.30), Vector2(0.60, 0.30), Vector2(0.74, 0.30),
-		Vector2(0.20, 0.78), Vector2(0.40, 0.80), Vector2(0.62, 0.80), Vector2(0.82, 0.78),
-	],
+# Memory Match live refs & state
+var _memory_board_gen: int = 0
+var _memory_locked: bool = false
+var _memory_cards: Array = [] # [{"id": String, "flipped": bool, "matched": bool, "node": ToyWidgets.FeltMemoryCard}]
+var _memory_flipped: Array = [] # Array[int]
+var _memory_grid: GridContainer
+var _memory_title_lbl: Label
+var _memory_sub_lbl: Label
+var _memory_prog_lbl: Label
+var _memory_restart_btn: Button
+var _memory_lang_btn: Button
+var _memory_music_btn: Button
+var _memory_size_btns: Dictionary = {}
+
+const FIND_ITEM_ANCHORS := {
+	"home": {
+		"clock": Vector2(0.26, 0.22),
+		"door": Vector2(0.10, 0.65),
+		"lamp": Vector2(0.28, 0.44),
+		"book": Vector2(0.68, 0.45),
+		"bed": Vector2(0.24, 0.78),
+		"chair": Vector2(0.76, 0.78),
+		"toy": Vector2(0.41, 0.84),
+		"ball": Vector2(0.58, 0.86),
+	},
+	"playground": {
+		"sun": Vector2(0.82, 0.16),
+		"tree": Vector2(0.20, 0.58),
+		"swing": Vector2(0.42, 0.58),
+		"slide": Vector2(0.62, 0.62),
+		"carousel": Vector2(0.82, 0.60),
+		"flower": Vector2(0.16, 0.80),
+		"ball": Vector2(0.64, 0.78),
+		"bike": Vector2(0.84, 0.76),
+	},
+	"kitchen": {
+		"apple": Vector2(0.57, 0.24),
+		"banana": Vector2(0.72, 0.24),
+		"cup": Vector2(0.87, 0.24),
+		"milk": Vector2(0.29, 0.44),
+		"juice": Vector2(0.18, 0.76),
+		"bread": Vector2(0.39, 0.78),
+		"cake": Vector2(0.61, 0.76),
+		"cookie": Vector2(0.82, 0.78),
+	},
+	"closet": {
+		"hat": Vector2(0.32, 0.15),
+		"glasses": Vector2(0.68, 0.15),
+		"dress": Vector2(0.22, 0.39),
+		"shirt": Vector2(0.41, 0.39),
+		"coat": Vector2(0.60, 0.39),
+		"scarf": Vector2(0.79, 0.39),
+		"socks": Vector2(0.34, 0.80),
+		"shoes": Vector2(0.66, 0.80),
+	},
+	"street": {
+		"sun": Vector2(0.24, 0.16),
+		"cloud": Vector2(0.44, 0.18),
+		"plane": Vector2(0.64, 0.16),
+		"helicopter": Vector2(0.84, 0.20),
+		"car": Vector2(0.18, 0.76),
+		"bus": Vector2(0.40, 0.70),
+		"truck": Vector2(0.62, 0.78),
+		"taxi": Vector2(0.84, 0.72),
+	},
+	"picnic": {
+		"gift": Vector2(0.13, 0.68),
+		"watermelon": Vector2(0.36, 0.64),
+		"pizza": Vector2(0.56, 0.62),
+		"ice-cream": Vector2(0.76, 0.64),
+		"strawberry": Vector2(0.28, 0.84),
+		"grape": Vector2(0.46, 0.84),
+		"orange": Vector2(0.64, 0.84),
+		"pear": Vector2(0.82, 0.82),
+	},
+	"weather": {
+		"sun": Vector2(0.24, 0.18),
+		"cloud": Vector2(0.42, 0.22),
+		"rainbow": Vector2(0.60, 0.20),
+		"moon": Vector2(0.82, 0.18),
+		"star": Vector2(0.74, 0.36),
+		"rain": Vector2(0.26, 0.42),
+		"snow": Vector2(0.48, 0.44),
+		"umbrella": Vector2(0.56, 0.80),
+	},
+	"classroom": {
+		"clock": Vector2(0.18, 0.26),
+		"star": Vector2(0.52, 0.26),
+		"apple": Vector2(0.26, 0.54),
+		"book": Vector2(0.44, 0.54),
+		"pencil": Vector2(0.62, 0.54),
+		"glasses": Vector2(0.80, 0.54),
+		"bag": Vector2(0.32, 0.84),
+		"chair": Vector2(0.70, 0.84),
+	},
+	"zoo": {
+		"ani-owl": Vector2(0.14, 0.34),
+		"ani-butterfly": Vector2(0.42, 0.22),
+		"ani-monkey": Vector2(0.84, 0.34),
+		"ani-giraffe": Vector2(0.28, 0.54),
+		"ani-elephant": Vector2(0.46, 0.76),
+		"ani-lion": Vector2(0.20, 0.80),
+		"ani-panda": Vector2(0.62, 0.68),
+		"ani-frog": Vector2(0.82, 0.82),
+	},
 }
 
 const ITEM_REACTION := {
@@ -92,9 +160,11 @@ const ITEM_REACTION := {
 	"soap": "wash", "brush": "wash",
 	"hug": "hug", "flower": "hug", "gift": "hug", "feel-love": "hug",
 	"bed": "sleep", "moon": "sleep", "feel-sleepy": "sleep",
-	"hat": "wear", "cap": "wear", "glasses": "wear", "scarf": "wear",
-	"coat": "wear", "dress": "wear", "shirt": "wear", "shoes": "wear", "boots": "wear", "socks": "wear",
-	"ball": "bounce", "toy": "bounce",
+	"hat": "wear", "cap": "wear", "glasses": "wear", "eyeglasses": "wear", "scarf": "wear",
+	"coat": "wear", "dress": "wear", "shirt": "wear", "tshirt": "wear", "womans-clothes": "wear",
+	"jeans": "wear", "shorts": "wear", "bikini": "wear", "necktie": "wear",
+	"shoes": "wear", "boot": "wear", "boots": "wear", "flat-shoe": "wear", "mans-shoe": "wear", "socks": "wear", "gloves": "wear",
+	"ball": "bounce", "ball-beach": "bounce", "toy": "bounce",
 }
 
 const DISC_COLORS := [
@@ -159,10 +229,27 @@ func _process(delta: float) -> void:
 func _t(key: String) -> String:
 	return GameData.t(key, GameState.lang, GameState.zh_script)
 
+func _fmt_num(key: String, n: int) -> String:
+	return _t(key).replace("%d", str(n))
+
 func _tp(en_s: String, zh_s: String) -> String:
 	return GameData.t_pair(en_s, zh_s, GameState.lang, GameState.zh_script)
 
+func _format_memory_sub(matched: int, pairs: int) -> String:
+	var en_s := GameData.t("memory_sub_fmt", "en", GameState.zh_script) % [matched, pairs]
+	var zh_s := GameData.t("memory_sub_fmt", "zh", GameState.zh_script) % [matched, pairs]
+	if GameState.lang == "en":
+		return en_s
+	elif GameState.lang == "both":
+		return zh_s + " / " + en_s
+	return zh_s
+
 func _clear_host() -> void:
+	_memory_board_gen += 1
+	_memory_locked = false
+	_memory_cards.clear()
+	_memory_flipped.clear()
+	_memory_size_btns.clear()
 	if _hint_tween and _hint_tween.is_valid():
 		_hint_tween.kill()
 	for tw in _find_bob_tweens:
@@ -174,10 +261,12 @@ func _clear_host() -> void:
 		ch.queue_free()
 
 func _refresh_current_screen() -> void:
-	if _current_screen != "play":
-		show_screen(_current_screen, false)
-	else:
+	if _current_screen == "play":
 		_update_play_prompt_text()
+	elif _current_screen == "memory":
+		_update_memory_texts()
+	else:
+		show_screen(_current_screen, false)
 
 func _on_music_changed() -> void:
 	if _current_screen == "title":
@@ -187,6 +276,9 @@ func _on_music_changed() -> void:
 	elif _current_screen == "play" and is_instance_valid(_play_music_btn):
 		var bg := UIFactory.COL_YELLOW if AudioMgr.music_on else UIFactory.COL_CREAM
 		UIFactory.style_button(_play_music_btn, bg, 28, Color(0, 0, 0, 0), 22, 5, true)
+	elif _current_screen == "memory" and is_instance_valid(_memory_music_btn):
+		var bg := UIFactory.COL_YELLOW if AudioMgr.music_on else UIFactory.COL_CREAM
+		UIFactory.style_button(_memory_music_btn, bg, 28, Color(0, 0, 0, 0), 22, 5, true)
 
 func show_screen(screen_name: String, use_wipe: bool = true, zoom_from: Vector2 = Vector2(-1, -1)) -> void:
 	var do_switch := func():
@@ -202,8 +294,11 @@ func show_screen(screen_name: String, use_wipe: bool = true, zoom_from: Vector2 
 				if GameState.mode == "find":
 					_stage.set_scene("room_" + GameState.scene_id)
 				else:
-					_stage.set_scene("playroom")
+					_stage.set_scene(FeltStage.get_buddy_scene_key(GameState.animal_id))
 				_build_play_screen()
+			"memory":
+				_stage.set_scene(FeltStage.get_buddy_scene_key(GameState.animal_id))
+				_build_memory_screen()
 			"celebrate":
 				_stage.set_scene("meadow")
 				_build_celebrate_screen()
@@ -249,7 +344,7 @@ func _build_village_hub() -> void:
 	shb.add_theme_constant_override("separation", 6)
 	var s_ic := "res://assets/ui/fire.svg" if GameState.streak_days > 0 else "res://assets/ui/star.svg"
 	shb.add_child(UIFactory.make_tex_rect(s_ic, Vector2(22, 22), true, 1.8))
-	var s_txt := (_t("streak_fmt") % GameState.streak_days) if GameState.streak_days > 0 else _t("first_play_today")
+	var s_txt := _fmt_num("streak_fmt", GameState.streak_days) if GameState.streak_days > 0 else _t("first_play_today")
 	shb.add_child(UIFactory.make_label(s_txt, 16, UIFactory.COL_INK))
 	streak_pill.add_child(shb)
 	top_bar.add_child(streak_pill)
@@ -281,7 +376,7 @@ func _build_village_hub() -> void:
 	)
 	top_bar.add_child(btn_set)
 
-	# --- 5 HANDCRAFTED WOOL-FELT VILLAGE LANDMARKS! ---
+	# --- 6 HANDCRAFTED WOOL-FELT VILLAGE LANDMARKS! ---
 	var village_stage := Control.new()
 	village_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	village_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -293,7 +388,7 @@ func _build_village_hub() -> void:
 	lm_row.offset_top = 8
 	lm_row.offset_bottom = 268
 	lm_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	lm_row.add_theme_constant_override("separation", 18)
+	lm_row.add_theme_constant_override("separation", 10)
 	lm_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	village_stage.add_child(lm_row)
 
@@ -302,7 +397,7 @@ func _build_village_hub() -> void:
 	lm_stickers.kind = "quietbook"
 	lm_stickers.label_text = _t("btn_stickers")
 	lm_stickers.badge_text = GameState.sticker_progress()
-	lm_stickers.custom_minimum_size = Vector2(158, 198)
+	lm_stickers.custom_minimum_size = Vector2(140, 198)
 	lm_stickers.size_flags_vertical = Control.SIZE_SHRINK_END
 	lm_stickers.activated.connect(func(pt: Vector2):
 		AudioMgr.sfx_pick()
@@ -314,7 +409,7 @@ func _build_village_hub() -> void:
 	var lm_daily := ToyWidgets.VillageLandmark.new()
 	lm_daily.kind = "cottage"
 	lm_daily.label_text = _t("mode_daily")
-	lm_daily.custom_minimum_size = Vector2(196, 232)
+	lm_daily.custom_minimum_size = Vector2(168, 232)
 	lm_daily.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	lm_daily.activated.connect(func(pt: Vector2):
 		AudioMgr.sfx_pick()
@@ -327,7 +422,7 @@ func _build_village_hub() -> void:
 	var lm_prac := ToyWidgets.VillageLandmark.new()
 	lm_prac.kind = "balloon"
 	lm_prac.label_text = _t("mode_practice")
-	lm_prac.custom_minimum_size = Vector2(186, 232)
+	lm_prac.custom_minimum_size = Vector2(162, 232)
 	lm_prac.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	lm_prac.activated.connect(func(pt: Vector2):
 		AudioMgr.sfx_pick()
@@ -340,7 +435,7 @@ func _build_village_hub() -> void:
 	var lm_find := ToyWidgets.VillageLandmark.new()
 	lm_find.kind = "treehouse"
 	lm_find.label_text = _t("mode_find")
-	lm_find.custom_minimum_size = Vector2(196, 232)
+	lm_find.custom_minimum_size = Vector2(168, 232)
 	lm_find.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	lm_find.activated.connect(func(pt: Vector2):
 		AudioMgr.sfx_pick()
@@ -349,12 +444,25 @@ func _build_village_hub() -> void:
 	)
 	lm_row.add_child(lm_find)
 
-	# 5. Music Party Spinning Record Player
+	# 5. Match Pair (Memory Match)
+	var lm_memory := ToyWidgets.VillageLandmark.new()
+	lm_memory.kind = "memory"
+	lm_memory.label_text = _t("mode_memory")
+	lm_memory.custom_minimum_size = Vector2(140, 198)
+	lm_memory.size_flags_vertical = Control.SIZE_SHRINK_END
+	lm_memory.activated.connect(func(pt: Vector2):
+		AudioMgr.sfx_pick()
+		GameState.mode = "memory"
+		show_screen("memory", true, pt)
+	)
+	lm_row.add_child(lm_memory)
+
+	# 6. Music Party Spinning Record Player
 	var lm_songs := ToyWidgets.VillageLandmark.new()
 	lm_songs.kind = "jukebox"
 	lm_songs.label_text = _t("btn_songs")
 	lm_songs.badge_text = GameState.music_progress()
-	lm_songs.custom_minimum_size = Vector2(158, 198)
+	lm_songs.custom_minimum_size = Vector2(140, 198)
 	lm_songs.size_flags_vertical = Control.SIZE_SHRINK_END
 	lm_songs.activated.connect(func(pt: Vector2):
 		AudioMgr.sfx_pick()
@@ -394,23 +502,20 @@ func _build_village_hub() -> void:
 		slot.add_child(holder)
 
 		if is_active:
-			var halo := Panel.new()
-			halo.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-			halo.offset_left = -64
-			halo.offset_right = 64
-			halo.offset_top = -34
-			halo.offset_bottom = 2
+			var halo := ActiveBuddyRing.new()
+			halo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 			halo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			halo.add_theme_stylebox_override("panel", UIFactory.make_box(Color(1.0, 0.88, 0.42, 0.55), 24, 2, Color("#f2b830"), 0, 0, 0, 0))
 			holder.add_child(halo)
 
 		var pup := FeltPuppets.FeltBuddy.new()
 		pup.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		pup.setup(a["id"], "happy", true, true)
+		pup.setup(a["id"], "happy", true, true, "grass")
 		var cap_a: Dictionary = a
 		pup.tapped.connect(func():
 			AudioMgr.sfx_pick()
-			_stage.burst_stars(pup.global_position + pup.size * 0.5, 16, Color("#ffe066"))
+			var bpos := pup.global_position + pup.size * 0.5
+			_stage.burst_hearts(bpos, 8)
+			_stage.burst_stars(bpos, 12, Color("#ffe066"))
 			AudioMgr.speak_bilingual("Hi Chacha! I'm %s!" % cap_a["en"], "哈囉茶茶！我是%s！" % cap_a["zh"])
 			if GameState.animal_id != cap_a["id"]:
 				GameState.animal_id = cap_a["id"]
@@ -449,36 +554,63 @@ func _open_toy_playboard(kind: String, launch_origin: Vector2) -> void:
 	vb.add_theme_constant_override("separation", 12)
 	board.add_child(vb)
 
-	# Header: Close + Title + ★/★★/★★★ Difficulty Selector right on the SAME board!
+	# Header: Close + Title + Wool-Star Difficulty Selector right on the SAME board!
 	var hdr := HBoxContainer.new()
 	hdr.add_theme_constant_override("separation", 12)
 	vb.add_child(hdr)
 
-	var close_b := UIFactory.make_icon_circle_button("", "×", Color("#f5e8d6"), 52)
+	var close_b := UIFactory.make_icon_circle_button("", "", Color("#f5e8d6"), 52)
+	UIFactory.set_button_felt_icon(close_b, "close", 24)
 	close_b.pressed.connect(func(): AudioMgr.sfx_click(); _close_modal())
 	hdr.add_child(close_b)
 
 	var h_title := _t("where_look") if kind == "room" else _t("pick_topic")
-	var tl := UIFactory.make_label(h_title, 26, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_LEFT)
+	var tl := UIFactory.make_label(h_title, 24, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_LEFT, true)
 	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr.add_child(tl)
 
-	# 3 Chunky Star Difficulty Pills (★ / ★★ / ★★★)
+	# 3 Chunky Wool-Star Difficulty Pills
 	var lvl_box := HBoxContainer.new()
 	lvl_box.add_theme_constant_override("separation", 8)
 	hdr.add_child(lvl_box)
 
 	var lvl_defs := [
-		[1, "★ " + _t("lvl1_name"), Color("#bdf0c6")],
-		[2, "★★ " + _t("lvl2_name"), Color("#fce18f")],
-		[3, "★★★ " + _t("lvl3_name"), Color("#fcc4d5")],
+		[1, _t("lvl1_name"), Color("#bdf0c6")],
+		[2, _t("lvl2_name"), Color("#fce18f")],
+		[3, _t("lvl3_name"), Color("#fcc4d5")],
 	]
 	for ld in lvl_defs:
 		var lv_num: int = ld[0]
+		var lv_name: String = ld[1]
 		var is_sel: bool = (GameState.level == lv_num)
-		var lb := UIFactory.make_pill_button(ld[1], ld[2] if is_sel else Color("#f2e8da"), "", 16, 48)
-		if is_sel:
-			UIFactory.style_button(lb, ld[2], 24, UIFactory.COL_ORANGE, 16, 5, true)
+		var bg_col: Color = ld[2] if is_sel else Color("#f2e8da")
+		var rim_col: Color = UIFactory.COL_ORANGE if is_sel else Color(0, 0, 0, 0)
+		var lb := Button.new()
+		UIFactory.style_button(lb, bg_col, 24, rim_col, 16, 5, true)
+		var lv_font := lb.get_theme_font("font")
+		var txt_w := lv_font.get_string_size(lv_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x if lv_font else float(lv_name.length()) * 16.0
+		var stars_w := float(lv_num) * 20.0 + float(maxi(0, lv_num - 1)) * 3.0
+		lb.custom_minimum_size = Vector2(maxf(98.0, ceilf(stars_w + 6.0 + txt_w + 30.0)), 48.0)
+
+		var lhb := HBoxContainer.new()
+		lhb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		lhb.offset_left = 10
+		lhb.offset_right = -10
+		lhb.offset_top = 0
+		lhb.offset_bottom = -3
+		lhb.alignment = BoxContainer.ALIGNMENT_CENTER
+		lhb.add_theme_constant_override("separation", 6)
+		lhb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lb.add_child(lhb)
+
+		var stars := UIFactory.make_star_cluster(lv_num, 20)
+		stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lhb.add_child(stars)
+
+		var llbl := UIFactory.make_label(lv_name, 16, UIFactory.COL_INK)
+		llbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lhb.add_child(llbl)
+
 		lb.pressed.connect(func():
 			AudioMgr.sfx_pick()
 			GameState.level = lv_num
@@ -490,6 +622,7 @@ func _open_toy_playboard(kind: String, launch_origin: Vector2) -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UIFactory.style_scroll_container(scroll)
 	vb.add_child(scroll)
 
 	var gcenter := CenterContainer.new()
@@ -528,7 +661,7 @@ func _open_toy_playboard(kind: String, launch_origin: Vector2) -> void:
 	# Pop-in bounce
 	board.scale = Vector2(0.86, 0.86)
 	board.pivot_offset = board.custom_minimum_size * 0.5
-	create_tween().tween_property(board, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	board.create_tween().tween_property(board, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 func _make_playboard_tile(icon_path: String, text_str: String, bg: Color, sz: Vector2) -> Button:
 	var b := Button.new()
@@ -626,7 +759,32 @@ func _build_play_screen() -> void:
 		star_jar.add_child(sj_hb)
 		prac_hb.add_child(star_jar)
 
-		var b_top := UIFactory.make_pill_button(_t("prac_topic") + " / ★", UIFactory.COL_CREAM, "", 16, 44)
+		var b_top := Button.new()
+		UIFactory.style_button(b_top, UIFactory.COL_CREAM, 22, Color(0, 0, 0, 0), 16, 5, true)
+		var top_txt := _t("prac_topic")
+		var top_font := b_top.get_theme_font("font")
+		var top_w := top_font.get_string_size(top_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x if top_font else float(top_txt.length()) * 16.0
+		b_top.custom_minimum_size = Vector2(maxf(112.0, ceilf(top_w + 22.0 + 7.0 + 34.0)), 44.0)
+
+		var top_hb := HBoxContainer.new()
+		top_hb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		top_hb.offset_left = 10
+		top_hb.offset_right = -10
+		top_hb.offset_top = 0
+		top_hb.offset_bottom = -3
+		top_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+		top_hb.add_theme_constant_override("separation", 7)
+		top_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b_top.add_child(top_hb)
+
+		var top_star := UIFactory.make_tex_rect("res://assets/felt/ui/star.png", Vector2(22, 22))
+		top_star.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		top_hb.add_child(top_star)
+
+		var top_lbl := UIFactory.make_label(top_txt, 16, UIFactory.COL_INK)
+		top_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		top_hb.add_child(top_lbl)
+
 		b_top.pressed.connect(func():
 			AudioMgr.sfx_click()
 			AudioMgr.stop_speech()
@@ -661,7 +819,7 @@ func _build_play_screen() -> void:
 		_play_buddy.offset_top = 4
 		_play_buddy.offset_right = 118
 		_play_buddy.offset_bottom = 118
-		_play_buddy.setup(GameState.animal_id, "happy", true, true)
+		_play_buddy.setup(GameState.animal_id, "happy", true, true, _stage.get_surface_tone_for_scene("room_" + GameState.scene_id))
 		_play_buddy.tapped.connect(_on_tap_play_buddy)
 		_play_find_stage.add_child(_play_buddy)
 
@@ -682,13 +840,21 @@ func _build_play_screen() -> void:
 		mid_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		vb.add_child(mid_stage)
 
-		var buddy_holder := CenterContainer.new()
+		var buddy_holder := Control.new()
+		buddy_holder.custom_minimum_size = Vector2(256, 250)
+		buddy_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		buddy_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		mid_stage.add_child(buddy_holder)
 
+		# Soft cozy stitched wool-felt seat mat beneath Playroom Buddy so it sits warmly grounded!
+		var seat_mat := FeltSeatMat.new()
+		seat_mat.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		seat_mat.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		buddy_holder.add_child(seat_mat)
+
 		_play_buddy = FeltPuppets.FeltBuddy.new()
-		_play_buddy.custom_minimum_size = Vector2(246, 240)
-		_play_buddy.setup(GameState.animal_id, "happy", true, true)
+		_play_buddy.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_play_buddy.setup(GameState.animal_id, "happy", true, true, _stage.get_surface_tone_for_scene(FeltStage.get_buddy_scene_key(GameState.animal_id)))
 		_play_buddy.tapped.connect(_on_tap_play_buddy)
 		buddy_holder.add_child(_play_buddy)
 
@@ -865,12 +1031,12 @@ func _build_choice_round() -> void:
 		# Playful pop-onto-tray entrance with soft toybox dust puff!
 		toy.scale = Vector2(0.45, 0.45)
 		toy.pivot_offset = Vector2(float(toy_w) * 0.5, 92.0)
-		var ptw := create_tween()
+		var ptw := toy.create_tween()
 		ptw.tween_interval(float(idx) * 0.08)
 		ptw.tween_property(toy, "scale", Vector2.ONE, 0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		var cap_toy: Control = toy
 		ptw.tween_callback(func():
-			if is_instance_valid(cap_toy):
+			if is_instance_valid(cap_toy) and is_instance_valid(_stage):
 				_stage.burst_dust_puff(cap_toy.global_position + Vector2(cap_toy.size.x * 0.5, cap_toy.size.y * 0.82), Color("#fff5e0"), 5)
 		)
 
@@ -892,9 +1058,9 @@ func _on_toy_chosen(chosen_id: String, origin_pos: Vector2, toy_node: Control, w
 func _pick_praise_sticker(combo: int) -> String:
 	var is_en := (GameState.lang == "en")
 	if combo >= 2:
-		return ("%dx COMBO! ★" % combo) if is_en else ("%d 連勝！★" % combo)
-	var zh_list := ["好棒！★", "答對了！★", "太厲害了！★", "真聰明！★"]
-	var en_list := ["YAY! ★", "GREAT! ★", "AWESOME! ★", "SUPER! ★"]
+		return ("%dx COMBO!" % combo) if is_en else ("%d 連勝！" % combo)
+	var zh_list := ["好棒！", "答對了！", "太厲害了！", "真聰明！"]
+	var en_list := ["YAY!", "GREAT!", "AWESOME!", "SUPER!"]
 	var raw: String = en_list[randi() % en_list.size()] if is_en else zh_list[randi() % zh_list.size()]
 	return raw if is_en else GameData.fmt_zh(raw, GameState.zh_script)
 
@@ -919,17 +1085,22 @@ func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Con
 		for ch in _play_find_stage.get_children():
 			if ch != _play_buddy and ch != toy_node and ch is Control:
 				var ctrl: Control = ch as Control
-				create_tween().tween_property(ctrl, "modulate:a", 0.30, 0.22)
+				ctrl.create_tween().tween_property(ctrl, "modulate:a", 0.30, 0.22)
 
 	var item := GameData.get_item(correct_id)
 	var reaction: String = ITEM_REACTION.get(correct_id, "play")
 	var buddy_pos := (_play_buddy.global_position + _play_buddy.size * 0.5) if is_instance_valid(_play_buddy) else (get_viewport_rect().size * 0.5)
 
 	# Instant golden shockwave + sparkle burst right at the tapped answer!
-	_stage.burst_shockwave(origin_pos, Color("#ffd84d"), 125.0, 5.5)
+	# Buddy lights up with eager catch-halo watching the wool plushie arc gracefully toward them!
+	_stage.burst_shockwave(origin_pos, Color("#ffd84d"), 130.0, 5.5)
 	_stage.burst_stars(origin_pos, 16, Color("#ffe066"))
 	AudioMgr.sfx_pick()
 	AudioMgr.sfx_sparkle()
+	if is_instance_valid(_play_buddy):
+		_play_buddy.look_toward(origin_pos)
+		_play_buddy.set_excited(true)
+		_play_buddy.set_drop_target_glow(true)
 
 	if is_instance_valid(toy_node):
 		if toy_node is ToyWidgets.DraggableFeltToy:
@@ -944,6 +1115,8 @@ func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Con
 		AudioMgr.sfx_combo(maxi(1, _combo_streak))
 		AudioMgr.sfx_star()
 		if is_instance_valid(_play_buddy):
+			_play_buddy.set_excited(false)
+			_play_buddy.set_drop_target_glow(false)
 			if reaction == "wear":
 				_play_buddy.wear_item(item)
 				_play_buddy.play_celebrate_dance("play")
@@ -954,17 +1127,17 @@ func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Con
 					var ball := ToyWidgets.PhysicsBouncingBall.new()
 					ball.setup(item, buddy_pos + Vector2(0, -30.0), get_viewport_rect().size)
 					fx_host.add_child(ball)
-			elif _combo_streak >= 2 and not (reaction in ["sleep", "hug"]):
+			elif _combo_streak >= 2 and not (reaction in ["eat", "drink", "wash", "sleep", "hug"]):
 				_play_buddy.play_combo_hop()
 			else:
 				_play_buddy.play_celebrate_dance(reaction)
 		if GameState.mode != "find":
-			_set_buddy_feeling("sleepy" if reaction == "sleep" else ("love" if reaction == "hug" else "happy"))
+			_set_buddy_feeling("sleepy" if reaction == "sleep" else ("love" if reaction in ["hug", "eat"] else "happy"))
 
 		_stage.burst_reaction(buddy_pos, reaction, maxi(1, _combo_streak))
 		var sticker_fill := Color("#ffd6ec") if _combo_streak >= 2 else Color("#ffe675")
 		var sticker_rim := Color("#e86399") if _combo_streak >= 2 else Color("#e08b28")
-		_stage.show_floating_badge(buddy_pos + Vector2(0, -108.0), _pick_praise_sticker(_combo_streak), sticker_fill, sticker_rim, true)
+		_stage.show_floating_badge(buddy_pos + Vector2(0, -108.0), _pick_praise_sticker(_combo_streak), sticker_fill, sticker_rim, true, true)
 
 		AudioMgr.speak_bilingual(_current_round["praise_en"], _current_round["praise_zh"])
 		if is_instance_valid(_play_bubble):
@@ -992,11 +1165,12 @@ func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Con
 				var jar_panel := _play_practice_lbl.get_parent().get_parent() as Control
 				if is_instance_valid(jar_panel):
 					jar_panel.pivot_offset = jar_panel.size * 0.5
-					var jtw := create_tween()
+					var jtw := jar_panel.create_tween()
 					jtw.tween_property(jar_panel, "scale", Vector2(1.24, 1.24), 0.12).set_trans(Tween.TRANS_BACK)
 					jtw.tween_property(jar_panel, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_ELASTIC)
 
-		var t := get_tree().create_timer(1.55)
+		# Give toddlers a warm, unhurried 2.15s to savor the munch/sip/scrub/hug/bounce payoff!
+		var t := get_tree().create_timer(2.15)
 		t.timeout.connect(func():
 			if _current_screen != "play":
 				return
@@ -1012,10 +1186,8 @@ func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Con
 				_build_choice_round()
 		)
 
-	if was_dragged and origin_pos.distance_to(buddy_pos) < 160.0:
-		on_land.call()
-	else:
-		_stage.fly_item_to_target(item, origin_pos, buddy_pos, on_land)
+	var already_at_buddy := was_dragged and origin_pos.distance_to(buddy_pos) < 175.0
+	_stage.fly_item_to_target(item, origin_pos, buddy_pos, on_land, reaction, already_at_buddy)
 
 func _handle_play_wrong(node: Control, tapped_id: String, is_find: bool) -> void:
 	_misses += 1
@@ -1040,7 +1212,7 @@ func _handle_play_wrong(node: Control, tapped_id: String, is_find: bool) -> void
 		# Fun per-item micro toy reaction + squishy bounce + gentle dim on wrong Find prop!
 		_play_prop_reaction(node, tapped_id)
 		if is_instance_valid(node):
-			create_tween().tween_property(node, "modulate", Color(0.88, 0.85, 0.82, 0.72), 0.24)
+			node.create_tween().tween_property(node, "modulate", Color(0.88, 0.85, 0.82, 0.72), 0.24)
 
 	if is_find:
 		var tapped := GameData.get_item(tapped_id)
@@ -1081,7 +1253,7 @@ func _handle_play_wrong(node: Control, tapped_id: String, is_find: bool) -> void
 			if _hint_tween and _hint_tween.is_valid():
 				_hint_tween.kill()
 			right_node.pivot_offset = right_node.size * 0.5
-			_hint_tween = create_tween().set_loops()
+			_hint_tween = right_node.create_tween().set_loops()
 			_hint_tween.tween_property(right_node, "scale", Vector2(1.13, 1.13), 0.38).set_trans(Tween.TRANS_SINE)
 			_hint_tween.tween_property(right_node, "scale", Vector2.ONE, 0.38).set_trans(Tween.TRANS_SINE)
 
@@ -1089,7 +1261,7 @@ func _play_prop_reaction(node: Control, item_id: String) -> void:
 	if not is_instance_valid(node):
 		return
 	node.pivot_offset = node.size * 0.5
-	var tw := create_tween()
+	var tw := node.create_tween()
 	if item_id in ["car", "bus", "truck", "taxi", "train", "bike", "plane", "helicopter", "rocket"]:
 		var ox := node.position.x
 		tw.tween_property(node, "position:x", ox + 26.0, 0.14).set_trans(Tween.TRANS_QUAD)
@@ -1155,19 +1327,18 @@ func _build_find_round() -> void:
 	}
 	_update_play_prompt_text()
 
-	var spots: Array = ROOM_SPOTS.get(GameState.scene_id, ROOM_SPOTS["home"])
+	var scene_anchors: Dictionary = FIND_ITEM_ANCHORS.get(GameState.scene_id, FIND_ITEM_ANCHORS["home"])
 	var stage_sz := _play_find_stage.size
 	if stage_sz.x < 100.0:
 		stage_sz = Vector2(get_viewport_rect().size.x - 32.0, get_viewport_rect().size.y - 190.0)
 
 	var n_props := _find_active_props.size()
 	var prop_px := 134 if n_props <= 4 else (118 if n_props <= 6 else 104)
-	var chosen_indices := [0, 3, 5, 6] if n_props == 4 else ([0, 1, 3, 4, 6, 7] if n_props == 6 else [0, 1, 2, 3, 4, 5, 6, 7])
 
 	for i in range(n_props):
 		var pid: String = _find_active_props[i]
 		var pit := GameData.get_item(pid)
-		var norm_pt: Vector2 = spots[chosen_indices[i % chosen_indices.size()]]
+		var norm_pt: Vector2 = scene_anchors.get(pid, Vector2(0.5, 0.6))
 		var pos := Vector2(norm_pt.x * stage_sz.x - prop_px * 0.5, norm_pt.y * stage_sz.y - prop_px * 0.5)
 
 		var btn := Button.new()
@@ -1190,6 +1361,8 @@ func _build_find_round() -> void:
 
 		var sh := FeltPuppets.GroundShadow.new()
 		sh.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		sh.configure(0.90, 0.80, 0.25)
+		sh.set_surface_tone(_stage.get_surface_tone_for_scene("room_" + GameState.scene_id))
 		sh.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		btn.add_child(sh)
 
@@ -1206,23 +1379,28 @@ func _build_find_round() -> void:
 		var captured_id: String = pid
 		var cap_btn: Button = btn
 		var cap_spot: ToyWidgets.ToySpotlightMat = spot
+		var cap_sh: FeltPuppets.GroundShadow = sh
 		btn.mouse_entered.connect(func():
-			if _locked:
+			if _locked or not is_instance_valid(cap_btn):
 				return
 			cap_spot.highlight = true
+			cap_sh.set_dynamic(0.92, 0.46)
 			AudioMgr.sfx_hover()
 			var cpos := cap_btn.global_position + cap_btn.size * 0.5
 			if is_instance_valid(_play_buddy):
 				_play_buddy.look_toward(cpos)
 			_stage.emit_drag_sparkle(cpos + Vector2(0, -14.0), Color("#ffe066"))
-			var htw := create_tween()
+			var htw := cap_btn.create_tween()
 			htw.tween_property(cap_btn, "scale", Vector2(1.14, 1.14), 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		)
 		btn.mouse_exited.connect(func():
+			if not is_instance_valid(cap_btn):
+				return
 			if not cap_spot.hint_mode:
 				cap_spot.highlight = false
+			cap_sh.set_dynamic(1.0, 0.0)
 			if not _locked:
-				create_tween().tween_property(cap_btn, "scale", Vector2.ONE, 0.15).set_trans(Tween.TRANS_SINE)
+				cap_btn.create_tween().tween_property(cap_btn, "scale", Vector2.ONE, 0.15).set_trans(Tween.TRANS_SINE)
 		)
 		btn.pressed.connect(func():
 			if _locked or _current_round.is_empty():
@@ -1236,12 +1414,12 @@ func _build_find_round() -> void:
 
 		# Playful pop-in entrance + gentle floating bob!
 		btn.scale = Vector2(0.4, 0.4)
-		var pop := create_tween()
+		var pop := btn.create_tween()
 		pop.tween_interval(float(i) * 0.06)
 		pop.tween_property(btn, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 		var base_y := btn.position.y
-		var bob := create_tween().set_loops()
+		var bob := btn.create_tween().set_loops()
 		bob.tween_interval(float(i % 4) * 0.18)
 		bob.tween_property(btn, "position:y", base_y - 5.0, 1.15).set_trans(Tween.TRANS_SINE)
 		bob.tween_property(btn, "position:y", base_y + 3.0, 1.15).set_trans(Tween.TRANS_SINE)
@@ -1267,7 +1445,9 @@ func _speak_current_prompt() -> void:
 func _on_tap_play_buddy() -> void:
 	AudioMgr.sfx_pick()
 	if is_instance_valid(_play_buddy):
-		_stage.burst_stars(_play_buddy.global_position + _play_buddy.size * 0.5, 14, Color("#ffe066"))
+		var bpos := _play_buddy.global_position + _play_buddy.size * 0.5
+		_stage.burst_hearts(bpos, 8)
+		_stage.burst_stars(bpos, 12, Color("#ffe066"))
 	var ani := GameData.get_animal(GameState.animal_id)
 	AudioMgr.speak_bilingual("Yay! %s loves you!" % ani["en"], "%s最喜歡你了！" % ani["zh"])
 
@@ -1278,6 +1458,309 @@ func _finish_session() -> void:
 			rights += 1
 	GameState.bump_streak()
 	GameState.try_unlock_reward(rights)
+	show_screen("celebrate")
+
+# ==============================================================================
+# 2B. MATCH PAIR (MEMORY MATCH) SCREEN
+# ==============================================================================
+func _build_memory_screen() -> void:
+	GameState.mode = "memory"
+
+	var mem_root := Control.new()
+	mem_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mem_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_screen_host.add_child(mem_root)
+
+	var vb := VBoxContainer.new()
+	vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vb.add_theme_constant_override("separation", 8)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mem_root.add_child(vb)
+
+	# --- TOP HUD ---
+	var hud := HBoxContainer.new()
+	hud.add_theme_constant_override("separation", 10)
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(hud)
+
+	var btn_home := UIFactory.make_icon_circle_button("res://assets/ui/home.svg", "H", UIFactory.COL_CREAM, 56)
+	btn_home.pressed.connect(func():
+		AudioMgr.sfx_click()
+		AudioMgr.stop_speech()
+		_memory_board_gen += 1
+		show_screen("title")
+	)
+	hud.add_child(btn_home)
+
+	var mid_h := VBoxContainer.new()
+	mid_h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mid_h.alignment = BoxContainer.ALIGNMENT_CENTER
+	mid_h.add_theme_constant_override("separation", 1)
+	mid_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_memory_title_lbl = UIFactory.make_label(_t("memory_title"), 28, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, true)
+	mid_h.add_child(_memory_title_lbl)
+	_memory_sub_lbl = UIFactory.make_label(_format_memory_sub(0, GameState.memory_pairs), 16, UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER, false, true)
+	mid_h.add_child(_memory_sub_lbl)
+	hud.add_child(mid_h)
+
+	var prog_pill := PanelContainer.new()
+	prog_pill.add_theme_stylebox_override("panel", UIFactory.make_box(UIFactory.COL_YELLOW, 20, 2, UIFactory.COL_ORANGE, 4, 14, 6, 4))
+	UIFactory.add_stitch_to_panel(prog_pill, UIFactory.COL_YELLOW, 20)
+	_memory_prog_lbl = UIFactory.make_label("%d/%d" % [0, GameState.memory_pairs], 18, UIFactory.COL_INK)
+	prog_pill.add_child(_memory_prog_lbl)
+	hud.add_child(prog_pill)
+
+	_memory_restart_btn = UIFactory.make_pill_button(_t("memory_restart"), UIFactory.COL_CREAM, "res://assets/ui/sparkles.svg", 16, 48)
+	_memory_restart_btn.pressed.connect(func():
+		AudioMgr.sfx_pick()
+		AudioMgr.stop_speech()
+		_start_memory_board(GameState.memory_pairs)
+	)
+	hud.add_child(_memory_restart_btn)
+
+	_memory_lang_btn = UIFactory.make_pill_button(GameState.lang_badge_text(), Color("#ffefc2"), "", 15, 52)
+	_memory_lang_btn.custom_minimum_size = Vector2(72, 52)
+	_memory_lang_btn.pressed.connect(func():
+		AudioMgr.sfx_click()
+		GameState.cycle_lang()
+	)
+	hud.add_child(_memory_lang_btn)
+
+	_memory_music_btn = UIFactory.make_icon_circle_button("res://assets/ui/music.svg", "M", UIFactory.COL_YELLOW if AudioMgr.music_on else UIFactory.COL_CREAM, 56)
+	_memory_music_btn.pressed.connect(func(): AudioMgr.sfx_click(); AudioMgr.toggle_music())
+	hud.add_child(_memory_music_btn)
+
+	# --- SIZE BAR (2 / 3 / 6 PAIRS) ---
+	var size_bar := HBoxContainer.new()
+	size_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	size_bar.add_theme_constant_override("separation", 12)
+	size_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(size_bar)
+
+	_memory_size_btns.clear()
+	for psz in GameState.VALID_MEMORY_PAIRS:
+		var p_val: int = psz
+		var btn := UIFactory.make_pill_button(_t("memory_size_%d" % p_val), UIFactory.COL_CREAM, "", 17, 46)
+		btn.custom_minimum_size = Vector2(116, 46)
+		btn.pressed.connect(func():
+			AudioMgr.sfx_pick()
+			AudioMgr.stop_speech()
+			_start_memory_board(p_val)
+		)
+		size_bar.add_child(btn)
+		_memory_size_btns[p_val] = btn
+
+	# --- CENTERED CARD GRID ---
+	var board_center := CenterContainer.new()
+	board_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	board_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	board_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(board_center)
+
+	_memory_grid = GridContainer.new()
+	_memory_grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_memory_grid.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_memory_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	board_center.add_child(_memory_grid)
+
+	# --- BUDDY COMPANION IN BOTTOM-LEFT CORNER (Clear of centered 4x3 grid!) ---
+	var surface_tone := _stage.get_surface_tone_for_scene(FeltStage.get_buddy_scene_key(GameState.animal_id))
+	var buddy_holder := Control.new()
+	buddy_holder.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	buddy_holder.offset_left = 8
+	buddy_holder.offset_right = 140
+	buddy_holder.offset_bottom = -8
+	buddy_holder.offset_top = -140
+	buddy_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mem_root.add_child(buddy_holder)
+
+	var seat_mat := FeltSeatMat.new()
+	seat_mat.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	seat_mat.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	buddy_holder.add_child(seat_mat)
+
+	_play_buddy = FeltPuppets.FeltBuddy.new()
+	_play_buddy.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_play_buddy.setup(GameState.animal_id, "happy", true, true, surface_tone)
+	_play_buddy.tapped.connect(_on_tap_play_buddy)
+	buddy_holder.add_child(_play_buddy)
+
+	_start_memory_board(GameState.memory_pairs)
+
+func _start_memory_board(pairs: int = -1) -> void:
+	_memory_board_gen += 1
+	var p: int = GameState.memory_pairs if pairs <= 0 else (6 if pairs == 6 else (3 if pairs == 3 else 2))
+	GameState.set_memory_pairs(p)
+	GameState.memory_moves = 0
+	GameState.memory_matched = 0
+	_memory_locked = false
+	_memory_flipped.clear()
+	_memory_cards.clear()
+
+	_sync_memory_size_bar()
+	_update_memory_hud()
+
+	if not is_instance_valid(_memory_grid):
+		return
+
+	var old_children := _memory_grid.get_children()
+	for ch in old_children:
+		_memory_grid.remove_child(ch)
+		ch.queue_free()
+
+	_memory_grid.columns = 2 if p == 2 else (3 if p == 3 else 4)
+	_memory_grid.add_theme_constant_override("h_separation", 20 if p == 2 else (18 if p == 3 else 16))
+	_memory_grid.add_theme_constant_override("v_separation", 16 if p <= 3 else 12)
+
+	var pool := GameData.MEMORY_ITEM_POOL.duplicate()
+	pool.shuffle()
+	var chosen := pool.slice(0, p)
+	var deck_ids: Array[String] = []
+	for cid in chosen:
+		deck_ids.append(str(cid))
+		deck_ids.append(str(cid))
+	deck_ids.shuffle()
+
+	var surface_tone := _stage.get_surface_tone_for_scene(FeltStage.get_buddy_scene_key(GameState.animal_id))
+	for idx in range(deck_ids.size()):
+		var cid: String = deck_ids[idx]
+		var item := GameData.get_item(cid)
+		var card := ToyWidgets.FeltMemoryCard.new()
+		card.custom_minimum_size = ToyWidgets.FeltMemoryCard.size_for_pairs(p)
+		card.setup(idx, item, _tp(item["en"], item["zh"]), p, surface_tone)
+		card.card_tapped.connect(_on_memory_card_tap)
+		_memory_grid.add_child(card)
+		_memory_cards.append({
+			"id": cid,
+			"flipped": false,
+			"matched": false,
+			"node": card,
+		})
+
+		card.scale = Vector2(0.55, 0.55)
+		card.pivot_offset = card.custom_minimum_size * 0.5
+		var ptw := card.create_tween()
+		ptw.tween_interval(float(idx) * 0.04)
+		ptw.tween_property(card, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _sync_memory_size_bar() -> void:
+	for psz in _memory_size_btns:
+		var btn: Button = _memory_size_btns[psz]
+		if not is_instance_valid(btn):
+			continue
+		var is_act: bool = (int(psz) == GameState.memory_pairs)
+		var bg := UIFactory.COL_YELLOW if is_act else UIFactory.COL_CREAM
+		var rim := UIFactory.COL_ORANGE if is_act else Color(0, 0, 0, 0)
+		UIFactory.style_button(btn, bg, 23, rim, 17, 5, true)
+
+func _update_memory_hud() -> void:
+	if is_instance_valid(_memory_prog_lbl):
+		_memory_prog_lbl.text = "%d/%d" % [GameState.memory_matched, GameState.memory_pairs]
+	if is_instance_valid(_memory_sub_lbl):
+		_memory_sub_lbl.text = _format_memory_sub(GameState.memory_matched, GameState.memory_pairs)
+
+func _update_memory_texts() -> void:
+	if is_instance_valid(_memory_title_lbl):
+		_memory_title_lbl.text = _t("memory_title")
+	if is_instance_valid(_memory_restart_btn):
+		_memory_restart_btn.text = _t("memory_restart")
+	if is_instance_valid(_memory_lang_btn):
+		_memory_lang_btn.text = GameState.lang_badge_text()
+	for psz in _memory_size_btns:
+		var btn: Button = _memory_size_btns[psz]
+		if is_instance_valid(btn):
+			btn.text = _t("memory_size_%d" % int(psz))
+	_update_memory_hud()
+	for entry in _memory_cards:
+		var card: ToyWidgets.FeltMemoryCard = entry["node"]
+		if is_instance_valid(card):
+			var item := GameData.get_item(str(entry["id"]))
+			card.label_text = _tp(item["en"], item["zh"])
+			for desc in card.find_children("*", "Label", true, false):
+				(desc as Label).text = card.label_text
+
+func _on_memory_card_tap(idx: int) -> void:
+	if _memory_locked or _current_screen != "memory":
+		return
+	if idx < 0 or idx >= _memory_cards.size():
+		return
+	var entry: Dictionary = _memory_cards[idx]
+	if entry["flipped"] or entry["matched"]:
+		return
+
+	entry["flipped"] = true
+	_memory_flipped.append(idx)
+	var card_node: ToyWidgets.FeltMemoryCard = entry["node"]
+	if is_instance_valid(card_node):
+		card_node.set_flipped(true, true)
+	AudioMgr.sfx_click()
+
+	var item := GameData.get_item(str(entry["id"]))
+	AudioMgr.speak_bilingual(item["en"], item["zh"], item["en"], item["zh"])
+
+	if _memory_flipped.size() < 2:
+		return
+
+	GameState.memory_moves += 1
+	var i1: int = _memory_flipped[0]
+	var i2: int = _memory_flipped[1]
+	var c1: Dictionary = _memory_cards[i1]
+	var c2: Dictionary = _memory_cards[i2]
+
+	if c1["id"] == c2["id"]:
+		c1["matched"] = true
+		c2["matched"] = true
+		c1["flipped"] = false
+		c2["flipped"] = false
+		_memory_flipped.clear()
+		GameState.memory_matched += 1
+		_update_memory_hud()
+
+		for matched_card in [c1["node"], c2["node"]]:
+			if is_instance_valid(matched_card):
+				matched_card.set_matched(true)
+				_stage.burst_stars(matched_card.global_position + matched_card.size * 0.5, 12, Color("#ffe066"))
+		AudioMgr.sfx_success()
+		AudioMgr.sfx_star()
+		if is_instance_valid(_play_buddy):
+			_play_buddy.play_celebrate_dance("play")
+
+		if GameState.memory_matched >= GameState.memory_pairs:
+			_memory_locked = true
+			var gen := _memory_board_gen
+			var wt := get_tree().create_timer(0.85)
+			wt.timeout.connect(func():
+				if gen != _memory_board_gen or _current_screen != "memory":
+					return
+				_win_memory_session()
+			)
+	else:
+		_memory_locked = true
+		if is_instance_valid(_play_buddy):
+			_play_buddy.play_confused_tilt()
+		AudioMgr.sfx_boing()
+		var gen := _memory_board_gen
+		var mt := get_tree().create_timer(0.90)
+		mt.timeout.connect(func():
+			if gen != _memory_board_gen or _current_screen != "memory":
+				return
+			for mi in [i1, i2]:
+				if mi >= 0 and mi < _memory_cards.size():
+					_memory_cards[mi]["flipped"] = false
+					var mn: ToyWidgets.FeltMemoryCard = _memory_cards[mi]["node"]
+					if is_instance_valid(mn):
+						mn.play_mismatch_wobble()
+						mn.set_flipped(false, true)
+			_memory_flipped.clear()
+			_memory_locked = false
+		)
+
+func _win_memory_session() -> void:
+	GameState.bump_streak()
+	if GameState.memory_pairs >= 3:
+		GameState.unlock_any_reward()
+	else:
+		GameState.last_reward = {}
 	show_screen("celebrate")
 
 # ==============================================================================
@@ -1322,11 +1805,13 @@ func _build_music_party_screen() -> void:
 		var pup := FeltPuppets.FeltBuddy.new()
 		pup.custom_minimum_size = Vector2(130, 148)
 		pup.size_flags_vertical = Control.SIZE_SHRINK_END
-		pup.setup(a["id"], "happy", true, true)
+		pup.setup(a["id"], "happy", true, true, "wood")
 		pup.set_dance_mode(AudioMgr.music_on)
 		pup.tapped.connect(func():
 			AudioMgr.sfx_star()
-			_stage.burst_stars(pup.global_position + pup.size * 0.5, 14, Color("#ffe066"))
+			var bpos := pup.global_position + pup.size * 0.5
+			_stage.burst_hearts(bpos, 8)
+			_stage.burst_stars(bpos, 12, Color("#ffe066"))
 		)
 		stage_hb.add_child(pup)
 		_party_buddies.append(pup)
@@ -1344,10 +1829,18 @@ func _build_music_party_screen() -> void:
 	rec_center.add_child(_party_player)
 
 	# --- BOTTOM HORIZONTAL CRATE OF COLORFUL YARN VINYL DISCS! ---
+	var crate := PanelContainer.new()
+	crate.custom_minimum_size = Vector2(0, 188)
+	crate.add_theme_stylebox_override("panel", UIFactory.make_box(Color(1.0, 0.97, 0.91, 0.88), 26, 3, Color("#d8b690"), 5, 16, 10, 5))
+	UIFactory.add_stitch_to_panel(crate, Color("#fcf4e6"), 26)
+	vb.add_child(crate)
+
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 166)
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	vb.add_child(scroll)
+	UIFactory.style_scroll_container(scroll)
+	crate.add_child(scroll)
 
 	var disc_row := HBoxContainer.new()
 	disc_row.add_theme_constant_override("separation", 12)
@@ -1443,11 +1936,10 @@ func _build_sticker_play_canvas(parent_vb: VBoxContainer) -> void:
 	canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent_vb.add_child(canvas)
 
-	# Soft framed stitched quiet-book border around canvas
-	var frame := Panel.new()
+	# Soft stitched quiet-book corner/ribbon felt patches around meadow canvas (no flat rectangle box)
+	var frame := QuietBookCanvasFrame.new()
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.add_theme_stylebox_override("panel", UIFactory.make_box(Color(1, 1, 1, 0.08), 28, 4, Color("#fff3dd"), 0, 0, 0, 0))
 	canvas.add_child(frame)
 
 	if GameState.placed_stickers.is_empty():
@@ -1486,6 +1978,7 @@ func _build_sticker_play_canvas(parent_vb: VBoxContainer) -> void:
 
 	var scroll := ScrollContainer.new()
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UIFactory.style_scroll_container(scroll)
 	tray.add_child(scroll)
 
 	var srow := HBoxContainer.new()
@@ -1545,11 +2038,12 @@ func _populate_placed_stickers(canvas: Control) -> void:
 		ps.sticker_def = st_def
 		ps.placed_idx = i
 		ps.canvas_ref = canvas
-		ps.size = Vector2(146, 114)
-		ps.position = Vector2(float(entry["x"]) * csz.x - 73.0, float(entry["y"]) * csz.y - 57.0)
+		ps.size = Vector2(152, 118)
+		ps.position = Vector2(float(entry["x"]) * csz.x - 76.0, float(entry["y"]) * csz.y - 59.0)
 		ps.tapped_sticker.connect(func(sdef: Dictionary, gpos: Vector2):
 			AudioMgr.sfx_star()
-			_stage.burst_stars(gpos, 14, Color("#ffe066"))
+			_stage.burst_hearts(gpos, 7)
+			_stage.burst_stars(gpos, 12, Color("#ffe066"))
 			AudioMgr.speak_bilingual(sdef["en"] + "!", sdef["zh"] + "！")
 		)
 		canvas.add_child(ps)
@@ -1559,20 +2053,54 @@ class PlacedStickerNode extends Control:
 	var sticker_def: Dictionary = {}
 	var placed_idx: int = 0
 	var canvas_ref: Control
+	var _shadow: FeltPuppets.GroundShadow
 	var _dragging: bool = false
 	var _pressed: bool = false
+	var _hovered: bool = false
 	var _press_pos := Vector2.ZERO
 	var _start_pos := Vector2.ZERO
+	var _t: float = 0.0
+	var _phase: float = 0.0
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		_phase = randf() * TAU
+
+		_shadow = FeltPuppets.GroundShadow.new()
+		_shadow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_shadow.configure(0.98, 0.90, 0.24)
+		_shadow.set_surface_tone("grass")
+		add_child(_shadow)
+
 		var card := PanelContainer.new()
 		card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fffaf2"), 18, 3, Color("#fff0d4"), 5, 6, 6, 4))
+		card.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fff7e8"), 22, 3, Color("#dec09b"), 6, 12, 10, 6))
+		UIFactory.add_stitch_to_panel(card, Color("#f4e2c6"), 22)
 		add_child(card)
-		card.add_child(UIFactory.make_tex_rect(sticker_def.get("src", ""), Vector2(126, 94)))
+		card.add_child(UIFactory.make_tex_rect(sticker_def.get("src", ""), Vector2(118, 86)))
+
+		mouse_entered.connect(func():
+			_hovered = true
+			if not _dragging:
+				pivot_offset = size * 0.5
+				create_tween().tween_property(self, "scale", Vector2(1.06, 1.06), 0.14).set_trans(Tween.TRANS_BACK)
+				_shadow.set_dynamic(0.95, 0.35)
+		)
+		mouse_exited.connect(func():
+			_hovered = false
+			if not _dragging:
+				pivot_offset = size * 0.5
+				create_tween().tween_property(self, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_SINE)
+				_shadow.set_dynamic(1.0, 0.0)
+		)
+
+	func _process(delta: float) -> void:
+		_t += delta
+		if not _dragging and not _pressed:
+			pivot_offset = size * 0.5
+			rotation_degrees = sin(_t * 1.6 + _phase) * 1.6
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -1582,25 +2110,159 @@ class PlacedStickerNode extends Control:
 				_press_pos = event.global_position
 				_start_pos = position
 				z_index = 20
+				pivot_offset = size * 0.5
+				create_tween().tween_property(self, "scale", Vector2(1.10, 1.10), 0.10).set_trans(Tween.TRANS_BACK)
+				_shadow.set_dynamic(0.88, 0.65)
 			else:
 				if not _pressed:
 					return
 				_pressed = false
 				z_index = 0
+				_shadow.set_dynamic(1.0, 0.0)
 				if _dragging and is_instance_valid(canvas_ref):
+					create_tween().tween_property(self, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_ELASTIC)
 					var csz := canvas_ref.size
 					GameState.update_placed_sticker(placed_idx, (position.x + size.x * 0.5) / maxf(1.0, csz.x), (position.y + size.y * 0.5) / maxf(1.0, csz.y))
 				else:
 					pivot_offset = size * 0.5
 					var tw := create_tween()
-					tw.tween_property(self, "scale", Vector2(1.16, 0.90), 0.08)
-					tw.tween_property(self, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_ELASTIC)
+					tw.tween_property(self, "scale", Vector2(1.18, 0.88), 0.08)
+					tw.tween_property(self, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_ELASTIC)
 					tapped_sticker.emit(sticker_def, global_position + size * 0.5)
 		elif event is InputEventMouseMotion and _pressed:
 			if _press_pos.distance_to(event.global_position) > 10.0:
 				_dragging = true
 			if _dragging:
 				position = _start_pos + (event.global_position - _press_pos)
+
+
+class QuietBookCanvasFrame extends Control:
+	# Soft stitched wool-felt corner ribbon patches framing the meadow canvas without harsh flat lines
+	func _ready() -> void:
+		material = FeltPuppets.get_plush_mat()
+
+	func _draw_corner_patch(pts: PackedVector2Array, fill: Color, lip: Color, stitch_pts: PackedVector2Array, stitch_col: Color) -> void:
+		var sh_pts := PackedVector2Array()
+		var lip_pts := PackedVector2Array()
+		for p in pts:
+			sh_pts.append(p + Vector2(0.0, 3.5))
+			lip_pts.append(p + Vector2(0.0, 1.8))
+		draw_colored_polygon(sh_pts, Color(0.28, 0.19, 0.14, 0.18))
+		draw_colored_polygon(lip_pts, lip)
+		draw_colored_polygon(pts, fill)
+		var hi_pts := PackedVector2Array()
+		var center := Vector2.ZERO
+		for p in pts:
+			center += p
+		center /= float(maxi(1, pts.size()))
+		for p in pts:
+			hi_pts.append(center + (p - center) * 0.62 + Vector2(-1.0, -1.5))
+		draw_colored_polygon(hi_pts, Color(fill.lightened(0.20).r, fill.lightened(0.20).g, fill.lightened(0.20).b, 0.45))
+		UIFactory.draw_dashed_yarn_loop(self, stitch_pts, stitch_col, 6.0, 4.5, 2.0, false)
+
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		if w < 80.0 or h < 80.0:
+			return
+
+		# Clean stitched wool-felt corner ribbon tabs at bottom-left and bottom-right (sky & top-right clear)
+		var patch_r := 44.0
+		var bl := UIFactory.ShapeCanvas.round_polygon(PackedVector2Array([
+			Vector2(4.0, h - 4.0), Vector2(4.0, h - patch_r), Vector2(patch_r, h - 4.0)
+		]), 10.0, 4)
+		_draw_corner_patch(bl, Color("#fbc4d2"), Color("#d68fa1"), PackedVector2Array([Vector2(10.0, h - 32.0), Vector2(32.0, h - 10.0)]), Color("#c26f86"))
+
+		var br := UIFactory.ShapeCanvas.round_polygon(PackedVector2Array([
+			Vector2(w - 4.0, h - 4.0), Vector2(w - patch_r, h - 4.0), Vector2(w - 4.0, h - patch_r)
+		]), 10.0, 4)
+		_draw_corner_patch(br, Color("#bce7c4"), Color("#82ba8d"), PackedVector2Array([Vector2(w - 32.0, h - 10.0), Vector2(w - 10.0, h - 32.0)]), Color("#5e996a"))
+
+
+class ActiveBuddyRing extends Control:
+	# Soft breathing braided/quilted golden wool cushion halo beneath the selected Village Buddy!
+	var _t: float = 0.0
+
+	func _ready() -> void:
+		material = FeltPuppets.get_plush_mat()
+
+	func _process(delta: float) -> void:
+		_t += delta
+		queue_redraw()
+
+	func _ellipse_pts(cx: float, cy: float, rx: float, ry: float, segs: int = 32, rot_off: float = 0.0) -> PackedVector2Array:
+		var pts := PackedVector2Array()
+		for i in range(segs):
+			var a := rot_off + TAU * float(i) / float(segs)
+			pts.append(Vector2(cx + cos(a) * rx, cy + sin(a) * ry))
+		return pts
+
+	func _draw() -> void:
+		var cx := size.x * 0.5
+		var cy := size.y * 0.915
+		var pulse := 1.0 + sin(_t * 2.8) * 0.036
+		var rx := size.x * 0.46 * pulse
+		var ry := size.y * 0.145 * pulse
+
+		# Warm feathered meadow shadow beneath golden cushion
+		for l in range(3):
+			var k := 1.12 - float(l) * 0.045
+			draw_colored_polygon(_ellipse_pts(cx, cy + 4.5, rx * k, ry * k, 28), Color(0.28, 0.19, 0.11, 0.08 + float(l) * 0.03))
+
+		# Thick lower golden-ochre cushion lip + puffy buttercup wool halo
+		draw_colored_polygon(_ellipse_pts(cx, cy + 3.4, rx, ry, 32), Color(0.84, 0.58, 0.16, 0.72))
+		draw_colored_polygon(_ellipse_pts(cx, cy, rx, ry, 32), Color(1.0, 0.87, 0.44, 0.82))
+		# Soft top-left pillow dome highlight + warm honey center
+		draw_colored_polygon(_ellipse_pts(cx - rx * 0.05, cy - ry * 0.14, rx * 0.84, ry * 0.76, 30), Color(1.0, 0.96, 0.78, 0.54))
+		draw_colored_polygon(_ellipse_pts(cx, cy, rx * 0.62, ry * 0.56, 26), Color(1.0, 0.81, 0.34, 0.52))
+
+		# Chunky two-tone embroidery yarn stitches around braided rim
+		var outer_st := _ellipse_pts(cx, cy, rx * 0.90, ry * 0.88, 32, _t * 0.16)
+		UIFactory.draw_dashed_yarn_loop(self, outer_st, Color("#d48622", 0.90), 6.5, 4.8, 2.5, true)
+		var inner_st := _ellipse_pts(cx, cy, rx * 0.67, ry * 0.64, 28, -_t * 0.12)
+		UIFactory.draw_dashed_yarn_loop(self, inner_st, Color("#fffaf0", 0.78), 5.0, 4.2, 1.8, true)
+
+
+class FeltSeatMat extends Control:
+	# Textured braided wool-felt rug with plush cushion rim, studio dome shading & concentric yarn stitches!
+	func _ready() -> void:
+		material = FeltPuppets.get_plush_mat()
+
+	func _ellipse_pts(cx: float, cy: float, rx: float, ry: float, segs: int = 34) -> PackedVector2Array:
+		var pts := PackedVector2Array()
+		for i in range(segs):
+			var a := TAU * float(i) / float(segs)
+			pts.append(Vector2(cx + cos(a) * rx, cy + sin(a) * ry))
+		return pts
+
+	func _draw() -> void:
+		var cx := size.x * 0.5
+		var cy := size.y * 0.92
+		var rx := size.x * 0.445
+		var ry := size.y * 0.135
+
+		# Warm feathered ambient floor shadow beneath braided rug
+		for l in range(3):
+			var k := 1.12 - float(l) * 0.045
+			draw_colored_polygon(_ellipse_pts(cx, cy + 5.0, rx * k, ry * k, 30), Color(0.30, 0.18, 0.10, 0.07 + float(l) * 0.03))
+
+		# 1. Outer cream braided wool ring (lower lip + dome body + top-left studio highlight + yarn stitch)
+		draw_colored_polygon(_ellipse_pts(cx, cy + 3.8, rx, ry, 36), Color("#d4b189"))
+		draw_colored_polygon(_ellipse_pts(cx, cy, rx, ry, 36), Color("#fbf0dc"))
+		draw_colored_polygon(_ellipse_pts(cx - rx * 0.04, cy - ry * 0.12, rx * 0.88, ry * 0.80, 32), Color("#fff9ee", 0.55))
+		UIFactory.draw_dashed_yarn_loop(self, _ellipse_pts(cx, cy, rx * 0.91, ry * 0.89, 36), Color("#c99d6e", 0.78), 7.0, 5.0, 2.3, true)
+
+		# 2. Middle pastel peach-rose braided band
+		draw_colored_polygon(_ellipse_pts(cx, cy + 2.2, rx * 0.77, ry * 0.77, 34), Color("#dfb49c"))
+		draw_colored_polygon(_ellipse_pts(cx, cy, rx * 0.77, ry * 0.77, 34), Color("#f7dcd0"))
+		draw_colored_polygon(_ellipse_pts(cx - rx * 0.03, cy - ry * 0.08, rx * 0.67, ry * 0.62, 30), Color("#ffefe8", 0.50))
+		UIFactory.draw_dashed_yarn_loop(self, _ellipse_pts(cx, cy, rx * 0.68, ry * 0.67, 32), Color("#fff8ee", 0.82), 5.8, 4.5, 2.0, true)
+
+		# 3. Inner quilted meadow-sage medallion
+		draw_colored_polygon(_ellipse_pts(cx, cy + 1.8, rx * 0.52, ry * 0.52, 30), Color("#bfd1aa"))
+		draw_colored_polygon(_ellipse_pts(cx, cy, rx * 0.52, ry * 0.52, 30), Color("#e2efd3"))
+		draw_colored_polygon(_ellipse_pts(cx - rx * 0.02, cy - ry * 0.06, rx * 0.43, ry * 0.40, 26), Color("#f4fae9", 0.62))
+		UIFactory.draw_dashed_yarn_loop(self, _ellipse_pts(cx, cy, rx * 0.42, ry * 0.41, 28), Color("#94ae7d", 0.74), 4.8, 3.8, 1.8, true)
 
 func _build_sticker_flip_album(parent_vb: VBoxContainer) -> void:
 	# 3-Book Page Flip Tabs (No endless scroll!)
@@ -1620,6 +2282,7 @@ func _build_sticker_flip_album(parent_vb: VBoxContainer) -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UIFactory.style_scroll_container(scroll)
 	parent_vb.add_child(scroll)
 
 	var grid := GridContainer.new()
@@ -1724,17 +2387,27 @@ func _build_celebrate_screen() -> void:
 	vb.add_child(b_center)
 	var buddy := FeltPuppets.FeltBuddy.new()
 	buddy.custom_minimum_size = Vector2(175, 170)
-	buddy.setup(GameState.animal_id, "happy", true, true)
+	buddy.setup(GameState.animal_id, "happy", true, true, "grass")
 	b_center.add_child(buddy)
 	buddy.play_celebrate_dance("play")
 
-	vb.add_child(UIFactory.make_label(_t("all_done"), 38, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, true))
+	var is_memory := (GameState.mode == "memory")
+	var title_txt := _t("memory_win_title") if is_memory else _t("all_done")
+	vb.add_child(UIFactory.make_label(title_txt, 38, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, true))
 
-	var rights := 0
-	for r in GameState.results:
-		if r == "right":
-			rights += 1
-	vb.add_child(UIFactory.make_label("%d / %d" % [rights, GameState.play_questions], 30, Color("#2f8f54"), HORIZONTAL_ALIGNMENT_CENTER, false, true))
+	if is_memory:
+		var pairs_n := GameState.memory_pairs
+		var moves_n := GameState.memory_moves
+		var en_msg := GameData.t("memory_win_msg_fmt", "en", GameState.zh_script) % [pairs_n, moves_n]
+		var zh_msg := GameData.t("memory_win_msg_fmt", "zh", GameState.zh_script) % [moves_n, pairs_n]
+		var win_msg := en_msg if GameState.lang == "en" else (zh_msg + " / " + en_msg if GameState.lang == "both" else zh_msg)
+		vb.add_child(UIFactory.make_label(win_msg, 24, Color("#2f8f54"), HORIZONTAL_ALIGNMENT_CENTER, false, true))
+	else:
+		var rights := 0
+		for r in GameState.results:
+			if r == "right":
+				rights += 1
+		vb.add_child(UIFactory.make_label("%d / %d" % [rights, GameState.play_questions], 30, Color("#2f8f54"), HORIZONTAL_ALIGNMENT_CENTER, false, true))
 
 	var reward_holder := CenterContainer.new()
 	vb.add_child(reward_holder)
@@ -1753,7 +2426,10 @@ func _build_celebrate_screen() -> void:
 		gift_box.custom_minimum_size = Vector2(180, 175)
 		g_center.add_child(gift_box)
 
-		AudioMgr.speak_bilingual("All done! Tap the gift box to open!", "太棒了！點一點打開驚喜禮物盒！")
+		if is_memory:
+			AudioMgr.speak_bilingual("Yay! You matched all the cards! Tap the gift box to open!", "太棒了！全部配對成功！點一點打開驚喜禮物盒！")
+		else:
+			AudioMgr.speak_bilingual("All done! Tap the gift box to open!", "太棒了！點一點打開驚喜禮物盒！")
 
 		gift_box.opened.connect(func():
 			AudioMgr.sfx_celebrate()
@@ -1793,12 +2469,16 @@ func _build_celebrate_screen() -> void:
 
 			card.scale = Vector2(0.4, 0.4)
 			card.pivot_offset = Vector2(130, 90)
-			create_tween().tween_property(card, "scale", Vector2.ONE, 0.36).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			card.create_tween().tween_property(card, "scale", Vector2.ONE, 0.36).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		)
 	else:
-		var msg := _t("all_prizes_done") if (GameState.next_locked_sticker().is_empty() and GameState.next_locked_music().is_empty()) else (_t("keep_trying_prize") % GameState.unlock_min)
+		var all_done := GameState.next_locked_sticker().is_empty() and GameState.next_locked_music().is_empty()
+		var msg := _t("all_prizes_done") if all_done else (_t("memory_hint") if is_memory else _fmt_num("keep_trying_prize", GameState.unlock_min))
 		reward_holder.add_child(UIFactory.make_label(msg, 20, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, true))
-		AudioMgr.speak_bilingual("All done! You are a super helper!", "太棒了！你是最棒的小幫手！")
+		if is_memory:
+			AudioMgr.speak_bilingual("Yay! You matched all the cards!", "太棒了！全部配對成功！")
+		else:
+			AudioMgr.speak_bilingual("All done! You are a super helper!", "太棒了！你是最棒的小幫手！")
 
 	var acts := HBoxContainer.new()
 	acts.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1807,7 +2487,13 @@ func _build_celebrate_screen() -> void:
 
 	var b_again := UIFactory.make_pill_button(_t("btn_play_again"), UIFactory.COL_YELLOW, "", 22, 62)
 	b_again.custom_minimum_size = Vector2(180, 62)
-	b_again.pressed.connect(func(): AudioMgr.sfx_pick(); _begin_session())
+	b_again.pressed.connect(func():
+		AudioMgr.sfx_pick()
+		if GameState.mode == "memory":
+			show_screen("memory")
+		else:
+			_begin_session()
+	)
 	acts.add_child(b_again)
 
 	var b_st := UIFactory.make_pill_button(_t("btn_stickers"), UIFactory.COL_CREAM, "res://assets/ui/stickers.svg", 20, 62)
@@ -1834,7 +2520,8 @@ func _build_settings_screen() -> void:
 	var hdr := HBoxContainer.new()
 	hdr.add_theme_constant_override("separation", 12)
 	vb.add_child(hdr)
-	var b_back := UIFactory.make_icon_circle_button("", "←", UIFactory.COL_CREAM, 58)
+	var b_back := UIFactory.make_icon_circle_button("", "", UIFactory.COL_CREAM, 58)
+	UIFactory.set_button_felt_icon(b_back, "back", 26)
 	b_back.pressed.connect(func(): AudioMgr.sfx_click(); show_screen("title"))
 	hdr.add_child(b_back)
 	var mid := VBoxContainer.new()
@@ -1849,6 +2536,7 @@ func _build_settings_screen() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UIFactory.style_scroll_container(scroll)
 	vb.add_child(scroll)
 
 	var list_vb := VBoxContainer.new()
@@ -1872,14 +2560,14 @@ func _build_settings_screen() -> void:
 	var len_opts: Array = []
 	for q in GameState.VALID_LENGTHS:
 		var cq: int = q
-		len_opts.append([_t("questions_fmt") % cq, GameState.play_questions == cq, func(): GameState.set_play_questions(cq); show_screen("settings", false)])
+		len_opts.append([_fmt_num("questions_fmt", cq), GameState.play_questions == cq, func(): GameState.set_play_questions(cq); show_screen("settings", false)])
 	list_vb.add_child(_make_setting_block(_t("set_length"), len_opts))
 
 	var u_opts: Array = []
 	var allowed: Array = GameState.UNLOCK_BY_LENGTH.get(GameState.play_questions, [8])
 	for u in allowed:
 		var cu: int = u
-		u_opts.append([_t("correct_fmt") % cu, GameState.unlock_min == cu, func(): GameState.set_unlock_min(cu); show_screen("settings", false)])
+		u_opts.append([_fmt_num("correct_fmt", cu), GameState.unlock_min == cu, func(): GameState.set_unlock_min(cu); show_screen("settings", false)])
 	list_vb.add_child(_make_setting_block(_t("set_unlock"), u_opts))
 
 	list_vb.add_child(_make_setting_block(_t("set_labels"), [
@@ -1958,7 +2646,18 @@ func _open_parent_gate(on_pass: Callable) -> void:
 
 	vb.add_child(UIFactory.make_label(_t("gate_kicker"), 17, UIFactory.COL_INK_SOFT))
 	vb.add_child(UIFactory.make_label(_t("gate_title"), 24, UIFactory.COL_INK))
-	vb.add_child(UIFactory.make_label("1  ->  2  ->  3", 20, UIFactory.COL_INK_SOFT))
+
+	var seq_row := HBoxContainer.new()
+	seq_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	seq_row.add_theme_constant_override("separation", 8)
+	vb.add_child(seq_row)
+	for step_num in [1, 2, 3]:
+		var chip := PanelContainer.new()
+		chip.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#eaf4ff"), 14, 2, Color("#a3c4e6"), 3, 12, 3, 3))
+		chip.add_child(UIFactory.make_label(str(step_num), 18, UIFactory.COL_INK))
+		seq_row.add_child(chip)
+		if step_num < 3:
+			seq_row.add_child(UIFactory.make_felt_symbol_icon("arrow", 20, UIFactory.COL_INK_SOFT))
 
 	var step_state := {"next": 1}
 	var nums := [1, 2, 3]

@@ -1,15 +1,21 @@
 class_name FeltStage
 extends Control
 
-# Living Wool-Felt 2D Diorama World + Interactive Sky/Clouds + Global Finger-Tap Ripples
-# + Parabolic Item-Fly-to-Buddy Animations + Shockwaves + Sunbursts + Comic Sticker Pop-Ups!
+# Living Wool-Felt 3-Plane Miniature Shadowbox Stage!
+# - Far Plane: Diorama Backdrop + Living Sunlight/Depth Shader (0.65x parallax)
+# - Mid Plane: Stitched Room Props + Feathered Sunbeams + Capped Chapter 2D Particles (1.0x parallax)
+# - Foreground Plane: Soft Hand-Stitched Corner Framing Silhouette (1.45x parallax)
+# - Top Overlay: Parabolic Item Flight, Shockwaves, Sunbursts, Comic Stickers, Felt Iris Wipe
 
 var _bg_cur: TextureRect
 var _bg_next: TextureRect
+var _bg_cur_mat: ShaderMaterial
+var _bg_next_mat: ShaderMaterial
 var _room_deco: Control
 var _sunbeam: ColorRect
 var _sky_toys: Control
-var _ambient_motes: AmbientMotes
+var _chapter_atmo: ChapterAtmosphere
+var _fg_frame: ForegroundFeltFrame
 var _fx_layer: Control
 var _tap_fx: TapRippleLayer
 var _wipe_rect: ColorRect
@@ -32,30 +38,101 @@ const SCENE_TEXTURES := {
 	"room_kitchen": "res://assets/felt/scenes/room_kitchen.jpg",
 	"room_playground": "res://assets/felt/scenes/room_playground.jpg",
 	"room_zoo": "res://assets/felt/scenes/room_zoo.jpg",
-	# Styled wool-felt variations for the other 5 Find rooms (zero flat SVGs!)
-	"room_closet": "res://assets/felt/scenes/room_home.jpg",
-	"room_street": "res://assets/felt/scenes/room_playground.jpg",
-	"room_picnic": "res://assets/felt/scenes/meadow.jpg",
-	"room_weather": "res://assets/felt/scenes/room_playground.jpg",
-	"room_classroom": "res://assets/felt/scenes/room_kitchen.jpg",
+	"room_closet": "res://assets/felt/scenes/room_closet.jpg",
+	"room_street": "res://assets/felt/scenes/room_street.jpg",
+	"room_picnic": "res://assets/felt/scenes/room_picnic.jpg",
+	"room_weather": "res://assets/felt/scenes/room_weather.jpg",
+	"room_classroom": "res://assets/felt/scenes/room_classroom.jpg",
+	"buddy_bunny": "res://assets/felt/scenes/buddy_bunny.jpg",
+	"buddy_cat": "res://assets/felt/scenes/buddy_cat.jpg",
+	"buddy_dog": "res://assets/felt/scenes/buddy_dog.jpg",
+	"buddy_dino": "res://assets/felt/scenes/buddy_dino.jpg",
+	"buddy_shark": "res://assets/felt/scenes/buddy_shark.jpg",
+	"buddy_bear": "res://assets/felt/scenes/buddy_bear.jpg",
+	"buddy_pig": "res://assets/felt/scenes/buddy_pig.jpg",
 }
 
-const SCENE_TINTS := {
-	"room_closet": Color("#f3e6ff"),
-	"room_street": Color("#f5f7ff"),
-	"room_picnic": Color("#fff4e8"),
-	"room_weather": Color("#e4f6ff"),
-	"room_classroom": Color("#fff8e3"),
+const BUDDY_SCENES := {
+	"bunny": "buddy_bunny",
+	"cat": "buddy_cat",
+	"dog": "buddy_dog",
+	"dino": "buddy_dino",
+	"shark": "buddy_shark",
+	"bear": "buddy_bear",
+	"pig": "buddy_pig",
 }
+
+static func get_buddy_scene_key(animal_id: String) -> String:
+	return BUDDY_SCENES.get(animal_id, "playroom")
+
+const SCENE_TINTS := {
+	"room_closet": Color.WHITE,
+	"room_street": Color.WHITE,
+	"room_picnic": Color.WHITE,
+	"room_weather": Color.WHITE,
+	"room_classroom": Color.WHITE,
+}
+
+# Exact calibrated sun / window light origin for each diorama scene
+const SCENE_LIGHT_ORIGIN := {
+	"meadow": Vector2(0.80, 0.16),
+	"room_picnic": Vector2(0.76, 0.16),
+	"playroom": Vector2(0.50, 0.28),
+	"room_home": Vector2(0.50, 0.26),
+	"room_closet": Vector2(0.50, 0.24),
+	"room_kitchen": Vector2(0.28, 0.30),
+	"room_classroom": Vector2(0.42, 0.24),
+	"room_playground": Vector2(0.68, 0.12),
+	"room_street": Vector2(0.72, 0.15),
+	"room_weather": Vector2(0.52, 0.16),
+	"room_zoo": Vector2(0.58, 0.16),
+	"buddy_bunny": Vector2(0.76, 0.16),
+	"buddy_cat": Vector2(0.32, 0.24),
+	"buddy_dog": Vector2(0.74, 0.16),
+	"buddy_dino": Vector2(0.66, 0.18),
+	"buddy_shark": Vector2(0.54, 0.14),
+	"buddy_bear": Vector2(0.62, 0.16),
+	"buddy_pig": Vector2(0.74, 0.16),
+}
+
+const OUTDOOR_SCENES := [
+	"meadow",
+	"room_picnic",
+	"room_playground",
+	"room_street",
+	"room_zoo",
+	"room_weather",
+	"buddy_bunny",
+	"buddy_dog",
+	"buddy_dino",
+	"buddy_shark",
+	"buddy_bear",
+	"buddy_pig",
+]
+
+func get_surface_tone_for_scene(scene_key: String = "") -> String:
+	var k := scene_key if scene_key != "" else _cur_scene_key
+	return "grass" if k in OUTDOOR_SCENES else "wood"
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
+	var depth_sh := load("res://shaders/felt_diorama_depth.gdshader") as Shader
+
 	_bg_cur = _make_bg_rect()
+	if depth_sh:
+		_bg_cur_mat = ShaderMaterial.new()
+		_bg_cur_mat.shader = depth_sh
+		_bg_cur.material = _bg_cur_mat
 	add_child(_bg_cur)
+
 	_bg_next = _make_bg_rect()
 	_bg_next.modulate.a = 0.0
+	if depth_sh:
+		_bg_next_mat = ShaderMaterial.new()
+		_bg_next_mat.shader = depth_sh
+		_bg_next.material = _bg_next_mat
 	add_child(_bg_next)
 
 	_room_deco = RoomFeltProps.new()
@@ -70,7 +147,7 @@ func _ready() -> void:
 	add_child(_sky_toys)
 	_build_interactive_sky_toys()
 
-	# Warm diagonal sunbeam & sleepy twilight shader
+	# Warm feathered sunbeams & sleepy twilight shader
 	_sunbeam = ColorRect.new()
 	_sunbeam.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_sunbeam.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -81,13 +158,24 @@ func _ready() -> void:
 		_sunbeam.material = _sunbeam_mat
 	add_child(_sunbeam)
 
-	_ambient_motes = AmbientMotes.new()
-	_ambient_motes.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_ambient_motes.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_ambient_motes)
+	# Chapter-specific delicate 2D atmosphere particles (petals, butterflies, water ripples, steam, bubbles, motes!)
+	_chapter_atmo = ChapterAtmosphere.new()
+	_chapter_atmo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_chapter_atmo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_chapter_atmo)
+
+	# Soft foreground wool-felt corner framing layer for genuine 3-plane Fore/Mid/Far parallax!
+	_fg_frame = ForegroundFeltFrame.new()
+	_fg_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_fg_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_fg_frame)
+
+	if _cur_scene_key != "":
+		var pending_key := _cur_scene_key
+		_cur_scene_key = ""
+		set_scene(pending_key, true)
 
 func create_overlay_layers(parent: Control) -> void:
-	# Top-most FX layer (flying items, floating comic stickers, shockwaves, sunbursts, confetti, tap ripples, felt wipe curtain)
 	_fx_layer = Control.new()
 	_fx_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fx_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -163,17 +251,38 @@ func _build_interactive_sky_toys() -> void:
 	_sky_toys.add_child(cloud_btn)
 
 func set_scene(scene_key: String, instant: bool = false) -> void:
-	if scene_key == _cur_scene_key and _bg_cur.texture != null:
+	if scene_key == _cur_scene_key and is_instance_valid(_bg_cur) and _bg_cur.texture != null:
 		return
 	_cur_scene_key = scene_key
+	if not is_instance_valid(_bg_cur):
+		return
 	var path: String = SCENE_TEXTURES.get(scene_key, SCENE_TEXTURES["meadow"])
 	var tint: Color = SCENE_TINTS.get(scene_key, Color.WHITE)
-	var tex := UIFactory.load_tex(path)
+	var light_orig: Vector2 = SCENE_LIGHT_ORIGIN.get(scene_key, Vector2(0.75, 0.16))
+	var tex: Texture2D = null
+	if ResourceLoader.exists(path):
+		tex = UIFactory.load_tex(path)
+	if tex == null:
+		var fb_key := "playroom" if scene_key.begins_with("buddy_") else "meadow"
+		var fb_path: String = SCENE_TEXTURES.get(fb_key, SCENE_TEXTURES["meadow"])
+		if ResourceLoader.exists(fb_path):
+			tex = UIFactory.load_tex(fb_path)
 
-	_sky_toys.visible = (scene_key == "meadow")
+	if is_instance_valid(_sky_toys):
+		_sky_toys.visible = (scene_key == "meadow")
 	if _room_deco is RoomFeltProps:
 		_room_deco.room_key = scene_key
 		_room_deco.queue_redraw()
+	if is_instance_valid(_chapter_atmo):
+		_chapter_atmo.set_scene_key(scene_key)
+	if is_instance_valid(_fg_frame):
+		_fg_frame.set_scene_key(scene_key, scene_key in OUTDOOR_SCENES)
+	if _sunbeam_mat:
+		_sunbeam_mat.set_shader_parameter("beam_origin", light_orig)
+	if _bg_cur_mat:
+		_bg_cur_mat.set_shader_parameter("light_origin", light_orig)
+	if _bg_next_mat:
+		_bg_next_mat.set_shader_parameter("light_origin", light_orig)
 
 	if instant or _bg_cur.texture == null:
 		_bg_cur.texture = tex
@@ -191,16 +300,28 @@ func set_scene(scene_key: String, instant: bool = false) -> void:
 		)
 
 func set_night_mood(is_sleepy: bool) -> void:
-	if _sunbeam_mat == null:
-		return
 	var target: float = 0.85 if is_sleepy else 0.0
+	if is_instance_valid(_chapter_atmo):
+		_chapter_atmo.is_night = is_sleepy
+	if _sunbeam_mat == null and _bg_cur_mat == null:
+		return
 	if is_equal_approx(_night_tint_val, target):
-		_sunbeam_mat.set_shader_parameter("night_tint", target)
+		if _sunbeam_mat:
+			_sunbeam_mat.set_shader_parameter("night_tint", target)
+		if _bg_cur_mat:
+			_bg_cur_mat.set_shader_parameter("night_tint", target)
+		if _bg_next_mat:
+			_bg_next_mat.set_shader_parameter("night_tint", target)
 		return
 	var tw := create_tween()
 	tw.tween_method(func(v: float):
 		_night_tint_val = v
-		_sunbeam_mat.set_shader_parameter("night_tint", v)
+		if _sunbeam_mat:
+			_sunbeam_mat.set_shader_parameter("night_tint", v)
+		if _bg_cur_mat:
+			_bg_cur_mat.set_shader_parameter("night_tint", v)
+		if _bg_next_mat:
+			_bg_next_mat.set_shader_parameter("night_tint", v)
 	, _night_tint_val, target, 0.45)
 
 func play_wipe_transition(mid_callback: Callable) -> void:
@@ -279,6 +400,18 @@ func burst_reaction(origin: Vector2, reaction: String, combo: int = 1) -> void:
 			_tap_fx.burst_stars(origin, 24 + mini(14, combo * 3), Color("#ffe066"))
 			_tap_fx.burst_hearts(origin, 8)
 
+func burst_hearts(origin: Vector2, count: int = 8) -> void:
+	if is_instance_valid(_tap_fx):
+		_tap_fx.burst_hearts(origin, count)
+
+func burst_crumbs(origin: Vector2, count: int = 10) -> void:
+	if is_instance_valid(_tap_fx):
+		_tap_fx.burst_crumbs(origin, count)
+
+func burst_bubbles(origin: Vector2, count: int = 12) -> void:
+	if is_instance_valid(_tap_fx):
+		_tap_fx.burst_bubbles(origin, count)
+
 func burst_shockwave(origin: Vector2, col: Color = Color("#ffd84d"), max_r: float = 120.0, thick: float = 5.0) -> void:
 	if is_instance_valid(_tap_fx):
 		_tap_fx.burst_shockwave(origin, col, max_r, thick)
@@ -310,19 +443,31 @@ func burst_stars(origin: Vector2, count: int = 18, col: Color = Color("#ffe066")
 	if is_instance_valid(_tap_fx):
 		_tap_fx.burst_stars(origin, count, col)
 
-# Elastic Hand-Stitched Comic Sticker Pop-Up (e.g. "好棒！★", "3 連勝！", "哎呀~ ?")
-func show_floating_badge(origin: Vector2, text_str: String, fill_col: Color = Color("#ffe26a"), rim_col: Color = Color("#e08b28"), is_big: bool = true) -> void:
+# Elastic Hand-Stitched Comic Sticker Pop-Up
+func show_floating_badge(origin: Vector2, text_str: String, fill_col: Color = Color("#ffe26a"), rim_col: Color = Color("#e08b28"), is_big: bool = true, show_star: bool = false) -> void:
 	if not is_instance_valid(_fx_layer):
 		return
 	var badge := PanelContainer.new()
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge.add_theme_stylebox_override("panel", UIFactory.make_box(fill_col, 24, 3, rim_col, 5, 18 if is_big else 14, 8 if is_big else 6, 4))
 	var lbl := UIFactory.make_label(text_str, 26 if is_big else 20, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, false)
-	badge.add_child(lbl)
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var star_px := 28 if is_big else 22
+	if show_star:
+		var hb := HBoxContainer.new()
+		hb.alignment = BoxContainer.ALIGNMENT_CENTER
+		hb.add_theme_constant_override("separation", 8)
+		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var star_tr := UIFactory.make_tex_rect("res://assets/felt/ui/star.png", Vector2(star_px, star_px))
+		hb.add_child(star_tr)
+		hb.add_child(lbl)
+		badge.add_child(hb)
+	else:
+		badge.add_child(lbl)
 	_fx_layer.add_child(badge)
 
-	# Measure & center cleanly over origin
-	var approx_w := clampf(float(text_str.length()) * (22.0 if is_big else 17.0) + 46.0, 120.0, 320.0)
+	var star_pad := float(star_px + 10) if show_star else 0.0
+	var approx_w := clampf(float(text_str.length()) * (22.0 if is_big else 17.0) + 46.0 + star_pad, 120.0, 360.0)
 	var approx_h := 56.0 if is_big else 44.0
 	badge.size = Vector2(approx_w, approx_h)
 	badge.pivot_offset = Vector2(approx_w * 0.5, approx_h * 0.5)
@@ -346,42 +491,151 @@ func show_floating_badge(origin: Vector2, text_str: String, fill_col: Color = Co
 			badge.queue_free()
 	)
 
-# Parabolic Item-Fly-to-Buddy animation with Sparkle Yarn Trail!
-func fly_item_to_target(item: Dictionary, start_pos: Vector2, end_pos: Vector2, on_arrive: Callable) -> void:
+# 3-Beat Unhurried Interactive Item Delivery & Toy-on-Buddy Play!
+# Beat 1: Proud showcase pop in place (0.34s)
+# Beat 2: Graceful, readable starry arc to Buddy (0.80s)
+# Beat 3: Tailored toy interaction RIGHT ON BUDDY (3-bite munch, sip tilt, bubble scrub, cuddle, proud spin!)
+func fly_item_to_target(item: Dictionary, start_pos: Vector2, end_pos: Vector2, on_arrive: Callable, reaction: String = "play", skip_flight: bool = false) -> void:
 	if not is_instance_valid(_fx_layer):
 		on_arrive.call()
 		return
 	var flyer := CenterContainer.new()
-	flyer.custom_minimum_size = Vector2(124, 124)
-	flyer.size = Vector2(124, 124)
-	flyer.pivot_offset = Vector2(62, 62)
+	flyer.custom_minimum_size = Vector2(132, 132)
+	flyer.size = Vector2(132, 132)
+	flyer.pivot_offset = Vector2(66, 66)
 	flyer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	flyer.add_child(UIFactory.make_item_visual(item, 112))
-	flyer.global_position = start_pos - Vector2(62, 62)
+	flyer.add_child(UIFactory.make_item_visual(item, 118))
+	flyer.global_position = (end_pos if skip_flight else start_pos) - Vector2(66, 66)
 	_fx_layer.add_child(flyer)
 
-	var mid := (start_pos + end_pos) * 0.5 + Vector2(0, -155.0)
-	var trail_tick := [0.0]
+	if skip_flight:
+		on_arrive.call()
+		_play_interactive_payoff(flyer, end_pos, reaction)
+		return
+
+	# Beat 1: Proud Showcase Pop right where Chacha tapped! (0.34s)
 	var tw := create_tween()
+	tw.tween_property(flyer, "scale", Vector2(1.42, 1.42), 0.17).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(flyer, "rotation_degrees", -11.0, 0.14).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(flyer, "scale", Vector2(1.24, 1.24), 0.15).set_trans(Tween.TRANS_SINE)
+	tw.parallel().tween_property(flyer, "rotation_degrees", 8.0, 0.15).set_trans(Tween.TRANS_SINE)
+
+	# Beat 2: Unhurried Graceful Starry Arc to Buddy! (0.80s)
+	var mid := (start_pos + end_pos) * 0.5 + Vector2(0, -172.0)
+	var trail_tick := [0.0]
 	tw.tween_method(func(t: float):
 		if not is_instance_valid(flyer):
 			return
 		var a := start_pos.lerp(mid, t)
 		var b := mid.lerp(end_pos, t)
 		var cur_c := a.lerp(b, t)
-		flyer.global_position = cur_c - Vector2(62, 62)
-		var sc := 1.0 + sin(t * PI) * 0.40 - t * 0.24
+		flyer.global_position = cur_c - Vector2(66, 66)
+		var sc := lerpf(1.24, 1.04, t) + sin(t * PI) * 0.24
 		flyer.scale = Vector2(sc, sc)
-		flyer.rotation_degrees = sin(t * PI * 2.5) * 18.0
-		if t - trail_tick[0] >= 0.065:
+		flyer.rotation_degrees = sin(t * PI * 2.0) * 14.0
+		if t - trail_tick[0] >= 0.055:
 			trail_tick[0] = t
 			if is_instance_valid(_tap_fx):
-				_tap_fx.emit_sparkle_dot(cur_c, Color("#ffe066"))
-	, 0.0, 1.0, 0.44).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	tw.finished.connect(func():
+				_tap_fx.emit_sparkle_dot(cur_c, Color("#ffe066") if int(t * 20.0) % 2 == 0 else Color("#ff9ec4"))
+	, 0.0, 1.0, 0.80).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	tw.tween_callback(func():
+		on_arrive.call()
+		if is_instance_valid(flyer):
+			_play_interactive_payoff(flyer, end_pos, reaction)
+	)
+
+func _play_interactive_payoff(flyer: Control, buddy_pos: Vector2, reaction: String) -> void:
+	if not is_instance_valid(flyer):
+		return
+	if reaction in ["wear", "bounce"]:
+		# Wearables hand off onto Buddy's wearable slot; Bounce hands off to tappable PhysicsBouncingBall!
+		flyer.queue_free()
+		return
+
+	var ptw := create_tween()
+	if reaction == "eat":
+		# 3 adorable bite-by-bite CHOMP! shrinks right in front of Buddy's mouth with crumbs & hearts!
+		var mouth_pos := buddy_pos + Vector2(0.0, 14.0) - Vector2(66, 66)
+		flyer.global_position = mouth_pos
+		flyer.rotation_degrees = 0.0
+		var bite_scales := [0.76, 0.44, 0.05]
+		for bi in range(3):
+			var target_s: float = bite_scales[bi]
+			ptw.tween_property(flyer, "scale", Vector2(target_s * 1.28 + 0.16, target_s * 0.72 + 0.06), 0.11).set_trans(Tween.TRANS_QUAD)
+			ptw.parallel().tween_property(flyer, "rotation_degrees", -12.0 if bi % 2 == 0 else 12.0, 0.11)
+			ptw.tween_callback(func():
+				AudioMgr.sfx_click()
+				burst_crumbs(buddy_pos + Vector2(0, 10), 8)
+				burst_hearts(buddy_pos + Vector2(0, -14), 4)
+			)
+			ptw.tween_property(flyer, "scale", Vector2(target_s, target_s), 0.16).set_trans(Tween.TRANS_BACK)
+			ptw.parallel().tween_property(flyer, "rotation_degrees", 0.0, 0.14)
+	elif reaction == "drink":
+		# Cozy 3-sip tilt pouring shimmering sparkles & bubbles toward Buddy's mouth!
+		var cup_pos := buddy_pos + Vector2(26.0, 6.0) - Vector2(66, 66)
+		ptw.tween_property(flyer, "global_position", cup_pos, 0.12).set_trans(Tween.TRANS_SINE)
+		for _si in range(3):
+			ptw.tween_property(flyer, "rotation_degrees", -36.0, 0.15).set_trans(Tween.TRANS_SINE)
+			ptw.parallel().tween_property(flyer, "scale", Vector2(1.06, 0.94), 0.15)
+			ptw.tween_callback(func():
+				AudioMgr.sfx_hover()
+				burst_bubbles(buddy_pos + Vector2(8, -4), 8)
+			)
+			ptw.tween_property(flyer, "rotation_degrees", -12.0, 0.15).set_trans(Tween.TRANS_SINE)
+			ptw.parallel().tween_property(flyer, "scale", Vector2(0.98, 1.02), 0.15)
+		ptw.tween_property(flyer, "scale", Vector2(0.1, 0.1), 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+		ptw.parallel().tween_property(flyer, "modulate:a", 0.0, 0.18)
+	elif reaction == "wash":
+		# Playful scrub-scrub across Buddy releasing a big joyful rainbow soap bubble bath!
+		var base_p := buddy_pos + Vector2(0.0, 8.0) - Vector2(66, 66)
+		flyer.global_position = base_p
+		for wi in range(4):
+			var dx := -34.0 if wi % 2 == 0 else 34.0
+			ptw.tween_property(flyer, "global_position", base_p + Vector2(dx, -6.0 if wi % 2 == 0 else 10.0), 0.18).set_trans(Tween.TRANS_SINE)
+			ptw.parallel().tween_property(flyer, "rotation_degrees", dx * 0.45, 0.18)
+			ptw.tween_callback(func():
+				AudioMgr.sfx_hover()
+				burst_bubbles(buddy_pos + Vector2(dx * 0.5, 0), 9)
+			)
+		ptw.tween_property(flyer, "scale", Vector2(0.1, 0.1), 0.18)
+		ptw.parallel().tween_property(flyer, "modulate:a", 0.0, 0.18)
+	elif reaction == "hug":
+		# Warm cuddle nestle in Buddy's paws with pulsing heartbeats & floating hearts!
+		var hug_p := buddy_pos + Vector2(0.0, 22.0) - Vector2(66, 66)
+		ptw.tween_property(flyer, "global_position", hug_p, 0.16).set_trans(Tween.TRANS_BACK)
+		for _hi in range(2):
+			ptw.tween_property(flyer, "scale", Vector2(1.16, 0.90), 0.20).set_trans(Tween.TRANS_SINE)
+			ptw.tween_callback(func(): burst_hearts(buddy_pos + Vector2(0, -16), 6))
+			ptw.tween_property(flyer, "scale", Vector2(0.95, 1.08), 0.22).set_trans(Tween.TRANS_SINE)
+		ptw.tween_property(flyer, "scale", Vector2(0.2, 0.2), 0.20)
+		ptw.parallel().tween_property(flyer, "modulate:a", 0.0, 0.20)
+	elif reaction == "sleep":
+		# Cozy gentle rocking lullaby float beside Buddy!
+		var slp_p := buddy_pos + Vector2(46.0, -14.0) - Vector2(66, 66)
+		ptw.tween_property(flyer, "global_position", slp_p, 0.24).set_trans(Tween.TRANS_SINE)
+		ptw.tween_property(flyer, "rotation_degrees", 10.0, 0.36).set_trans(Tween.TRANS_SINE)
+		ptw.tween_property(flyer, "rotation_degrees", -8.0, 0.36).set_trans(Tween.TRANS_SINE)
+		ptw.tween_property(flyer, "modulate:a", 0.0, 0.26)
+	else:
+		# Proud joyous bounce-dance right beside Buddy before popping into golden stars!
+		var side_p := buddy_pos + Vector2(56.0, 12.0) - Vector2(66, 66)
+		ptw.tween_property(flyer, "global_position", side_p, 0.18).set_trans(Tween.TRANS_BACK)
+		ptw.parallel().tween_property(flyer, "scale", Vector2(1.18, 1.18), 0.18).set_trans(Tween.TRANS_BACK)
+		ptw.tween_property(flyer, "global_position:y", side_p.y - 26.0, 0.20).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		ptw.parallel().tween_property(flyer, "rotation_degrees", 14.0, 0.20)
+		ptw.tween_property(flyer, "global_position:y", side_p.y, 0.22).set_trans(Tween.TRANS_BOUNCE)
+		ptw.parallel().tween_property(flyer, "rotation_degrees", -8.0, 0.22)
+		ptw.tween_interval(0.22)
+		ptw.tween_callback(func():
+			burst_stars(side_p + Vector2(66, 66), 12, Color("#ffe066"))
+		)
+		ptw.tween_property(flyer, "scale", Vector2(0.15, 0.15), 0.18)
+		ptw.parallel().tween_property(flyer, "modulate:a", 0.0, 0.18)
+
+	ptw.finished.connect(func():
 		if is_instance_valid(flyer):
 			flyer.queue_free()
-		on_arrive.call()
 	)
 
 func fly_star_to_hud(start_pos: Vector2, end_pos: Vector2, on_land: Callable = Callable()) -> void:
@@ -424,86 +678,409 @@ func fly_star_to_hud(start_pos: Vector2, end_pos: Vector2, on_land: Callable = C
 
 func _process(delta: float) -> void:
 	_bg_time += delta
-	_parallax_cur = _parallax_cur.lerp(_parallax_target, clampf(delta * 5.0, 0.0, 1.0))
-	var z: float = (1.035 + sin(_bg_time * 0.36) * 0.010) * _cam_zoom
+	# Subtle idle breathing parallax so touchscreens/iPad feel gently alive too!
+	var idle_drift := Vector2(sin(_bg_time * 0.42) * 3.8, cos(_bg_time * 0.31) * 2.2)
+	_parallax_cur = _parallax_cur.lerp(_parallax_target + idle_drift, clampf(delta * 4.5, 0.0, 1.0))
+
+	# 3-Plane Fore / Mid / Far Depth Parallax!
+	var z: float = (1.045 + sin(_bg_time * 0.34) * 0.009) * _cam_zoom
 	_bg_cur.pivot_offset = Vector2(_bg_cur.size.x * _cam_pivot.x, _bg_cur.size.y * _cam_pivot.y)
 	_bg_cur.scale = Vector2(z, z)
-	_bg_cur.position = -_parallax_cur + _shake_offset
-	_room_deco.position = -_parallax_cur * 1.15 + _shake_offset
+	_bg_cur.position = -_parallax_cur * 0.65 + _shake_offset
+	_bg_next.pivot_offset = _bg_cur.pivot_offset
+	_bg_next.scale = _bg_cur.scale
+	_bg_next.position = _bg_cur.position
+
+	_room_deco.position = -_parallax_cur * 1.00 + _shake_offset
+	if is_instance_valid(_chapter_atmo):
+		_chapter_atmo.position = -_parallax_cur * 1.08 + _shake_offset
+	if is_instance_valid(_fg_frame):
+		_fg_frame.position = -_parallax_cur * 1.45 + _shake_offset
 
 
 # Handcrafted stitched wool-felt extra room details for Closet, Street, Picnic, Weather & Classroom!
 class RoomFeltProps extends Control:
 	var room_key: String = ""
 
+	func _ready() -> void:
+		material = FeltPuppets.get_plush_mat()
+
+	func _rounded_rect_pts(r: Rect2, rad: float) -> PackedVector2Array:
+		var rr := minf(rad, minf(r.size.x, r.size.y) * 0.5)
+		var pts := PackedVector2Array()
+		var corners := [
+			[Vector2(r.end.x - rr, r.position.y + rr), -PI * 0.5, 0.0],
+			[Vector2(r.end.x - rr, r.end.y - rr), 0.0, PI * 0.5],
+			[Vector2(r.position.x + rr, r.end.y - rr), PI * 0.5, PI],
+			[Vector2(r.position.x + rr, r.position.y + rr), PI, PI * 1.5],
+		]
+		for c in corners:
+			var cen: Vector2 = c[0]
+			var a0: float = c[1]
+			var a1: float = c[2]
+			for s in range(7):
+				var a := lerpf(a0, a1, float(s) / 6.0)
+				pts.append(cen + Vector2(cos(a) * rr, sin(a) * rr))
+		return pts
+
+	func _draw_rounded_rect(r: Rect2, rad: float, col: Color) -> void:
+		draw_colored_polygon(_rounded_rect_pts(r, rad), col)
+
 	func _draw() -> void:
-		var w := size.x
-		var h := size.y
-		if room_key == "room_street":
-			var road := Rect2(0, h * 0.62, w, h * 0.24)
-			draw_rect(road, Color("#8b94a3"), true)
-			draw_line(Vector2(0, h * 0.625), Vector2(w, h * 0.625), Color("#f6efe4"), 4.0)
-			draw_line(Vector2(0, h * 0.855), Vector2(w, h * 0.855), Color("#f6efe4"), 4.0)
-			for i in range(0, 12):
-				var rx := float(i) * (w / 10.0) + 18.0
-				draw_rect(Rect2(rx, h * 0.725, w * 0.055, 10.0), Color("#fff5cf"), true)
-		elif room_key == "room_picnic":
-			var q := Rect2(w * 0.14, h * 0.56, w * 0.72, h * 0.32)
-			draw_rect(q, Color("#fff5e6"), true)
-			var cols := 8
-			var rows := 4
-			var cw := q.size.x / float(cols)
-			var ch := q.size.y / float(rows)
-			for r in range(rows):
-				for c in range(cols):
-					if (r + c) % 2 == 0:
-						draw_rect(Rect2(q.position.x + c * cw, q.position.y + r * ch, cw, ch), Color(0.95, 0.56, 0.58, 0.55), true)
-			draw_rect(q, Color("#e87a7a"), false, 5.0)
-		elif room_key == "room_weather":
-			var center := Vector2(w * 0.5, h * 0.68)
-			var r_cols := [Color("#ff8a8a"), Color("#ffbe76"), Color("#ffe57f"), Color("#8de29b"), Color("#7ec8f8"), Color("#c39ef8")]
-			for i in range(r_cols.size()):
-				var rad := minf(w, h) * (0.46 - float(i) * 0.032)
-				draw_arc(center, rad, PI, TAU, 48, Color(r_cols[i].r, r_cols[i].g, r_cols[i].b, 0.72), 18.0, true)
-		elif room_key == "room_classroom":
-			var cb := Rect2(w * 0.22, h * 0.14, w * 0.56, h * 0.34)
-			draw_rect(Rect2(cb.position - Vector2(10, 10), cb.size + Vector2(20, 20)), Color("#c48b58"), true)
-			draw_rect(cb, Color("#3f6f58"), true)
-			draw_rect(Rect2(cb.position + Vector2(8, 8), cb.size - Vector2(16, 16)), Color(0.95, 0.94, 0.85, 0.45), false, 2.5)
-		elif room_key == "room_closet":
-			draw_rect(Rect2(w * 0.14, h * 0.24, w * 0.72, 12.0), Color("#b57e52"), true)
-			draw_circle(Vector2(w * 0.14, h * 0.24 + 6.0), 11.0, Color("#9a653d"))
-			draw_circle(Vector2(w * 0.86, h * 0.24 + 6.0), 11.0, Color("#9a653d"))
+		# All 9 Find Things rooms and 7 Buddy scenes now use dedicated wool-felt dioramas;
+		# keep RoomFeltProps as a clean mid-plane hook without flat overlays clashing with the scenes.
+		pass
 
 
-class AmbientMotes extends Control:
-	var _motes: Array = []
+# ------------------------------------------------------------------------------
+# CHAPTER-SPECIFIC DELICATE 2D WOOL-FELT ATMOSPHERE PARTICLES (Strictly Capped <= 22!)
+# Petals, Stitched Butterflies, Pond Water Ripples, Kitchen Steam, Bubbles, Sunbeam Motes
+# ------------------------------------------------------------------------------
+class ChapterAtmosphere extends Control:
+	const MAX_PARTICLES := 22
+
+	var scene_key: String = "meadow"
+	var is_night: bool = false
+
+	var _items: Array = []
+	var _t: float = 0.0
 
 	func _ready() -> void:
-		for _i in range(22):
-			_motes.append({
-				"x": randf(),
-				"y": randf(),
-				"r": randf_range(2.2, 5.2),
-				"spd": randf_range(0.012, 0.032),
-				"ph": randf() * TAU,
-			})
+		_rebuild_for_scene()
+
+	func set_scene_key(k: String) -> void:
+		if k == scene_key and not _items.is_empty():
+			return
+		scene_key = k
+		_rebuild_for_scene()
+
+	func _add_item(d: Dictionary) -> void:
+		if _items.size() < MAX_PARTICLES:
+			_items.append(d)
+
+	func _rebuild_for_scene() -> void:
+		_items.clear()
+		if scene_key in ["meadow", "room_picnic", "buddy_bunny", "buddy_pig"]:
+			# 8 pastel drifting flower petals + 3 stitched butterflies + 10 sunlit motes (21 total)
+			var petal_cols := [Color("#ffb7c8"), Color("#ffe39f"), Color("#ffc9b5"), Color("#fff2cc")]
+			for _i in range(8):
+				_add_item({
+					"kind": "petal", "x": randf(), "y": randf(),
+					"vx": randf_range(0.014, 0.030), "vy": randf_range(0.012, 0.026),
+					"sz": randf_range(5.0, 8.2), "ph": randf() * TAU, "col": petal_cols[randi() % petal_cols.size()]
+				})
+			var bfly_cols := [Color("#ff9ec4"), Color("#ffd86b"), Color("#99d6ff")]
+			for i in range(3):
+				_add_item({
+					"kind": "butterfly", "x": randf_range(0.15, 0.85), "y": randf_range(0.28, 0.66),
+					"vx": randf_range(0.022, 0.038) * (1.0 if i % 2 == 0 else -1.0), "vy": 0.0,
+					"sz": randf_range(8.5, 11.5), "ph": randf() * TAU, "col": bfly_cols[i % bfly_cols.size()]
+				})
+			for _i in range(10):
+				_add_item({
+					"kind": "mote", "x": randf(), "y": randf(),
+					"vx": 0.0, "vy": -randf_range(0.010, 0.024),
+					"sz": randf_range(2.4, 4.8), "ph": randf() * TAU, "col": Color(1.0, 0.96, 0.82)
+				})
+		elif scene_key in ["room_zoo", "buddy_dino"]:
+			# 4 stitched pond water ripples + 3 butterflies + 7 sage wool leaves + 6 motes (20 total)
+			for i in range(4):
+				_add_item({
+					"kind": "ripple",
+					"x": randf_range(0.68, 0.91) if scene_key == "room_zoo" else randf_range(0.18, 0.82),
+					"y": randf_range(0.79, 0.90) if scene_key == "room_zoo" else randf_range(0.72, 0.88),
+					"age": float(i) * 0.25, "spd": randf_range(0.24, 0.34),
+					"sz": randf_range(22.0, 38.0), "ph": randf() * TAU, "col": Color("#eef9ff")
+				})
+			var bfly_cols := [Color("#ffd66b"), Color("#ffa4c2"), Color("#c7a6ff")]
+			for i in range(3):
+				_add_item({
+					"kind": "butterfly", "x": randf_range(0.16, 0.84), "y": randf_range(0.32, 0.64),
+					"vx": randf_range(0.022, 0.036) * (1.0 if i % 2 == 0 else -1.0), "vy": 0.0,
+					"sz": randf_range(8.5, 11.0), "ph": randf() * TAU, "col": bfly_cols[i % bfly_cols.size()]
+				})
+			var leaf_cols := [Color("#98c87e"), Color("#b2d68a"), Color("#86b86e")]
+			for _i in range(7):
+				_add_item({
+					"kind": "petal", "x": randf(), "y": randf_range(0.15, 0.85),
+					"vx": randf_range(0.012, 0.026), "vy": randf_range(0.012, 0.024),
+					"sz": randf_range(5.5, 8.5), "ph": randf() * TAU, "col": leaf_cols[randi() % leaf_cols.size()]
+				})
+			for _i in range(6):
+				_add_item({
+					"kind": "mote", "x": randf(), "y": randf(),
+					"vx": 0.0, "vy": -randf_range(0.010, 0.020),
+					"sz": randf_range(2.4, 4.6), "ph": randf() * TAU, "col": Color(1.0, 0.96, 0.82)
+				})
+		elif scene_key == "buddy_shark":
+			# 10 rising coral-lagoon bubbles + 8 shimmering water sparkles (18 total)
+			for _i in range(10):
+				_add_item({
+					"kind": "bubble", "x": randf_range(0.10, 0.90), "y": randf(),
+					"vx": randf_range(-0.006, 0.010), "vy": -randf_range(0.020, 0.042),
+					"sz": randf_range(7.0, 15.0), "ph": randf() * TAU, "col": Color("#9ce2ff")
+				})
+			var sp_cols := [Color("#fff3a6"), Color("#a8ebff"), Color("#ffc4d6")]
+			for i in range(8):
+				_add_item({
+					"kind": "twinkle", "x": randf_range(0.12, 0.88), "y": randf_range(0.14, 0.72),
+					"vx": 0.0, "vy": -randf_range(0.006, 0.014),
+					"sz": randf_range(4.2, 7.2), "ph": randf() * TAU, "col": sp_cols[i % sp_cols.size()]
+				})
+		elif scene_key == "room_kitchen":
+			# 7 warm cotton steam wisps curling softly from the counter + 11 golden window motes (18 total)
+			for i in range(7):
+				_add_item({
+					"kind": "steam", "x": randf_range(0.24, 0.78), "y": randf_range(0.50, 0.72),
+					"age": float(i) / 7.0, "spd": randf_range(0.18, 0.28),
+					"sz": randf_range(9.0, 17.0), "ph": randf() * TAU, "col": Color(1.0, 0.98, 0.94)
+				})
+			for _i in range(11):
+				_add_item({
+					"kind": "mote", "x": randf_range(0.08, 0.72), "y": randf(),
+					"vx": randf_range(0.004, 0.012), "vy": -randf_range(0.008, 0.020),
+					"sz": randf_range(2.5, 5.0), "ph": randf() * TAU, "col": Color(1.0, 0.95, 0.78)
+				})
+		elif scene_key in ["room_playground", "room_street", "buddy_dog", "buddy_bear"]:
+			# 6 iridescent soft bubbles + 10 dandelion wool-fluff petals + 3 butterflies (19 total)
+			for _i in range(6):
+				_add_item({
+					"kind": "bubble", "x": randf_range(0.10, 0.90), "y": randf(),
+					"vx": randf_range(-0.008, 0.014), "vy": -randf_range(0.022, 0.042),
+					"sz": randf_range(8.0, 14.5), "ph": randf() * TAU, "col": Color("#9ce2ff")
+				})
+			for _i in range(10):
+				_add_item({
+					"kind": "petal", "x": randf(), "y": randf(),
+					"vx": randf_range(0.016, 0.032), "vy": randf_range(0.008, 0.018),
+					"sz": randf_range(4.5, 7.2), "ph": randf() * TAU, "col": Color("#fff8e6")
+				})
+			var bfly_cols := [Color("#ff9ec4"), Color("#99d6ff"), Color("#ffe066")]
+			for i in range(3):
+				_add_item({
+					"kind": "butterfly", "x": randf_range(0.15, 0.85), "y": randf_range(0.24, 0.62),
+					"vx": randf_range(0.024, 0.038) * (1.0 if i % 2 == 0 else -1.0), "vy": 0.0,
+					"sz": randf_range(8.5, 11.0), "ph": randf() * TAU, "col": bfly_cols[i % bfly_cols.size()]
+				})
+		elif scene_key == "room_weather":
+			# 4 gentle water puddle ripples + 8 sparkling pastel droplets/stars + 6 cotton wisps (18 total)
+			for i in range(4):
+				_add_item({
+					"kind": "ripple",
+					"x": randf_range(0.18, 0.82), "y": randf_range(0.74, 0.90),
+					"age": float(i) * 0.25, "spd": randf_range(0.26, 0.38),
+					"sz": randf_range(20.0, 34.0), "ph": randf() * TAU, "col": Color("#e8f8ff")
+				})
+			var rcols := [Color("#ffe07d"), Color("#9bdcff"), Color("#ffb5cc"), Color("#a6eba8")]
+			for i in range(8):
+				_add_item({
+					"kind": "twinkle", "x": randf_range(0.12, 0.88), "y": randf_range(0.14, 0.68),
+					"vx": 0.0, "vy": randf_range(0.006, 0.014),
+					"sz": randf_range(4.5, 7.8), "ph": randf() * TAU, "col": rcols[i % rcols.size()]
+				})
+			for i in range(6):
+				_add_item({
+					"kind": "steam", "x": randf_range(0.15, 0.85), "y": randf_range(0.18, 0.44),
+					"age": float(i) / 6.0, "spd": randf_range(0.12, 0.20),
+					"sz": randf_range(12.0, 20.0), "ph": randf() * TAU, "col": Color(1.0, 0.99, 0.97)
+				})
+		else:
+			# Indoor playroom / home / closet / classroom: 14 golden sunbeam dust motes + 4 cozy pastel sparkles (18 total)
+			for _i in range(14):
+				_add_item({
+					"kind": "mote", "x": randf(), "y": randf(),
+					"vx": randf_range(-0.004, 0.008), "vy": -randf_range(0.009, 0.022),
+					"sz": randf_range(2.4, 5.2), "ph": randf() * TAU, "col": Color(1.0, 0.96, 0.82)
+				})
+			var sp_cols := [Color("#ffe07d"), Color("#ffb5c8"), Color("#a5e0ff")]
+			for i in range(4):
+				_add_item({
+					"kind": "twinkle", "x": randf_range(0.28, 0.72), "y": randf_range(0.18, 0.62),
+					"vx": 0.0, "vy": -randf_range(0.006, 0.012),
+					"sz": randf_range(4.5, 7.0), "ph": randf() * TAU, "col": sp_cols[i % sp_cols.size()]
+				})
 
 	func _process(delta: float) -> void:
-		for m in _motes:
-			m["y"] -= m["spd"] * delta
-			m["ph"] += delta * 1.4
-			if m["y"] < -0.04:
-				m["y"] = 1.04
-				m["x"] = randf()
+		_t += delta
+		for m in _items:
+			var k: String = m["kind"]
+			m["ph"] = float(m["ph"]) + delta * (6.8 if k == "butterfly" else 1.7)
+			if k == "ripple":
+				m["age"] = float(m["age"]) + float(m["spd"]) * delta
+				if float(m["age"]) >= 1.0:
+					m["age"] = 0.0
+					if scene_key == "room_zoo":
+						m["x"] = randf_range(0.68, 0.91)
+						m["y"] = randf_range(0.79, 0.90)
+					else:
+						m["x"] = randf_range(0.18, 0.82)
+						m["y"] = randf_range(0.74, 0.90)
+			elif k == "steam":
+				m["age"] = float(m["age"]) + float(m["spd"]) * delta
+				if float(m["age"]) >= 1.0:
+					m["age"] = 0.0
+					m["x"] = randf_range(0.22, 0.78)
+			elif k == "butterfly":
+				m["x"] = float(m["x"]) + float(m["vx"]) * delta
+				if float(m["x"]) > 1.06:
+					m["x"] = -0.05
+					m["y"] = randf_range(0.24, 0.66)
+				elif float(m["x"]) < -0.06:
+					m["x"] = 1.05
+					m["y"] = randf_range(0.24, 0.66)
+			else:
+				m["x"] = float(m["x"]) + float(m["vx"]) * delta
+				m["y"] = float(m["y"]) + float(m["vy"]) * delta
+				if float(m["x"]) > 1.05:
+					m["x"] = -0.04
+				elif float(m["x"]) < -0.05:
+					m["x"] = 1.04
+				if float(m["y"]) < -0.05:
+					m["y"] = 1.05
+					m["x"] = randf()
+				elif float(m["y"]) > 1.05:
+					m["y"] = -0.04
+					m["x"] = randf()
 		queue_redraw()
 
 	func _draw() -> void:
-		for m in _motes:
-			var px: float = (float(m["x"]) + sin(float(m["ph"])) * 0.018) * size.x
-			var py: float = float(m["y"]) * size.y
-			var al: float = 0.22 + 0.18 * sin(float(m["ph"]) * 1.5)
-			draw_circle(Vector2(px, py), float(m["r"]), Color(1.0, 0.97, 0.84, al))
+		var w := size.x
+		var h := size.y
+		for m in _items:
+			var k: String = m["kind"]
+			var ph: float = float(m["ph"])
+			var sz: float = float(m["sz"])
+			var col: Color = m["col"]
+
+			if k == "ripple":
+				var age: float = float(m["age"])
+				var pos := Vector2(float(m["x"]) * w, float(m["y"]) * h)
+				var al := sin(age * PI) * 0.58
+				var rx := (6.0 + age * sz) * 1.45
+				var ry := (3.5 + age * sz * 0.55)
+				# Stitched concentric felt water ripple!
+				var segs := 10
+				for s in range(segs):
+					var a0 := TAU * float(s) / float(segs) + age * 0.6
+					var a1 := a0 + TAU / float(segs) * 0.52
+					var pts := PackedVector2Array()
+					for step in range(4):
+						var a := lerpf(a0, a1, float(step) / 3.0)
+						pts.append(pos + Vector2(cos(a) * rx, sin(a) * ry))
+					draw_polyline(pts, Color(col.r, col.g, col.b, al), 2.0, true)
+			elif k == "steam":
+				var age: float = float(m["age"])
+				var px := float(m["x"]) * w + sin(ph + age * 4.0) * 14.0
+				var py := float(m["y"]) * h - age * 78.0
+				var al := sin(age * PI) * 0.34
+				var r := sz * (0.65 + age * 0.85)
+				draw_circle(Vector2(px, py), r, Color(col.r, col.g, col.b, al))
+				draw_circle(Vector2(px + r * 0.45, py - r * 0.25), r * 0.68, Color(col.r, col.g, col.b, al * 0.8))
+			elif k == "butterfly":
+				var px := float(m["x"]) * w
+				var py := float(m["y"]) * h + sin(ph * 0.42) * 26.0
+				var flap := 0.28 + absf(sin(ph * 1.55)) * 0.72
+				var dir := 1.0 if float(m["vx"]) >= 0.0 else -1.0
+				var bpos := Vector2(px, py)
+				var al := 0.78 if not is_night else 0.35
+				# Soft rounded wool-felt butterfly wings!
+				var w_col := Color(col.r, col.g, col.b, al)
+				var w_rim := Color(1.0, 0.97, 0.90, al * 0.9)
+				var lx := -dir * sz * 0.55 * flap
+				var rx := dir * sz * 0.55 * flap
+				draw_circle(bpos + Vector2(lx, -sz * 0.28), sz * 0.54 * flap, w_col)
+				draw_circle(bpos + Vector2(rx, -sz * 0.28), sz * 0.54 * flap, w_col)
+				draw_circle(bpos + Vector2(lx * 0.8, sz * 0.24), sz * 0.38 * flap, w_col.lightened(0.14))
+				draw_circle(bpos + Vector2(rx * 0.8, sz * 0.24), sz * 0.38 * flap, w_col.lightened(0.14))
+				draw_circle(bpos + Vector2(lx, -sz * 0.28), sz * 0.22 * flap, w_rim)
+				draw_circle(bpos + Vector2(rx, -sz * 0.28), sz * 0.22 * flap, w_rim)
+				# Tiny warm cocoa stitched body
+				draw_line(bpos + Vector2(0, -sz * 0.35), bpos + Vector2(0, sz * 0.38), Color(0.38, 0.24, 0.16, al), 2.5, true)
+			elif k == "petal":
+				var px := (float(m["x"]) + sin(ph) * 0.022) * w
+				var py := float(m["y"]) * h
+				var ang := ph * 0.8
+				var pos := Vector2(px, py)
+				var al := 0.72 if not is_night else 0.25
+				var pts := PackedVector2Array()
+				for i in range(10):
+					var a := TAU * float(i) / 10.0
+					var vx := cos(a) * sz
+					var vy := sin(a) * sz * 0.56
+					var rx := vx * cos(ang) - vy * sin(ang)
+					var ry := vx * sin(ang) + vy * cos(ang)
+					pts.append(pos + Vector2(rx, ry))
+				draw_colored_polygon(pts, Color(col.r, col.g, col.b, al))
+			elif k == "bubble":
+				var px := (float(m["x"]) + sin(ph) * 0.018) * w
+				var py := float(m["y"]) * h
+				var pos := Vector2(px, py)
+				draw_circle(pos, sz, Color(col.r, col.g, col.b, 0.20))
+				draw_arc(pos, sz, 0.0, TAU, 18, Color(1.0, 1.0, 1.0, 0.62), 1.8, true)
+				draw_circle(pos + Vector2(-sz * 0.32, -sz * 0.32), sz * 0.24, Color(1.0, 1.0, 1.0, 0.78))
+			elif k == "twinkle":
+				var px := (float(m["x"]) + sin(ph * 0.7) * 0.014) * w
+				var py := float(m["y"]) * h
+				var pulse := 0.35 + 0.65 * (sin(ph * 1.6) * 0.5 + 0.5)
+				var pos := Vector2(px, py)
+				var pts := PackedVector2Array()
+				for i in range(8):
+					var a := -PI * 0.5 + TAU * float(i) / 8.0
+					var rr := sz * pulse if i % 2 == 0 else sz * 0.38 * pulse
+					pts.append(pos + Vector2(cos(a) * rr, sin(a) * rr))
+				draw_colored_polygon(pts, Color(col.r, col.g, col.b, pulse * 0.75))
+			else: # Warm sunlit wool mote (or glowing honey firefly in night mood!)
+				var px := (float(m["x"]) + sin(ph) * 0.018) * w
+				var py := float(m["y"]) * h
+				var pulse := sin(ph * 1.6) * 0.5 + 0.5
+				if is_night:
+					draw_circle(Vector2(px, py), sz * 2.2, Color(1.0, 0.88, 0.42, 0.16 * pulse))
+					draw_circle(Vector2(px, py), sz * 0.95, Color(1.0, 0.95, 0.62, 0.55 + 0.4 * pulse))
+				else:
+					draw_circle(Vector2(px, py), sz, Color(col.r, col.g, col.b, 0.18 + 0.22 * pulse))
+
+
+# ------------------------------------------------------------------------------
+# FOREGROUND HAND-STITCHED WOOL-FELT FRAMING PLANE (1.45x Parallax!)
+# Subtle non-blocking corner tufts & warm diorama vignette corners for true 3-plane depth
+# ------------------------------------------------------------------------------
+class ForegroundFeltFrame extends Control:
+	var scene_key: String = "meadow"
+	var is_outdoor: bool = true
+
+	func set_scene_key(k: String, outdoor: bool) -> void:
+		scene_key = k
+		is_outdoor = outdoor
+		queue_redraw()
+
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		if is_outdoor:
+			# Soft stitched wool-felt foreground tufts peeking gently at bottom-left & bottom-right corners!
+			var turf := Color("#6eb9c4") if scene_key == "buddy_shark" else (Color("#7da664") if scene_key in ["room_zoo", "buddy_dino"] else Color("#749e58"))
+			var stitch := Color("#e4f6f8") if scene_key == "buddy_shark" else Color("#e8f0d8")
+			# Left corner curved mound
+			draw_circle(Vector2(10.0, h + 26.0), 86.0, Color(0.24, 0.22, 0.11, 0.14))
+			draw_circle(Vector2(6.0, h + 30.0), 82.0, turf)
+			draw_arc(Vector2(6.0, h + 30.0), 74.0, -PI * 0.52, -0.08, 12, Color(stitch.r, stitch.g, stitch.b, 0.55), 2.2, true)
+			# Tiny embroidered cream/pink corner blossom on left mound
+			_draw_tiny_flower(Vector2(36.0, h - 18.0), 6.5, Color("#ffd972"))
+			# Right corner curved mound
+			draw_circle(Vector2(w - 10.0, h + 26.0), 86.0, Color(0.24, 0.22, 0.11, 0.14))
+			draw_circle(Vector2(w - 6.0, h + 30.0), 82.0, turf)
+			draw_arc(Vector2(w - 6.0, h + 30.0), 74.0, PI + 0.08, PI * 1.52, 12, Color(stitch.r, stitch.g, stitch.b, 0.55), 2.2, true)
+			_draw_tiny_flower(Vector2(w - 38.0, h - 18.0), 6.5, Color("#ffb3c6"))
+		else:
+			# Subtle warm shadowbox tabletop edge corners for indoor rooms
+			draw_circle(Vector2(0.0, h + 20.0), 72.0, Color(0.32, 0.20, 0.12, 0.08))
+			draw_circle(Vector2(w, h + 20.0), 72.0, Color(0.32, 0.20, 0.12, 0.08))
+
+	func _draw_tiny_flower(c: Vector2, r: float, col: Color) -> void:
+		for i in range(5):
+			var a := TAU * float(i) / 5.0
+			draw_circle(c + Vector2(cos(a), sin(a)) * (r * 0.72), r * 0.52, col)
+		draw_circle(c, r * 0.42, Color("#fff6d6"))
 
 
 class TapRippleLayer extends Control:
@@ -644,7 +1221,6 @@ class TapRippleLayer extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
-		# 1. Rotating Golden Sunburst Rays behind celebrations!
 		for sb in _sunbursts:
 			var t: float = 1.0 - (float(sb["life"]) / float(sb["max_life"]))
 			var env := sin(t * PI)
@@ -664,7 +1240,6 @@ class TapRippleLayer extends Control:
 				])
 				draw_colored_polygon(pts, Color(col.r, col.g, col.b, env * 0.26))
 
-		# 2. Expanding Stitched Felt Ripples & Shockwave Rings
 		for r in _ripples:
 			var t: float = 1.0 - (float(r["life"]) / float(r["max_life"]))
 			var eased := 1.0 - pow(1.0 - t, 2.2)
@@ -681,7 +1256,6 @@ class TapRippleLayer extends Control:
 			else:
 				draw_arc(r["pos"], rad, 0.0, TAU, 36, col, thick, true)
 
-		# 3. Expressive Toy-Box Particles (stars, hearts, bubbles, notes, crumbs, wool puffs, confetti)
 		for p in _particles:
 			var t: float = 1.0 - (float(p["life"]) / float(p["max_life"]))
 			var al := clampf(1.0 - t * 0.9, 0.0, 1.0)

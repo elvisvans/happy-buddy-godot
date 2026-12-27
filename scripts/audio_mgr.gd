@@ -2,6 +2,83 @@ extends Node
 
 signal music_state_changed
 
+const BUDDY_ORDER := ["bunny", "cat", "dog", "dino", "shark", "bear", "pig"]
+
+const BUDDY_VOICE_PROFILES := {
+	"bunny": {
+		"id": "bunny",
+		"personality": "Sweet & lively",
+		"en_pitch": 1.38, "en_rate": 0.90,
+		"zh_pitch": 1.24, "zh_rate": 0.93,
+		"en_prefs": ["samantha", "jenny", "zira"],
+		"zh_prefs": ["mei-jia", "meijia", "hanhan", "tracy"],
+	},
+	"cat": {
+		"id": "cat",
+		"personality": "Gentle & melodic",
+		"en_pitch": 1.26, "en_rate": 0.85,
+		"zh_pitch": 1.16, "zh_rate": 0.88,
+		"en_prefs": ["victoria", "aria", "zira"],
+		"zh_prefs": ["ting-ting", "tingting", "yating", "tracy"],
+	},
+	"dog": {
+		"id": "dog",
+		"personality": "Cheerful & bouncy",
+		"en_pitch": 1.14, "en_rate": 0.96,
+		"zh_pitch": 1.08, "zh_rate": 0.98,
+		"en_prefs": ["karen", "sara", "zira"],
+		"zh_prefs": ["huihui", "mei-jia", "meijia", "tracy"],
+	},
+	"dino": {
+		"id": "dino",
+		"personality": "Curious & bubbly",
+		"en_pitch": 1.32, "en_rate": 0.88,
+		"zh_pitch": 1.20, "zh_rate": 0.91,
+		"en_prefs": ["moira", "libby", "zira"],
+		"zh_prefs": ["yaoyao", "xiaoxiao", "tracy"],
+	},
+	"shark": {
+		"id": "shark",
+		"personality": "Bright & playful",
+		"en_pitch": 1.44, "en_rate": 0.94,
+		"zh_pitch": 1.28, "zh_rate": 0.96,
+		"en_prefs": ["tessa", "sonia", "zira"],
+		"zh_prefs": ["xiaoyi", "hiumaan", "tracy"],
+	},
+	"bear": {
+		"id": "bear",
+		"personality": "Warm & cozy",
+		"en_pitch": 1.00, "en_rate": 0.82,
+		"zh_pitch": 0.96, "zh_rate": 0.84,
+		"en_prefs": ["hazel", "ava", "zira"],
+		"zh_prefs": ["yating", "sin-ji", "sinji", "tracy"],
+	},
+	"pig": {
+		"id": "pig",
+		"personality": "Silly & giggly",
+		"en_pitch": 1.20, "en_rate": 1.00,
+		"zh_pitch": 1.12, "zh_rate": 1.02,
+		"en_prefs": ["susan", "clara", "zira"],
+		"zh_prefs": ["hiugaai", "hanhan", "tracy"],
+	},
+}
+
+const EN_FEMALE_HINTS := [
+	"zira", "aria", "jenny", "samantha", "karen", "moira", "tessa",
+	"victoria", "sara", "hazel", "susan", "libby", "sonia", "clara",
+	"natasha", "eva", "allison", "ava", "nicky", "kathy", "female",
+]
+const ZH_MANDARIN_FEMALE_HINTS := [
+	"hanhan", "yating", "huihui", "yaoyao", "xiaoxiao", "xiaoyi",
+	"mei-jia", "meijia", "ting-ting", "tingting", "ya-fang", "yafang", "female",
+]
+const ZH_CANTONESE_FEMALE_HINTS := [
+	"tracy", "hiugaai", "hiumaan", "sin-ji", "sinji", "female",
+]
+
+static var _male_word_re: RegEx = null
+static var _male_name_re: RegEx = null
+
 var music_on: bool = false
 var current_track_id: String = ""
 
@@ -202,6 +279,127 @@ func stop_speech() -> void:
 	else:
 		DisplayServer.tts_stop()
 
+static func is_male_voice_name(voice_name: String) -> bool:
+	if voice_name == "":
+		return false
+	if _male_word_re == null:
+		_male_word_re = RegEx.new()
+		_male_word_re.compile("\\bmale\\b")
+	if _male_name_re == null:
+		_male_name_re = RegEx.new()
+		_male_name_re.compile("\\b(?:david|mark|daniel|george|guy|alex|fred|tom|oliver|ryan|christopher|eric|steffan|andrew|brian|roger|tony|jason|davis|jacob|liam|arthur|aaron|albert|bruce|ralph|lee|rishi|danny|kangkang|zhiwei|wanlung|yunxi|yunjian|yunyang)(?:multilingual)?(?:neural)?\\b")
+	var norm := voice_name.to_lower().replace("_", " ")
+	return _male_word_re.search(norm) != null or _male_name_re.search(norm) != null
+
+static func get_buddy_voice_profile(animal_id: String) -> Dictionary:
+	var key := animal_id.to_lower()
+	if BUDDY_VOICE_PROFILES.has(key):
+		return BUDDY_VOICE_PROFILES[key]
+	return BUDDY_VOICE_PROFILES["bunny"]
+
+static func _voice_matches_hint(vname: String, vid: String, hint: String) -> bool:
+	var h := hint.to_lower()
+	var h_compact := h.replace("-", "")
+	for raw_item in [vname, vid]:
+		var s: String = str(raw_item).to_lower()
+		if s == "":
+			continue
+		if s.find(h) >= 0 or s.replace("-", "").find(h_compact) >= 0:
+			return true
+	return false
+
+static func select_female_voice_from_list(voices: Array, is_zh: bool, dialect: String, animal_id: String) -> String:
+	if voices.is_empty():
+		return ""
+
+	var profile := get_buddy_voice_profile(animal_id)
+	var buddy_idx := maxi(0, BUDDY_ORDER.find(str(profile["id"])))
+
+	# Step 1 & 2: Broad language match + strict male exclusion BEFORE sub-dialect ranking
+	var non_male: Array[Dictionary] = []
+	for raw_v in voices:
+		if not (raw_v is Dictionary):
+			continue
+		var v: Dictionary = raw_v
+		var vid := str(v.get("id", v.get("voiceURI", v.get("name", ""))))
+		var vname := str(v.get("name", vid))
+		var vlang := str(v.get("language", v.get("lang", ""))).to_lower().replace("_", "-")
+		var lang_ok := false
+		if is_zh:
+			lang_ok = vlang.begins_with("zh") or vlang.begins_with("yue") or vlang.begins_with("cmn")
+		else:
+			lang_ok = vlang.begins_with("en")
+		if not lang_ok:
+			continue
+		if is_male_voice_name(vname) or (vid != vname and is_male_voice_name(vid)):
+			continue
+		non_male.append({"id": vid, "name": vname, "lang": vlang})
+
+	if non_male.is_empty():
+		return ""
+
+	# Step 3: Sub-dialect ranking on non-male pool
+	var buckets: Array = []
+	if is_zh:
+		var want_yue := dialect == "cantonese"
+		var primary: Array[Dictionary] = []
+		var secondary: Array[Dictionary] = []
+		for item in non_male:
+			var l: String = item["lang"]
+			var is_primary := false
+			if want_yue:
+				is_primary = l.begins_with("zh-hk") or l.begins_with("yue")
+			else:
+				is_primary = l.begins_with("zh-tw") or l.begins_with("zh-cn") or l.begins_with("cmn") or l == "zh" or l.begins_with("zh-han")
+			if is_primary:
+				primary.append(item)
+			else:
+				secondary.append(item)
+		if not primary.is_empty():
+			buckets.append(primary)
+		if not secondary.is_empty():
+			buckets.append(secondary)
+	else:
+		buckets.append(non_male)
+
+	var prefs: Array = profile["zh_prefs"] if is_zh else profile["en_prefs"]
+	var general_hints: Array = []
+	if is_zh:
+		if dialect == "cantonese":
+			general_hints.append_array(ZH_CANTONESE_FEMALE_HINTS)
+			general_hints.append_array(ZH_MANDARIN_FEMALE_HINTS)
+		else:
+			general_hints.append_array(ZH_MANDARIN_FEMALE_HINTS)
+			general_hints.append_array(ZH_CANTONESE_FEMALE_HINTS)
+	else:
+		general_hints.append_array(EN_FEMALE_HINTS)
+
+	for bucket in buckets:
+		# 3a. Buddy preferred female voice hints in priority order
+		for h in prefs:
+			var pref_matches: Array[Dictionary] = []
+			for item in bucket:
+				if _voice_matches_hint(item["name"], item["id"], str(h)):
+					pref_matches.append(item)
+			if not pref_matches.is_empty():
+				return str(pref_matches[buddy_idx % pref_matches.size()]["id"])
+
+		# 3b. Remaining general female-hinted voices (rotate by buddy index)
+		var female_matches: Array[Dictionary] = []
+		for item in bucket:
+			for gh in general_hints:
+				if _voice_matches_hint(item["name"], item["id"], str(gh)):
+					female_matches.append(item)
+					break
+		if not female_matches.is_empty():
+			return str(female_matches[buddy_idx % female_matches.size()]["id"])
+
+		# 3c. Any remaining non-male voice in this sub-dialect bucket
+		if not bucket.is_empty():
+			return str(bucket[buddy_idx % bucket.size()]["id"])
+
+	return ""
+
 func speak_bilingual(en_text: String, zh_text: String, word_en: String = "", word_zh: String = "") -> void:
 	var use_word := GameState.speak_style == "word" and (word_en != "" or word_zh != "")
 	var e_txt := word_en if use_word and word_en != "" else en_text
@@ -225,20 +423,22 @@ func speak_bilingual(en_text: String, zh_text: String, word_en: String = "", wor
 
 	if OS.has_feature("web"):
 		var seg_json := JSON.stringify(segments)
-		var js := "window.hbSpeech && window.hbSpeech.speak(%s, %s, 'kid')" % [
+		var js := "window.hbSpeech && window.hbSpeech.speak(%s, %s, %s)" % [
 			JSON.stringify(seg_json),
-			JSON.stringify(GameState.zh_dialect)
+			JSON.stringify(GameState.zh_dialect),
+			JSON.stringify(GameState.animal_id)
 		]
 		JavaScriptBridge.eval(js)
 	else:
 		DisplayServer.tts_stop()
-		var voices_zh := DisplayServer.tts_get_voices_for_language("zh")
-		var voices_en := DisplayServer.tts_get_voices_for_language("en")
+		var all_voices: Array = DisplayServer.tts_get_voices()
+		var profile := get_buddy_voice_profile(GameState.animal_id)
+		var vid_zh := select_female_voice_from_list(all_voices, true, GameState.zh_dialect, GameState.animal_id)
+		var vid_en := select_female_voice_from_list(all_voices, false, GameState.zh_dialect, GameState.animal_id)
 		for seg in segments:
-			var vid := ""
-			if seg["zh"] and not voices_zh.is_empty():
-				vid = voices_zh[0]
-			elif not seg["zh"] and not voices_en.is_empty():
-				vid = voices_en[0]
+			var is_zh := bool(seg.get("zh", false))
+			var vid := vid_zh if is_zh else vid_en
 			if vid != "":
-				DisplayServer.tts_speak(seg["text"], vid, 85, 1.15, 0.92, 0, false)
+				var pitch := float(profile["zh_pitch"] if is_zh else profile["en_pitch"])
+				var rate := float(profile["zh_rate"] if is_zh else profile["en_rate"])
+				DisplayServer.tts_speak(str(seg["text"]), vid, 85, pitch, rate, 0, false)

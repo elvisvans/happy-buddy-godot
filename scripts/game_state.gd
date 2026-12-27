@@ -7,6 +7,7 @@ const SAVE_PATH := "user://happy_buddy_save.json"
 const WEB_SAVE_KEY := "hb-godot-save-v1"
 
 const VALID_LENGTHS := [5, 10, 15, 20]
+const VALID_MEMORY_PAIRS := [2, 3, 6]
 const UNLOCK_BY_LENGTH := {
 	5: [5],
 	10: [5, 8],
@@ -32,11 +33,16 @@ var streak_days: int = 0
 var streak_last_date: String = ""
 
 # Runtime session state
-var mode: String = "play" # "play" (daily) | "practice" | "find"
+var mode: String = "play" # "play" (daily) | "practice" | "find" | "memory"
 var animal_id: String = "bunny"
 var category_id: String = "all"
 var scene_id: String = "home"
 var level: int = 1 # 1=Easy, 2=Medium, 3=Advanced
+var memory_pairs: int = 2:
+	set(v):
+		memory_pairs = 6 if v == 6 else (3 if v == 3 else 2)
+var memory_moves: int = 0
+var memory_matched: int = 0
 
 var question_index: int = 0
 var results: Array = [] # "", "right", "wrong"
@@ -89,6 +95,11 @@ func set_unlock_min(u: int) -> void:
 		unlock_min = u
 		save_all()
 		state_changed.emit()
+
+func set_memory_pairs(p: int) -> void:
+	memory_pairs = p
+	save_all()
+	state_changed.emit()
 
 func cycle_lang() -> void:
 	var order := ["zh", "en", "both"]
@@ -192,10 +203,8 @@ func next_locked_music() -> Dictionary:
 			return m
 	return {}
 
-func try_unlock_reward(rights: int) -> Dictionary:
+func unlock_any_reward() -> Dictionary:
 	last_reward = {}
-	if rights < unlock_min:
-		return {}
 	var st := next_locked_sticker()
 	var mu := next_locked_music()
 	if st.is_empty() and mu.is_empty():
@@ -215,6 +224,12 @@ func try_unlock_reward(rights: int) -> Dictionary:
 	save_all()
 	state_changed.emit()
 	return last_reward
+
+func try_unlock_reward(rights: int) -> Dictionary:
+	last_reward = {}
+	if rights < unlock_min:
+		return {}
+	return unlock_any_reward()
 
 func available_music_tracks() -> Array:
 	var out: Array = []
@@ -241,6 +256,7 @@ func to_dict() -> Dictionary:
 		"streak_days": streak_days,
 		"streak_last_date": streak_last_date,
 		"animal_id": animal_id,
+		"memory_pairs": memory_pairs,
 	}
 
 func apply_dict(d: Dictionary) -> void:
@@ -268,6 +284,8 @@ func apply_dict(d: Dictionary) -> void:
 	streak_last_date = str(d.get("streak_last_date", ""))
 	var aid := str(d.get("animal_id", "bunny"))
 	animal_id = aid if aid != "" else "bunny"
+	var mp := int(d.get("memory_pairs", 2))
+	memory_pairs = mp if mp in VALID_MEMORY_PAIRS else 2
 
 func save_all() -> void:
 	var json_str := JSON.stringify(to_dict())

@@ -16,19 +16,36 @@ class VillageLandmark extends Control:
 	var badge_text: String = ""
 
 	var _time: float = 0.0
+	var _phase: float = 0.0
+	var _hovered: bool = false
+	var _shadow: FeltPuppets.GroundShadow
 	var _art: LandmarkArt
+	var _touch_fx: FeltPuppets.TouchLovePuff
 	var _tag_lbl: Label
 	var _badge_lbl: Label
 	var _btn: Button
 
 	func _ready() -> void:
+		_phase = randf() * TAU
+
+		_shadow = FeltPuppets.GroundShadow.new()
+		_shadow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_shadow.offset_bottom = -32
+		_shadow.configure(0.89 if kind != "balloon" else 0.93, 0.80 if kind != "balloon" else 0.56, 0.22 if kind != "balloon" else 0.16)
+		_shadow.set_surface_tone("grass")
+		add_child(_shadow)
+
 		_art = LandmarkArt.new()
 		_art.kind = kind
 		_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_art.offset_bottom = -32
 		_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_art.material = FeltPuppets.get_plush_mat()
 		add_child(_art)
+
+		_touch_fx = FeltPuppets.TouchLovePuff.new()
+		_touch_fx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_touch_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_touch_fx)
 
 		# Cozy stitched wooden/felt ribbon sign under the toy landmark
 		var tag_center := CenterContainer.new()
@@ -66,156 +83,149 @@ class VillageLandmark extends Control:
 		_btn.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
 		_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 		_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		_btn.mouse_entered.connect(func():
+			_hovered = true
+			pivot_offset = size * 0.5
+			create_tween().tween_property(self, "scale", Vector2(1.07, 1.07), 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		)
+		_btn.mouse_exited.connect(func():
+			_hovered = false
+			pivot_offset = size * 0.5
+			create_tween().tween_property(self, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_SINE)
+		)
 		_btn.pressed.connect(func():
 			pivot_offset = size * 0.5
 			var tw := create_tween()
-			tw.tween_property(self, "scale", Vector2(1.12, 0.90), 0.08)
-			tw.tween_property(self, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_ELASTIC)
+			tw.tween_property(self, "scale", Vector2(1.14, 0.88), 0.08)
+			tw.tween_property(self, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_ELASTIC)
+			if is_instance_valid(_touch_fx):
+				_touch_fx.burst(Vector2(size.x * 0.5, size.y * 0.36))
 			activated.emit(global_position + size * 0.5)
 		)
 		add_child(_btn)
 
 	func _process(delta: float) -> void:
 		_time += delta
-		_art.anim_time = _time
+		var pt := _time + _phase
+		_art.anim_time = pt
+		var lift := 0.0
 		if kind == "balloon":
-			_art.position.y = sin(_time * 1.9) * 7.0
-			_art.rotation_degrees = sin(_time * 1.3) * 3.0
+			var bob := sin(pt * 1.75)
+			_art.position.y = bob * 7.5 + (-5.0 if _hovered else 0.0)
+			_art.position.x = sin(pt * 0.95) * 4.0
+			_art.rotation_degrees = sin(pt * 1.25) * 3.8
+			lift = clampf(0.45 + (-bob * 0.5 + 0.5) * 0.38, 0.25, 0.92)
 		else:
-			_art.position.y = sin(_time * 2.1 + float(kind.length())) * 2.5
+			var sway := sin(pt * 2.0)
+			_art.position.y = sway * 2.4 + (-4.0 if _hovered else 0.0)
+			_art.rotation_degrees = sin(pt * 1.15) * 1.6
+			lift = 0.28 if _hovered else clampf((-sway * 0.5 + 0.5) * 0.12, 0.0, 0.18)
+		if is_instance_valid(_shadow):
+			_shadow.set_dynamic(1.04 if _hovered else 1.0, lift)
 		_art.pivot_offset = _art.size * 0.5
 		_art.queue_redraw()
 
 
 class LandmarkArt extends Control:
+	const LANDMARK_PHOTOS := {
+		"cottage": "res://assets/felt/landmarks/cottage.png",
+		"balloon": "res://assets/felt/landmarks/balloon.png",
+		"treehouse": "res://assets/felt/landmarks/treehouse.png",
+		"jukebox": "res://assets/felt/landmarks/jukebox.png",
+		"quietbook": "res://assets/felt/landmarks/quietbook.png",
+	}
+
 	var kind: String = "cottage"
 	var anim_time: float = 0.0
+	var _photo: TextureRect
+	var _mem_cards: Array = []
 
-	func _draw_shadow(cx: float, cy: float, rx: float, ry: float) -> void:
-		var pts := PackedVector2Array()
-		for i in range(24):
-			var a := TAU * float(i) / 24.0
-			pts.append(Vector2(cx + cos(a) * rx, cy + sin(a) * ry))
-		draw_colored_polygon(pts, Color(0.24, 0.16, 0.12, 0.22))
+	func _ready() -> void:
+		if kind == "memory":
+			_build_memory_cards()
+			resized.connect(_layout_memory_cards)
+			_layout_memory_cards()
+			return
+		var path: String = LANDMARK_PHOTOS.get(kind, "")
+		var tex := UIFactory.load_tex(path)
+		if tex:
+			_photo = TextureRect.new()
+			_photo.texture = tex
+			_photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			_photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			_photo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			_photo.offset_left = 4
+			_photo.offset_right = -4
+			_photo.offset_top = 4
+			_photo.offset_bottom = -4
+			_photo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(_photo)
+
+	func _build_memory_cards() -> void:
+		var star_res := UIFactory.resolve_felt_path("res://assets/ui/star.svg")
+		var brain_res := UIFactory.resolve_felt_path("res://assets/ui/brain.svg")
+		var specs := [
+			{"bg": Color("#d6ecff"), "rim": Color("#7cb2de"), "icon": brain_res["path"], "rot": -10.0},
+			{"bg": Color("#fce6b4"), "rim": Color("#dfaa56"), "icon": star_res["path"], "rot": 9.0},
+		]
+		for spec in specs:
+			var card := PanelContainer.new()
+			card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			card.add_theme_stylebox_override("panel", UIFactory.make_box(spec["bg"], 18, 3, spec["rim"], 5, 8, 8, 4))
+			UIFactory.add_stitch_to_panel(card, spec["bg"], 18)
+			card.rotation_degrees = float(spec["rot"])
+			var cc := CenterContainer.new()
+			cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			cc.add_child(UIFactory.make_tex_rect(spec["icon"], Vector2(44, 44), true, 3.0))
+			card.add_child(cc)
+			add_child(card)
+			_mem_cards.append(card)
+
+	func _layout_memory_cards() -> void:
+		if _mem_cards.size() < 2:
+			return
+		var w := size.x if size.x > 10.0 else 140.0
+		var h := size.y if size.y > 10.0 else 166.0
+		var cw := clampf(w * 0.54, 62.0, 86.0)
+		var ch := clampf(h * 0.58, 76.0, 108.0)
+		var c0: Control = _mem_cards[0]
+		var c1: Control = _mem_cards[1]
+		c0.size = Vector2(cw, ch)
+		c0.pivot_offset = c0.size * 0.5
+		c0.position = Vector2(w * 0.5 - cw * 0.82, h * 0.5 - ch * 0.56)
+		c1.size = Vector2(cw, ch)
+		c1.pivot_offset = c1.size * 0.5
+		c1.position = Vector2(w * 0.5 - cw * 0.16, h * 0.5 - ch * 0.44)
 
 	func _draw() -> void:
 		var w := size.x
 		var h := size.y
 		var cx := w * 0.5
 		var s := minf(w, h)
-
+		# Delicate live ambient micro-accents over real needle-felted wool landmark plushies!
 		if kind == "cottage":
-			# Cozy Red-Roof Wool-Felt Play Cottage!
-			_draw_shadow(cx, h * 0.88, s * 0.42, s * 0.09)
-			# Chimney + puffing wool smoke
-			draw_rect(Rect2(cx + s * 0.14, h * 0.18, s * 0.11, s * 0.22), Color("#d48b6a"), true)
-			var ph := fmod(anim_time * 0.55, 1.0)
-			draw_circle(Vector2(cx + s * 0.20 + sin(ph * 5.0) * 5.0, h * (0.14 - ph * 0.12)), 8.0 + ph * 5.0, Color(1, 0.99, 0.95, sin(ph * PI) * 0.8))
-			# Cream wool house body
-			var body := Rect2(cx - s * 0.32, h * 0.44, s * 0.64, s * 0.43)
-			draw_rect(body, Color("#fdf3df"), true)
-			draw_rect(Rect2(body.position + Vector2(6, 6), body.size - Vector2(12, 12)), Color("#d8b996"), false, 2.2)
-			# Coral-red plush pitched roof
-			var roof := PackedVector2Array([
-				Vector2(cx - s * 0.41, h * 0.47),
-				Vector2(cx, h * 0.14),
-				Vector2(cx + s * 0.41, h * 0.47),
-			])
-			draw_colored_polygon(roof, Color("#ef7c72"))
-			draw_polyline(PackedVector2Array([roof[0], roof[1], roof[2]]), Color("#fff3dd"), 3.0, true)
-			# Honey-wood arched door + gold doorknob
-			var door := Rect2(cx - s * 0.11, h * 0.58, s * 0.22, s * 0.29)
-			draw_rect(door, Color("#c98a55"), true)
-			draw_circle(Vector2(cx, h * 0.58), s * 0.11, Color("#c98a55"))
-			draw_circle(Vector2(cx + s * 0.06, h * 0.72), 4.5, Color("#ffe066"))
-			# Warm sunlit circular attic window
-			draw_circle(Vector2(cx, h * 0.35), s * 0.085, Color("#ffe999"))
-			draw_arc(Vector2(cx, h * 0.35), s * 0.085, 0, TAU, 24, Color("#c98a55"), 3.5, true)
-
-		elif kind == "balloon":
-			# Floating Striped Rainbow Wool Hot-Air Balloon!
-			_draw_shadow(cx, h * 0.92, s * 0.24, s * 0.06)
-			# Ropes & cozy woven basket
-			draw_line(Vector2(cx - s * 0.11, h * 0.56), Vector2(cx - s * 0.09, h * 0.72), Color("#9b6f47"), 3.0, true)
-			draw_line(Vector2(cx + s * 0.11, h * 0.56), Vector2(cx + s * 0.09, h * 0.72), Color("#9b6f47"), 3.0, true)
-			var basket := Rect2(cx - s * 0.12, h * 0.71, s * 0.24, s * 0.15)
-			draw_rect(basket, Color("#cf945b"), true)
-			draw_rect(Rect2(basket.position + Vector2(4, 4), basket.size - Vector2(8, 8)), Color("#f8e6c8"), false, 2.0)
-			# Plump pastel balloon envelope
-			var bc := Vector2(cx, h * 0.36)
-			draw_circle(bc, s * 0.28, Color("#8ce0b1"))
-			# Colored vertical felt stripes (ellipses)
-			var stripe_cols := [Color("#ff9eb5"), Color("#ffe07d"), Color("#8ed4ff")]
-			var widths := [0.21, 0.13, 0.06]
-			for i in range(3):
-				var pts := PackedVector2Array()
-				for k in range(28):
-					var a := TAU * float(k) / 28.0
-					pts.append(bc + Vector2(cos(a) * s * widths[i], sin(a) * s * 0.275))
-				draw_colored_polygon(pts, stripe_cols[i])
-			draw_arc(bc, s * 0.28, 0, TAU, 36, Color("#fff7e8"), 3.5, true)
-
-		elif kind == "treehouse":
-			# Adventure Wool Treehouse with Golden Magnifier Window!
-			_draw_shadow(cx, h * 0.89, s * 0.38, s * 0.08)
-			# Cozy felt tree trunk
-			draw_rect(Rect2(cx - s * 0.13, h * 0.56, s * 0.26, s * 0.33), Color("#9e6b47"), true)
-			# Fluffy green wool canopy puffs
-			var leaf_c := Color("#7cc279")
-			draw_circle(Vector2(cx - s * 0.24, h * 0.42), s * 0.20, leaf_c.darkened(0.06))
-			draw_circle(Vector2(cx + s * 0.24, h * 0.42), s * 0.20, leaf_c.darkened(0.06))
-			draw_circle(Vector2(cx, h * 0.28), s * 0.25, leaf_c)
-			# Cute wooden lookout cabin tucked inside tree
-			var cab := Rect2(cx - s * 0.20, h * 0.34, s * 0.40, s * 0.30)
-			draw_rect(cab, Color("#f2cf9b"), true)
-			var troof := PackedVector2Array([Vector2(cx - s * 0.26, h * 0.36), Vector2(cx, h * 0.19), Vector2(cx + s * 0.26, h * 0.36)])
-			draw_colored_polygon(troof, Color("#68a8de"))
-			# Golden magnifying glass emblem in center of treehouse!
-			var gc := Vector2(cx - s * 0.02, h * 0.48)
-			draw_line(gc + Vector2(s * 0.05, s * 0.05), gc + Vector2(s * 0.13, s * 0.13), Color("#b5733a"), 6.5, true)
-			draw_circle(gc, s * 0.085, Color("#d4f3ff"))
-			draw_arc(gc, s * 0.085, 0, TAU, 24, Color("#f2b63d"), 5.0, true)
-
+			for sm_i in range(3):
+				var ph := fmod(anim_time * 0.45 + float(sm_i) * 0.33, 1.0)
+				var sm_pos := Vector2(cx + s * 0.24 + sin(ph * 5.0 + float(sm_i)) * 5.0, h * (0.14 - ph * 0.14))
+				draw_circle(sm_pos, 5.5 + ph * 5.0, Color(1, 0.99, 0.95, sin(ph * PI) * 0.72))
 		elif kind == "jukebox":
-			# Mini Wool-Felt Spinning Record Player Toy!
-			_draw_shadow(cx, h * 0.87, s * 0.38, s * 0.08)
-			var box := Rect2(cx - s * 0.34, h * 0.42, s * 0.68, s * 0.42)
-			draw_rect(box, Color("#d99a62"), true)
-			draw_rect(Rect2(box.position + Vector2(6, 6), box.size - Vector2(12, 12)), Color("#faead2"), false, 2.2)
-			# Spinning colorful felt record on top!
-			var dc := Vector2(cx - s * 0.04, h * 0.44)
-			draw_circle(dc, s * 0.23, Color("#6777b5"))
-			draw_arc(dc, s * 0.17, anim_time * 2.5, anim_time * 2.5 + 1.4, 16, Color(1, 1, 1, 0.55), 3.0, true)
-			draw_circle(dc, s * 0.08, Color("#ffd766"))
-			draw_circle(dc, s * 0.025, Color("#463128"))
-			# Tonearm
-			draw_line(Vector2(cx + s * 0.24, h * 0.48), Vector2(cx + s * 0.10, h * 0.36), Color("#fff5e0"), 4.5, true)
-			# Cute note bouncing above
-			var ny := h * 0.18 + sin(anim_time * 4.0) * 5.0
-			draw_circle(Vector2(cx + s * 0.12, ny + 8.0), 6.5, Color("#ff7c9d"))
-			draw_line(Vector2(cx + s * 0.12 + 5.0, ny + 8.0), Vector2(cx + s * 0.12 + 5.0, ny - 14.0), Color("#ff7c9d"), 3.5, true)
-			draw_line(Vector2(cx + s * 0.12 + 5.0, ny - 14.0), Vector2(cx + s * 0.12 + 16.0, ny - 9.0), Color("#ff7c9d"), 4.0, true)
-
-		else: # quietbook — Hand-stitched Wool Sticker Book!
-			_draw_shadow(cx, h * 0.88, s * 0.38, s * 0.08)
-			# Book spine & cozy patchwork cover
-			draw_rect(Rect2(cx - s * 0.32, h * 0.24, s * 0.64, s * 0.60), Color("#f7b2c4"), true)
-			draw_rect(Rect2(cx - s * 0.32, h * 0.24, s * 0.11, s * 0.60), Color("#e688a2"), true)
-			draw_rect(Rect2(cx - s * 0.18, h * 0.30, s * 0.44, s * 0.48), Color("#fff5e6"), false, 2.5)
-			# Golden wool star stitched on the front cover
-			var sc := Vector2(cx + s * 0.04, h * 0.54)
+			var ny := h * 0.14 + sin(anim_time * 3.6) * 5.0
+			draw_circle(Vector2(cx + s * 0.22, ny + 8.0), 5.5, Color("#ff7c9d", 0.9))
+			draw_line(Vector2(cx + s * 0.22 + 4.5, ny + 8.0), Vector2(cx + s * 0.22 + 4.5, ny - 12.0), Color("#ff7c9d", 0.9), 3.0, true)
+			draw_line(Vector2(cx + s * 0.22 + 4.5, ny - 12.0), Vector2(cx + s * 0.22 + 14.0, ny - 8.0), Color("#ff7c9d", 0.9), 3.4, true)
+		elif kind in ["quietbook", "memory"]:
+			var twinkle := 0.45 + 0.55 * (sin(anim_time * 3.2) * 0.5 + 0.5)
+			var sp := Vector2(cx + s * 0.24, h * 0.18)
 			var pts := PackedVector2Array()
-			for i in range(10):
-				var a := -PI * 0.5 + TAU * float(i) / 10.0
-				var rad := s * 0.18 if i % 2 == 0 else s * 0.085
-				pts.append(sc + Vector2(cos(a) * rad, sin(a) * rad))
-			draw_colored_polygon(pts, Color("#ffe066"))
-			# Pink bookmark ribbon sticking out bottom
-			draw_rect(Rect2(cx + s * 0.14, h * 0.80, s * 0.08, s * 0.12), Color("#ff7b9c"), true)
+			for i in range(8):
+				var a := -PI * 0.5 + TAU * float(i) / 8.0
+				var rr := (7.5 if i % 2 == 0 else 3.2) * twinkle
+				pts.append(sp + Vector2(cos(a) * rr, sin(a) * rr))
+			draw_colored_polygon(pts, Color(1.0, 0.90, 0.40, twinkle * 0.9))
 
 
 # ------------------------------------------------------------------------------
-# 2. HANGING STITCHED STAR GARLAND (Replaces Webpage Score Pill!)
+# 2. HANGING STITCHED WOOL-PLUSH STAR GARLAND (Replaces Polygon Score Pill!)
 # ------------------------------------------------------------------------------
 class StarGarland extends Control:
 	var results: Array = []
@@ -224,6 +234,31 @@ class StarGarland extends Control:
 	var _swing_amp: float = 0.0
 	var _pop_idx: int = -1
 	var _pop_t: float = 0.0
+
+	static var _cream_star_tex: Texture2D = null
+
+	static func _get_cream_star_tex(gold_tex: Texture2D) -> Texture2D:
+		if _cream_star_tex != null:
+			return _cream_star_tex
+		if gold_tex == null:
+			return null
+		var img := gold_tex.get_image()
+		if img == null:
+			return null
+		var copy := img.duplicate() as Image
+		if copy.is_compressed():
+			copy.decompress()
+		copy.resize(96, 96, Image.INTERPOLATE_BILINEAR)
+		for y in range(copy.get_height()):
+			for x in range(copy.get_width()):
+				var c := copy.get_pixel(x, y)
+				if c.a > 0.01:
+					var lum := clampf(c.r * 0.30 + c.g * 0.59 + c.b * 0.11, 0.0, 1.0)
+					# Remap golden wool brightness into soft unlit warm cream merino wool
+					var shade := lerpf(0.84, 1.0, lum)
+					copy.set_pixel(x, y, Color(0.98 * shade, 0.94 * shade, 0.86 * shade, c.a))
+		_cream_star_tex = ImageTexture.create_from_image(copy)
+		return _cream_star_tex
 
 	func set_results(res_arr: Array, swing_index: int = -1) -> void:
 		results = res_arr.duplicate()
@@ -241,12 +276,13 @@ class StarGarland extends Control:
 
 	func get_slot_global_pos(index: int) -> Vector2:
 		var n := maxi(1, results.size())
-		var pad := 26.0
+		var pad := 28.0
 		var usable := maxf(40.0, size.x - pad * 2.0)
 		var t := float(clampi(index, 0, n - 1)) / maxf(1.0, float(n - 1)) if n > 1 else 0.5
 		var x := pad + t * usable
 		var sag := sin(t * PI) * 14.0
-		return global_position + Vector2(x, 22.0 + sag)
+		var star_r := 18.0 if n <= 10 else (15.0 if n <= 15 else 13.0)
+		return global_position + Vector2(x, 12.0 + sag + star_r + 3.0)
 
 	func _process(delta: float) -> void:
 		_time += delta
@@ -255,7 +291,7 @@ class StarGarland extends Control:
 			_swing_amp = maxf(0.0, _swing_amp - delta * 1.3)
 			dirty = true
 		if _pop_t > 0.01:
-			_pop_t = maxf(0.0, _pop_t - delta * 2.4)
+			_pop_t = maxf(0.0, _pop_t - delta * 2.2)
 			dirty = true
 		if dirty:
 			queue_redraw()
@@ -264,47 +300,92 @@ class StarGarland extends Control:
 		var n := results.size()
 		if n <= 0:
 			return
-		var pad := 26.0
+		var pad := 28.0
 		var usable := maxf(40.0, size.x - pad * 2.0)
-		var string_pts := PackedVector2Array()
-		for i in range(25):
-			var t := float(i) / 24.0
-			var x := lerpf(6.0, size.x - 6.0, t)
-			var y := 10.0 + sin(t * PI) * 14.0
-			string_pts.append(Vector2(x, y))
-		draw_polyline(string_pts, Color("#b88d65"), 3.2, true)
+		var gold_tex := UIFactory.load_tex("res://assets/felt/ui/star.png")
+		var cream_tex := _get_cream_star_tex(gold_tex)
 
-		var star_r := 15.0 if n <= 10 else (12.0 if n <= 15 else 10.0)
+		# 1. Warm braided twine cord with soft shadow and twist highlights
+		var cord_pts := PackedVector2Array()
+		var cord_sh_pts := PackedVector2Array()
+		var steps := 32
+		for i in range(steps + 1):
+			var t := float(i) / float(steps)
+			var x := lerpf(6.0, size.x - 6.0, t)
+			var y := 11.0 + sin(t * PI) * 14.0
+			cord_pts.append(Vector2(x, y))
+			cord_sh_pts.append(Vector2(x, y + 2.2))
+		draw_polyline(cord_sh_pts, Color(0.28, 0.19, 0.14, 0.18), 5.0, true)
+		draw_polyline(cord_pts, Color("#9e7047"), 4.2, true)
+		for i in range(steps):
+			var p0 := cord_pts[i]
+			var p1 := cord_pts[i + 1]
+			var strand_col := Color("#e4be92") if i % 2 == 0 else Color("#b9875b")
+			var off := Vector2(0.0, -0.7 if i % 2 == 0 else 0.7)
+			draw_line(p0 + off, p1 - off, strand_col, 2.0, true)
+		# End felt/wood cord knots
+		for end_pt in [cord_pts[0], cord_pts[cord_pts.size() - 1]]:
+			draw_circle(end_pt + Vector2(0, 1.5), 5.2, Color(0.28, 0.19, 0.14, 0.22))
+			draw_circle(end_pt, 4.8, Color("#c78f59"))
+			draw_circle(end_pt + Vector2(-1.2, -1.2), 1.8, Color("#f2d5b2", 0.75))
+
+		# 2. Hanging wool-plush stars with felt loops & wooden bead knots
+		var star_r := 18.0 if n <= 10 else (15.0 if n <= 15 else 13.0)
 		for i in range(n):
 			var t := float(i) / maxf(1.0, float(n - 1)) if n > 1 else 0.5
 			var x := pad + t * usable
-			var y_top := 10.0 + sin(t * PI) * 14.0
+			var y_top := 11.0 + sin(t * PI) * 14.0
 			var sway := sin(_time * 11.0) * 6.5 * _swing_amp if i == _swing_idx else 0.0
-			var sc := Vector2(x + sway, y_top + star_r + 3.0)
-			draw_line(Vector2(x, y_top), Vector2(sc.x, sc.y - star_r * 0.6), Color("#b88d65"), 2.0, true)
+			var sc := Vector2(x + sway, y_top + star_r + 4.0)
 
 			var r_state: String = str(results[i])
-			var fill := Color("#fff8eb")
-			var rim := Color("#cfa982")
-			if r_state == "right":
-				fill = Color("#ffd94a")
-				rim = Color("#d98f26")
-			elif r_state == "wrong":
-				fill = Color("#ffb57a")
-				rim = Color("#c97236")
-
 			var pop_mul := 1.0 + (sin(_pop_t * PI) * 0.55 if i == _pop_idx else 0.0)
 			var cur_r := star_r * pop_mul
-			if i == _pop_idx and _pop_t > 0.05:
-				draw_circle(sc, cur_r * 1.35, Color(1.0, 0.90, 0.35, _pop_t * 0.45))
-			var pts := PackedVector2Array()
-			for k in range(10):
-				var a := -PI * 0.5 + TAU * float(k) / 10.0
-				var rad := cur_r if k % 2 == 0 else cur_r * 0.48
-				pts.append(sc + Vector2(cos(a) * rad, sin(a) * rad))
-			draw_colored_polygon(pts, fill)
-			pts.append(pts[0])
-			draw_polyline(pts, rim, 2.2, true)
+
+			# Felt hanging loop & vertical twine hanger
+			var loop_top := Vector2(x, y_top)
+			var loop_bot := Vector2(sc.x, sc.y - cur_r * 0.78)
+			draw_line(loop_top, loop_bot, Color("#b08156"), 2.4, true)
+			draw_arc(Vector2(sc.x, sc.y - cur_r * 0.84), 4.0, 0.0, TAU, 14, Color("#e8d3b5"), 2.0, true)
+
+			# Warm wooden/felt bead knot on the braided cord
+			var bead_col := Color("#f2b64e") if r_state == "right" else (Color("#eb9872") if r_state == "wrong" else Color("#cfa278"))
+			draw_circle(loop_top + Vector2(0, 1.5), 4.6, Color(0.28, 0.19, 0.14, 0.22))
+			draw_circle(loop_top, 4.4, bead_col)
+			draw_circle(loop_top + Vector2(-1.1, -1.2), 1.6, Color(1.0, 0.97, 0.90, 0.75))
+
+			# Joyful pop burst aura & mini sparkle puffs
+			if i == _pop_idx and _pop_t > 0.04:
+				draw_circle(sc, cur_r * 1.48, Color(1.0, 0.89, 0.34, _pop_t * 0.42))
+				draw_arc(sc, cur_r * (1.2 + (1.0 - _pop_t) * 0.65), 0.0, TAU, 24, Color(1.0, 0.94, 0.55, _pop_t * 0.75), 2.5, true)
+				for k in range(6):
+					var ka := TAU * float(k) / 6.0 + _pop_t * 2.4
+					var kp := sc + Vector2(cos(ka), sin(ka)) * (cur_r * (1.05 + (1.0 - _pop_t) * 0.85))
+					draw_circle(kp, 3.2 * _pop_t, Color(1.0, 0.92, 0.45, _pop_t * 0.9))
+
+			# State-specific warm aura & wool-plush star texture
+			var star_sz := Vector2(cur_r * 2.15, cur_r * 2.15)
+			var dst := Rect2(sc - star_sz * 0.5, star_sz)
+			var sh_dst := Rect2(sc - star_sz * 0.5 + Vector2(0.0, 2.5), star_sz)
+
+			if r_state == "right":
+				draw_circle(sc, cur_r * 1.12, Color(1.0, 0.86, 0.32, 0.28))
+				if gold_tex:
+					draw_texture_rect(gold_tex, sh_dst, false, Color(0.26, 0.16, 0.10, 0.22))
+					draw_texture_rect(gold_tex, dst, false, Color(1.04, 1.0, 0.94, 1.0))
+				# Gentle golden stitch/sparkle glint on earned stars
+				draw_circle(sc + Vector2(-cur_r * 0.36, -cur_r * 0.36), 2.4, Color(1.0, 0.99, 0.88, 0.85))
+			elif r_state == "wrong":
+				draw_circle(sc, cur_r * 1.02, Color(0.96, 0.65, 0.48, 0.18))
+				var use_tex := cream_tex if cream_tex != null else gold_tex
+				if use_tex:
+					draw_texture_rect(use_tex, sh_dst, false, Color(0.26, 0.16, 0.10, 0.18))
+					draw_texture_rect(use_tex, dst, false, Color("#f7ab84"))
+			else:
+				var use_tex := cream_tex if cream_tex != null else gold_tex
+				if use_tex:
+					draw_texture_rect(use_tex, sh_dst, false, Color(0.26, 0.16, 0.10, 0.14))
+					draw_texture_rect(use_tex, dst, false, Color(1.0, 0.98, 0.94, 0.92))
 
 
 # ------------------------------------------------------------------------------
@@ -365,21 +446,32 @@ class FeltSpeechBubble extends Control:
 			return
 		var cy := _panel.size.y * 0.52
 		var tx := 22.0
-		# Soft drop shadow under speech tail
-		var sh_pts := PackedVector2Array([Vector2(0.0, cy + 5.0), Vector2(tx + 2.0, cy - 11.0), Vector2(tx + 2.0, cy + 16.0)])
-		draw_colored_polygon(sh_pts, Color(0.24, 0.16, 0.12, 0.14))
-		# Outer warm rim triangle
-		var rim_pts := PackedVector2Array([Vector2(0.0, cy), Vector2(tx + 3.0, cy - 15.0), Vector2(tx + 3.0, cy + 14.0)])
-		draw_colored_polygon(rim_pts, _tail_rim)
-		# Inner cream/gold wool fill blending seamlessly into the speech pill
-		var fill_pts := PackedVector2Array([Vector2(5.0, cy), Vector2(tx + 12.0, cy - 11.0), Vector2(tx + 12.0, cy + 10.0)])
-		draw_colored_polygon(fill_pts, _tail_color)
+		var sh_col := Color(0.24, 0.16, 0.12, 0.16)
+		# Soft puffy wool-cloud speech tail (layered round felt puffs, zero sharp triangles!)
+		var puffs := [
+			[Vector2(tx + 3.0, cy + 1.0), 13.5],
+			[Vector2(tx - 6.0, cy + 2.5), 9.2],
+			[Vector2(tx - 15.0, cy + 4.5), 5.6],
+		]
+		for p in puffs:
+			var pc: Vector2 = p[0]
+			var pr: float = p[1]
+			draw_circle(pc + Vector2(0.0, 3.2), pr + 2.2, sh_col)
+		for p in puffs:
+			var pc: Vector2 = p[0]
+			var pr: float = p[1]
+			draw_circle(pc + Vector2(0.0, 1.4), pr + 2.4, _tail_rim)
+		for p in puffs:
+			var pc: Vector2 = p[0]
+			var pr: float = p[1]
+			draw_circle(pc, pr, _tail_color)
+			draw_circle(pc + Vector2(-pr * 0.25, -pr * 0.28), pr * 0.46, Color(1.0, 0.995, 0.98, 0.42))
 
 	func set_prompt(txt: String, mood: String = "ask") -> void:
 		if not is_instance_valid(_lbl) or not is_instance_valid(_panel):
 			return
 		_lbl.text = txt
-		var desired_w := clampf(float(txt.length()) * 28.0 + 48.0, 260.0, 540.0)
+		var desired_w := clampf(float(txt.length()) * 31.0 + 72.0, 280.0, 580.0)
 		_lbl.custom_minimum_size.x = desired_w
 
 		if mood == "praise":
@@ -413,10 +505,13 @@ class FeltSpeechBubble extends Control:
 
 
 # ------------------------------------------------------------------------------
-# 4. HANDCRAFTED ROUNDED HONEY-WOOD PLAY TABLE (Zero Sharp HTML Rectangles!)
+# 4. HANDCRAFTED ROUNDED HONEY-WOOD PLAY TABLE (Sculpted Bevel + Quilted Felt Mat!)
 # ------------------------------------------------------------------------------
 class WoodenToyTray extends Control:
-	func _draw_rounded_rect(r: Rect2, rad: float, col: Color, filled: bool = true, width: float = 2.5) -> void:
+	func _ready() -> void:
+		material = FeltPuppets.get_plush_mat()
+
+	func _rounded_rect_pts(r: Rect2, rad: float) -> PackedVector2Array:
 		var rr := minf(rad, minf(r.size.x, r.size.y) * 0.5)
 		var pts := PackedVector2Array()
 		var corners := [
@@ -432,11 +527,10 @@ class WoodenToyTray extends Control:
 			for s in range(7):
 				var a := lerpf(a0, a1, float(s) / 6.0)
 				pts.append(cen + Vector2(cos(a) * rr, sin(a) * rr))
-		if filled:
-			draw_colored_polygon(pts, col)
-		else:
-			pts.append(pts[0])
-			draw_polyline(pts, col, width, true)
+		return pts
+
+	func _draw_rounded_rect(r: Rect2, rad: float, col: Color) -> void:
+		draw_colored_polygon(_rounded_rect_pts(r, rad), col)
 
 	func _draw() -> void:
 		var w := size.x
@@ -445,29 +539,65 @@ class WoodenToyTray extends Control:
 		var tray_y := h * 0.26
 		var tray_h := h * 0.70
 
-		# Soft rounded tabletop drop shadow
-		_draw_rounded_rect(Rect2(margin_x + 4.0, tray_y + 12.0, w - margin_x * 2.0, tray_h), 32.0, Color(0.22, 0.14, 0.09, 0.24), true)
-		# Lower curved 3D wooden thickness lip
-		_draw_rounded_rect(Rect2(margin_x, tray_y + 9.0, w - margin_x * 2.0, tray_h - 4.0), 30.0, Color("#a56c3b"), true)
-		# Main warm honey-wood tabletop with rounded wooden corners
+		# Soft multi-layer warm feathered cocoa tabletop shadow
+		for sh_i in range(3):
+			var pad := float(sh_i) * 5.0
+			var al := 0.11 - float(sh_i) * 0.028
+			_draw_rounded_rect(Rect2(margin_x - pad + 2.0, tray_y + 11.0 + float(sh_i) * 3.0, w - (margin_x - pad) * 2.0, tray_h + pad * 0.5), 34.0 + pad, Color(0.32, 0.19, 0.10, al))
+		# Lower curved 3D wooden thickness lip + darker underside
+		_draw_rounded_rect(Rect2(margin_x, tray_y + 10.0, w - margin_x * 2.0, tray_h - 4.0), 30.0, Color("#9a6031"))
+		# Main warm honey-wood tabletop with rounded wooden corners + sculpted bevel
 		var top_r := Rect2(margin_x, tray_y, w - margin_x * 2.0, tray_h - 11.0)
-		_draw_rounded_rect(top_r, 30.0, Color("#d9a166"), true)
-		# Subtle warm wood highlight along top bevel
-		draw_line(Vector2(margin_x + 36.0, tray_y + 5.0), Vector2(w - margin_x - 36.0, tray_y + 5.0), Color(1.0, 0.92, 0.78, 0.45), 3.0, true)
+		_draw_rounded_rect(top_r, 30.0, Color("#d4985a"))
+		_draw_rounded_rect(Rect2(top_r.position + Vector2(3, 2), top_r.size - Vector2(6, 7)), 27.0, Color("#dfa76c"))
+		# Top-left studio bevel highlight & warm wood-grain ribbons
+		draw_line(Vector2(margin_x + 38.0, tray_y + 5.5), Vector2(w - margin_x - 38.0, tray_y + 5.5), Color(1.0, 0.94, 0.80, 0.50), 3.2, true)
+		for gi in range(4):
+			var gy := tray_y + 14.0 + float(gi) * (tray_h * 0.20)
+			if gy > top_r.end.y - 10.0:
+				continue
+			var g_pts := PackedVector2Array()
+			for s in range(18):
+				var t := float(s) / 17.0
+				var gx := lerpf(margin_x + 28.0, w - margin_x - 28.0, t)
+				g_pts.append(Vector2(gx, gy + sin(t * PI * 2.5 + float(gi) * 1.4) * 2.5))
+			draw_polyline(g_pts, Color("#b97b42", 0.20), 2.0, true)
 
-		# Recessed plush cream wool-felt mat inlaid inside the wooden table
+		# Soft recessed inner shadow around the felt mat cutout
 		var mat_r := Rect2(margin_x + 18.0, tray_y + 13.0, w - (margin_x + 18.0) * 2.0, tray_h - 36.0)
-		_draw_rounded_rect(mat_r, 22.0, Color("#f9f0df"), true)
-		# Cozy stitched embroidery border around felt mat
-		var stitch_r := Rect2(mat_r.position + Vector2(7, 7), mat_r.size - Vector2(14, 14))
-		_draw_rounded_rect(stitch_r, 17.0, Color("#d7b892"), false, 2.2)
+		_draw_rounded_rect(Rect2(mat_r.position - Vector2(2, 2), mat_r.size + Vector2(4, 5)), 24.0, Color("#b57c48"))
+		_draw_rounded_rect(Rect2(mat_r.position + Vector2(0, 2), mat_r.size), 22.0, Color("#d4b48f"))
+		# Puffy quilted cream wool-felt inlay mat + soft center dome highlight
+		_draw_rounded_rect(mat_r, 22.0, Color("#f7ebd6"))
+		_draw_rounded_rect(Rect2(mat_r.position + Vector2(6, 5), mat_r.size - Vector2(18, 16)), 18.0, Color("#fff8eb", 0.72))
+		# Subtle quilted diamond stitch dimples across the felt inlay
+		var q_cols := Color("#e5d0b1", 0.42)
+		var step_x := 64.0
+		var step_y := 46.0
+		var y_cur := mat_r.position.y + 24.0
+		var row_i := 0
+		while y_cur < mat_r.end.y - 18.0:
+			var x_cur := mat_r.position.x + 28.0 + (step_x * 0.5 if row_i % 2 == 1 else 0.0)
+			while x_cur < mat_r.end.x - 24.0:
+				draw_circle(Vector2(x_cur, y_cur), 2.1, q_cols)
+				x_cur += step_x
+			y_cur += step_y
+			row_i += 1
+		# Cozy chunky two-tone yarn stitch border around felt mat
+		var stitch_r := Rect2(mat_r.position + Vector2(8, 8), mat_r.size - Vector2(16, 16))
+		var stitch_pts := _rounded_rect_pts(stitch_r, 16.0)
+		UIFactory.draw_dashed_yarn_loop(self, stitch_pts, Color("#cca67d"), 8.5, 6.0, 2.4, true)
 
-		# Rounded wooden side carry handles with soft brass shine
+		# Domed wood & cream-felt side knobs
 		for side_x in [margin_x + 2.0, w - margin_x - 2.0]:
 			var hy := tray_y + tray_h * 0.44
-			draw_circle(Vector2(side_x, hy + 3.0), 15.0, Color("#8f5a2e"))
-			draw_circle(Vector2(side_x, hy), 14.0, Color("#c98a50"))
-			draw_circle(Vector2(side_x - 3.0, hy - 4.0), 4.0, Color(1.0, 0.92, 0.78, 0.55))
+			var kc := Vector2(side_x, hy)
+			draw_circle(kc + Vector2(0, 4.5), 16.5, Color(0.28, 0.19, 0.14, 0.24))
+			draw_circle(kc + Vector2(0, 2.5), 15.5, Color("#8f592c"))
+			draw_circle(kc, 15.0, Color("#ce8e52"))
+			draw_circle(kc + Vector2(-2.5, -3.5), 9.5, Color("#e8b47b", 0.65))
+			draw_circle(kc, 6.2, Color("#f7ebd6"))
+			draw_circle(kc + Vector2(-1.5, -1.5), 2.4, Color("#fffaf2", 0.85))
 
 
 # ------------------------------------------------------------------------------
@@ -516,6 +646,8 @@ class DraggableFeltToy extends Control:
 
 		_shadow = FeltPuppets.GroundShadow.new()
 		_shadow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_shadow.configure(0.89, 0.78, 0.23)
+		_shadow.set_surface_tone("wood")
 		_shadow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_shadow)
 
@@ -678,13 +810,14 @@ class DraggableFeltToy extends Control:
 		_bob_time += delta
 		var target_lift := -12.0 if (_hovered and not locked) else 0.0
 		_hover_lift = lerpf(_hover_lift, target_lift, clampf(delta * 12.0, 0.0, 1.0))
+		var hint_hop := 0.0
 		if not _dragging and not _pressed:
-			var hint_hop := -absf(sin(_bob_time * 5.2)) * 10.0 if _hint_level > 0 else 0.0
+			hint_hop = -absf(sin(_bob_time * 5.2)) * 10.0 if _hint_level > 0 else 0.0
 			_visual_wrap.position.y = sin(_bob_time * 2.4 + _bob_phase) * 3.5 + _hover_lift + hint_hop
 		if is_instance_valid(_shadow):
-			var sh_sc := 0.55 if _dragging else (0.86 if _hovered else 1.0)
-			_shadow.set("shadow_scale", sh_sc)
-			_shadow.queue_redraw()
+			var lift_amt := 0.85 if _dragging else clampf((-_hover_lift - hint_hop) / 24.0, 0.0, 0.75)
+			var sh_sc := 0.72 if _dragging else (0.94 if _hovered else 1.0)
+			_shadow.set_dynamic(sh_sc, lift_amt)
 
 
 class ToySpotlightMat extends Control:
@@ -705,17 +838,32 @@ class ToySpotlightMat extends Control:
 			return
 		var cx := size.x * 0.5
 		var cy := size.y * 0.86
-		var pulse := 1.0 + sin(_t * 6.5) * 0.07
-		var rx := size.x * 0.42 * pulse
-		var ry := size.y * 0.13 * pulse
+		var pulse := 1.0 + sin(_t * 6.5) * 0.065
+		var rx := size.x * 0.43 * pulse
+		var ry := size.y * 0.14 * pulse
 		var col := Color("#ffd23f") if hint_mode else Color("#ffbe55")
-		var pts := PackedVector2Array()
-		for i in range(28):
-			var a := TAU * float(i) / 28.0
-			pts.append(Vector2(cx + cos(a) * rx, cy + sin(a) * ry))
-		draw_colored_polygon(pts, Color(col.r, col.g, col.b, 0.34 * _alpha))
-		pts.append(pts[0])
-		draw_polyline(pts, Color(col.r, col.g, col.b, 0.88 * _alpha), 3.0, true)
+
+		# Soft multi-ring feathered wool glow
+		for ring in [
+			[1.16, 0.10],
+			[1.00, 0.18],
+			[0.80, 0.24],
+		]:
+			var scale_r: float = ring[0]
+			var ring_a: float = ring[1]
+			var g_pts := PackedVector2Array()
+			for i in range(28):
+				var a := TAU * float(i) / 28.0
+				g_pts.append(Vector2(cx + cos(a) * rx * scale_r, cy + sin(a) * ry * scale_r))
+			draw_colored_polygon(g_pts, Color(col.r, col.g, col.b, ring_a * _alpha))
+
+		# Chunky dashed embroidery yarn stitches around the felt spotlight mat
+		var st_pts := PackedVector2Array()
+		for i in range(32):
+			var a := TAU * float(i) / 32.0
+			st_pts.append(Vector2(cx + cos(a) * rx * 0.96, cy + sin(a) * ry * 0.96))
+		var yarn := Color(col.lightened(0.18).r, col.lightened(0.18).g, col.lightened(0.18).b, 0.88 * _alpha)
+		UIFactory.draw_dashed_yarn_loop(self, st_pts, yarn, 7.5, 5.5, 2.5, true)
 
 
 class GuideStarPointer extends Control:
@@ -728,21 +876,33 @@ class GuideStarPointer extends Control:
 
 	func _draw() -> void:
 		var cx := size.x * 0.5
-		var cy := size.y * 0.5 + sin(_t * 7.5) * 7.0
-		# Cute bouncing golden wool star + downward pointer!
-		var glow_r := 21.0 + sin(_t * 7.5) * 2.5
-		draw_circle(Vector2(cx, cy), glow_r, Color(1.0, 0.88, 0.30, 0.32))
-		var pts := PackedVector2Array()
-		for i in range(10):
-			var a := -PI * 0.5 + TAU * float(i) / 10.0
-			var rad := 16.0 if i % 2 == 0 else 7.8
-			pts.append(Vector2(cx + cos(a) * rad, cy + sin(a) * rad))
-		draw_colored_polygon(pts, Color("#ffe04d"))
-		pts.append(pts[0])
-		draw_polyline(pts, Color("#d9821e"), 2.4, true)
-		# Small rounded triangle pointing down at the toy
-		var tri := PackedVector2Array([Vector2(cx - 8, cy + 16), Vector2(cx + 8, cy + 16), Vector2(cx, cy + 26)])
-		draw_colored_polygon(tri, Color("#f29d35"))
+		var cy := size.y * 0.46 + sin(_t * 7.5) * 6.5
+		var glow_r := 22.0 + sin(_t * 7.5) * 2.5
+
+		# Soft warm golden halo
+		draw_circle(Vector2(cx, cy), glow_r, Color(1.0, 0.88, 0.30, 0.22))
+		draw_circle(Vector2(cx, cy), glow_r * 0.72, Color(1.0, 0.94, 0.55, 0.28))
+
+		# Soft rounded stitched felt teardrop/finger-cushion pointer below star (zero sharp triangles!)
+		var raw_drop := PackedVector2Array([
+			Vector2(cx - 10.5, cy + 7.0),
+			Vector2(cx + 10.5, cy + 7.0),
+			Vector2(cx + 2.5, cy + 27.0),
+			Vector2(cx - 2.5, cy + 27.0),
+		])
+		var drop_pts := UIFactory.ShapeCanvas.round_polygon(raw_drop, 4.5, 5)
+		var drop_back := UIFactory.ShapeCanvas.offset_polygon(drop_pts, 2.4, Vector2(cx, cy + 16.0))
+		draw_colored_polygon(UIFactory.ShapeCanvas.shift_polygon(drop_back, Vector2(0, 2.0)), Color(0.28, 0.19, 0.14, 0.20))
+		draw_colored_polygon(drop_back, Color("#fff7e8"))
+		draw_colored_polygon(drop_pts, Color("#f29d35"))
+		draw_circle(Vector2(cx - 2.0, cy + 14.0), 4.0, Color("#ffc36b", 0.55))
+
+		# Puffy wool-plush star from assets/felt/ui/star.png
+		var star_tex := UIFactory.load_tex("res://assets/felt/ui/star.png")
+		if star_tex:
+			var ssz := Vector2(34.0, 34.0)
+			draw_texture_rect(star_tex, Rect2(Vector2(cx, cy) - ssz * 0.5 + Vector2(0, 2.5), ssz), false, Color(0.26, 0.16, 0.10, 0.20))
+			draw_texture_rect(star_tex, Rect2(Vector2(cx, cy) - ssz * 0.5, ssz), false, Color.WHITE)
 
 
 # ------------------------------------------------------------------------------
@@ -829,7 +989,7 @@ class FeltRecordPlayer extends Control:
 		_btn.offset_right = -18
 		_btn.offset_bottom = -16
 		UIFactory.style_button(_btn, UIFactory.COL_GREEN, 34, UIFactory.COL_GREEN_DEEP, 22, 5, true)
-		_btn.text = "▶"
+		UIFactory.set_button_felt_icon(_btn, "play", 28)
 		_btn.pressed.connect(func(): toggle_play_pressed.emit())
 		add_child(_btn)
 
@@ -838,8 +998,8 @@ class FeltRecordPlayer extends Control:
 		disc_color = col
 		song_title = title
 		if is_instance_valid(_btn):
-			_btn.text = "■" if playing else "▶"
 			UIFactory.style_button(_btn, UIFactory.COL_PINK if playing else UIFactory.COL_GREEN, 34, Color(0, 0, 0, 0), 22, 5, true)
+			UIFactory.set_button_felt_icon(_btn, "stop" if playing else "play", 26)
 		queue_redraw()
 
 	func _process(delta: float) -> void:
@@ -850,50 +1010,107 @@ class FeltRecordPlayer extends Control:
 			_arm_t = maxf(0.0, _arm_t - delta * 4.5)
 		queue_redraw()
 
+	func _rounded_rect_pts(r: Rect2, rad: float) -> PackedVector2Array:
+		var rr := minf(rad, minf(r.size.x, r.size.y) * 0.5)
+		var pts := PackedVector2Array()
+		var corners := [
+			[Vector2(r.end.x - rr, r.position.y + rr), -PI * 0.5, 0.0],
+			[Vector2(r.end.x - rr, r.end.y - rr), 0.0, PI * 0.5],
+			[Vector2(r.position.x + rr, r.end.y - rr), PI * 0.5, PI],
+			[Vector2(r.position.x + rr, r.position.y + rr), PI, PI * 1.5],
+		]
+		for c in corners:
+			var cen: Vector2 = c[0]
+			var a0: float = c[1]
+			var a1: float = c[2]
+			for s in range(7):
+				var a := lerpf(a0, a1, float(s) / 6.0)
+				pts.append(cen + Vector2(cos(a) * rr, sin(a) * rr))
+		return pts
+
+	func _draw_rounded_rect(r: Rect2, rad: float, col: Color) -> void:
+		draw_colored_polygon(_rounded_rect_pts(r, rad), col)
+
 	func _draw() -> void:
 		var w := size.x
 		var h := size.y
-		# Soft tabletop shadow
-		draw_rect(Rect2(14, 18, w - 20, h - 18), Color(0.24, 0.16, 0.12, 0.24), true)
-		# Warm honey-wood turntable cabinet
-		draw_rect(Rect2(8, 12, w - 16, h - 16), Color("#b07846"), true)
-		draw_rect(Rect2(8, 6, w - 16, h - 22), Color("#dda56b"), true)
-		# Cream wool-felt top deck inlaid
-		draw_rect(Rect2(20, 18, w - 40, h - 44), Color("#fdf3e1"), true)
-		draw_rect(Rect2(26, 24, w - 52, h - 56), Color("#d6b58f"), false, 2.2)
+		# 1. Soft warm feathered cocoa floor shadow beneath record player (rounded, zero draw_rect!)
+		for sh_i in range(4):
+			var pad := float(sh_i) * 4.5
+			var al := 0.10 - float(sh_i) * 0.02
+			_draw_rounded_rect(Rect2(10.0 - pad, 14.0 + float(sh_i) * 2.5, w - 20.0 + pad * 2.0, h - 14.0 + pad * 0.5), 28.0 + pad, Color(0.32, 0.19, 0.10, al))
 
-		# Spinning yarn vinyl disc on left-center of deck!
+		# 2. Rounded stuffed honey-wood turntable cabinet + 3D lower lip + top bevel highlight
+		_draw_rounded_rect(Rect2(8, 12, w - 16, h - 16), 26.0, Color("#a86f3d"))
+		_draw_rounded_rect(Rect2(8, 6, w - 16, h - 22), 26.0, Color("#da9f64"))
+		_draw_rounded_rect(Rect2(12, 8, w - 24, h - 28), 23.0, Color("#e4ad74"))
+		draw_line(Vector2(34.0, 11.0), Vector2(w - 34.0, 11.0), Color(1.0, 0.94, 0.80, 0.48), 3.0, true)
+
+		# 3. Recessed quilted cream wool-felt top deck + chunky yarn stitches
+		var deck_r := Rect2(20, 18, w - 40, h - 44)
+		_draw_rounded_rect(Rect2(deck_r.position - Vector2(2, 2), deck_r.size + Vector2(4, 4)), 20.0, Color("#b9814d"))
+		_draw_rounded_rect(deck_r, 18.0, Color("#faeed9"))
+		_draw_rounded_rect(Rect2(deck_r.position + Vector2(4, 4), deck_r.size - Vector2(12, 12)), 15.0, Color("#fff8ec", 0.72))
+		var st_pts := _rounded_rect_pts(Rect2(deck_r.position + Vector2(7, 7), deck_r.size - Vector2(14, 14)), 13.0)
+		UIFactory.draw_dashed_yarn_loop(self, st_pts, Color("#cca67d"), 7.0, 5.5, 2.1, true)
+
+		# 4. Spinning wound-yarn vinyl disc on left-center of deck!
 		var dc := Vector2(w * 0.40, h * 0.48)
 		var dr := minf(w * 0.29, h * 0.36)
-		draw_circle(dc + Vector2(2, 4), dr * 1.03, Color(0.24, 0.16, 0.12, 0.20))
+		draw_circle(dc + Vector2(2, 4), dr * 1.04, Color(0.24, 0.16, 0.12, 0.22))
+		draw_circle(dc + Vector2(0, 2.0), dr, disc_color.darkened(0.22))
 		draw_circle(dc, dr, disc_color)
-		# Yarn groove rings spinning!
-		for g in [0.84, 0.66, 0.48]:
-			draw_arc(dc, dr * g, _angle, _angle + PI * 1.35, 28, disc_color.lightened(0.22), 2.5, true)
-			draw_arc(dc, dr * g, _angle + PI * 1.5, _angle + PI * 1.9, 12, disc_color.darkened(0.18), 2.2, true)
-		# Cream stitched center label + spindle
-		draw_circle(dc, dr * 0.34, Color("#fff7e6"))
-		draw_arc(dc, dr * 0.28, 0, TAU, 24, disc_color.darkened(0.25), 2.0, true)
+		draw_circle(dc + Vector2(-dr * 0.12, -dr * 0.14), dr * 0.78, disc_color.lightened(0.12))
+		# Wound-yarn groove rings spinning!
+		for g in [0.86, 0.70, 0.54]:
+			draw_arc(dc, dr * g, _angle, _angle + PI * 1.30, 28, disc_color.lightened(0.25), 2.8, true)
+			draw_arc(dc, dr * g, _angle + PI * 1.45, _angle + PI * 1.92, 12, disc_color.darkened(0.20), 2.2, true)
+		# Cream stitched center label + domed spindle
+		draw_circle(dc, dr * 0.35, Color("#fff7e6"))
+		var lbl_st := PackedVector2Array()
+		for i in range(20):
+			var a := TAU * float(i) / 20.0
+			lbl_st.append(dc + Vector2(cos(a), sin(a)) * (dr * 0.27))
+		UIFactory.draw_dashed_yarn_loop(self, lbl_st, disc_color.darkened(0.24), 4.5, 4.0, 1.8, true)
+		draw_circle(dc + Vector2(0, 1.5), 6.2, Color(0.28, 0.19, 0.14, 0.22))
 		draw_circle(dc, 6.0, Color("#5b3b2e"))
+		draw_circle(dc + Vector2(-1.6, -1.6), 2.2, Color("#966f5d", 0.75))
 
-		# Wooden tonearm swinging smoothly onto the spinning record
+		# 5. Soft rounded plush speaker grille pad + pulsing wool button dots
+		var sc := Vector2(w * 0.80, h * 0.48)
+		var spk_r := Rect2(sc.x - 26.0, sc.y - 24.0, 52.0, 48.0)
+		_draw_rounded_rect(Rect2(spk_r.position + Vector2(0, 1.5), spk_r.size), 14.0, Color("#e4cfb2"))
+		_draw_rounded_rect(spk_r, 14.0, Color("#f2e3cc"))
+		var pulse := 1.0 + (sin(_angle * 3.0) * 0.16 if is_playing else 0.0)
+		for row in range(-1, 2):
+			for col in range(-1, 2):
+				var dp := sc + Vector2(float(col) * 13.5, float(row) * 11.5)
+				var dot_r := 3.8 * pulse
+				draw_circle(dp + Vector2(0, 1.2), dot_r, Color(0.32, 0.20, 0.12, 0.22))
+				draw_circle(dp, dot_r, Color("#c49a70"))
+				draw_circle(dp + Vector2(-1.0, -1.0), dot_r * 0.36, Color("#f7e5cc", 0.8))
+
+		# 6. Sculpted rounded needle-felted tonearm with shadow swinging onto record
 		var pivot := Vector2(w * 0.78, h * 0.26)
 		var arm_ang := lerpf(0.22, 0.72, _arm_t)
 		var tip := pivot + Vector2(-sin(arm_ang), cos(arm_ang)) * (dr * 1.05)
-		draw_circle(pivot, 14.0, Color("#b8804c"))
-		draw_line(pivot, tip, Color("#6e4c36"), 6.0, true)
-		draw_circle(tip, 8.0, Color("#ef7c72"))
+		var sh_off := Vector2(2.0, 4.0)
+		draw_circle(pivot + sh_off, 14.5, Color(0.28, 0.19, 0.14, 0.22))
+		draw_line(pivot + sh_off, tip + sh_off, Color(0.28, 0.19, 0.14, 0.20), 8.0, true)
+		draw_circle(tip + sh_off, 9.5, Color(0.28, 0.19, 0.14, 0.22))
 
-		# Speaker grille dots on right side (pulses gently when playing!)
-		var pulse := 1.0 + (sin(_angle * 3.0) * 0.16 if is_playing else 0.0)
-		var sc := Vector2(w * 0.80, h * 0.48)
-		for row in range(-1, 2):
-			for col in range(-1, 2):
-				draw_circle(sc + Vector2(float(col) * 14.0, float(row) * 12.0), 3.6 * pulse, Color("#c7a27c"))
+		draw_circle(pivot, 14.5, Color("#b07642"))
+		draw_circle(pivot, 11.0, Color("#d49a62"))
+		draw_circle(pivot + Vector2(-2.5, -2.5), 4.2, Color("#f5d7b3", 0.65))
+		draw_line(pivot, tip, Color("#6e4c36"), 7.2, true)
+		draw_line(pivot + Vector2(-1.0, -1.0), tip + Vector2(-1.0, -1.0), Color("#9d755a", 0.65), 2.4, true)
+		draw_circle(tip, 9.2, Color("#d6655c"))
+		draw_circle(tip + Vector2(-1.2, -1.5), 7.6, Color("#f28b82"))
+		draw_circle(tip + Vector2(-2.5, -3.0), 3.0, Color("#ffd1cb", 0.75))
 
 
 # ------------------------------------------------------------------------------
-# 8. COLORFUL YARN VINYL DISC BUTTON (Song Crate Item!)
+# 8. COLORFUL YARN VINYL DISC BUTTON (Wound-Yarn Texture + Plush Lock!)
 # ------------------------------------------------------------------------------
 class YarnDiscButton extends Button:
 	var disc_color: Color = Color("#ff9eb5")
@@ -904,11 +1121,20 @@ class YarnDiscButton extends Button:
 	func _ready() -> void:
 		custom_minimum_size = Vector2(138, 148)
 		flat = true
+		material = FeltPuppets.get_plush_mat()
 		add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 		add_theme_stylebox_override("hover", StyleBoxEmpty.new())
 		add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
 		add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		mouse_entered.connect(func():
+			pivot_offset = Vector2(size.x * 0.5, 56.0)
+			create_tween().tween_property(self, "scale", Vector2(1.10, 1.10), 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		)
+		mouse_exited.connect(func():
+			pivot_offset = Vector2(size.x * 0.5, 56.0)
+			create_tween().tween_property(self, "scale", Vector2.ONE, 0.15).set_trans(Tween.TRANS_SINE)
+		)
 
 		var lbl := UIFactory.make_label(title_str, 15, UIFactory.COL_INK if unlocked else UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER, true, true)
 		lbl.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -917,21 +1143,290 @@ class YarnDiscButton extends Button:
 		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(lbl)
 
+		if not unlocked:
+			var lock_icon := UIFactory.make_tex_rect("res://assets/felt/ui/lock.png", Vector2(36, 36))
+			lock_icon.size = Vector2(36, 36)
+			lock_icon.position = Vector2(138.0 * 0.5 - 18.0, 56.0 - 18.0)
+			add_child(lock_icon)
+
 	func _draw() -> void:
 		var cx := size.x * 0.5
 		var cy := 56.0
 		var r := 48.0
+		var c := Vector2(cx, cy)
 		if is_current:
-			draw_circle(Vector2(cx, cy), r + 7.0, Color(1.0, 0.84, 0.25, 0.85))
-		draw_circle(Vector2(cx, cy + 4.0), r, Color(0.24, 0.16, 0.12, 0.22))
-		var base := disc_color if unlocked else Color("#cfc5b8")
-		draw_circle(Vector2(cx, cy), r, base)
-		draw_arc(Vector2(cx, cy), r * 0.78, 0, TAU, 32, base.lightened(0.22), 2.4, true)
-		draw_arc(Vector2(cx, cy), r * 0.56, 0, TAU, 28, base.darkened(0.18), 2.0, true)
-		draw_circle(Vector2(cx, cy), r * 0.34, Color("#fff8ec"))
+			draw_circle(c, r + 7.5, Color(1.0, 0.84, 0.25, 0.45))
+			var halo_pts := PackedVector2Array()
+			for i in range(28):
+				var a := TAU * float(i) / 28.0
+				halo_pts.append(c + Vector2(cos(a), sin(a)) * (r + 4.5))
+			UIFactory.draw_dashed_yarn_loop(self, halo_pts, Color("#f7be38"), 7.0, 5.0, 2.8, true)
+		# Soft warm feathered vinyl shadow
+		for si in range(3):
+			draw_circle(Vector2(cx, cy + 5.0 + float(si) * 2.0), r + float(si) * 3.0, Color(0.32, 0.19, 0.10, 0.10 - float(si) * 0.025))
+		var base := disc_color if unlocked else Color("#d2c6b8")
+		draw_circle(c + Vector2(0, 2.0), r, base.darkened(0.20))
+		draw_circle(c, r, base)
+		# Top-left studio wool highlight
+		draw_circle(c + Vector2(-r * 0.14, -r * 0.16), r * 0.78, Color(base.lightened(0.14).r, base.lightened(0.14).g, base.lightened(0.14).b, 0.55))
+		# Concentric wound-yarn highlight & groove texture
+		for ring in [0.85, 0.71, 0.57, 0.44]:
+			draw_arc(c, r * ring, -PI * 0.85, PI * 0.15, 22, base.lightened(0.24), 2.5, true)
+			draw_arc(c, r * ring, PI * 0.20, PI * 1.10, 20, base.darkened(0.18), 2.1, true)
+		# Cream stitched center label
+		draw_circle(c, r * 0.35, Color("#fff8ec"))
+		var lbl_pts := PackedVector2Array()
+		for i in range(20):
+			var a := TAU * float(i) / 20.0
+			lbl_pts.append(c + Vector2(cos(a), sin(a)) * (r * 0.29))
+		UIFactory.draw_dashed_yarn_loop(self, lbl_pts, base.darkened(0.22), 4.0, 3.5, 1.7, true)
 		if unlocked:
-			draw_circle(Vector2(cx, cy), 6.0, Color("#5b3b2e"))
+			draw_circle(c + Vector2(0, 1.5), 6.2, Color(0.28, 0.19, 0.14, 0.22))
+			draw_circle(c, 6.0, Color("#5b3b2e"))
+			draw_circle(c + Vector2(-1.6, -1.6), 2.2, Color("#966f5d", 0.75))
+
+
+# ------------------------------------------------------------------------------
+# 9. STITCHED WOOL-FELT MEMORY MATCH CARD (2 / 3 / 6 Pair Responsive Cushions!)
+# ------------------------------------------------------------------------------
+class FeltMemoryCard extends Control:
+	signal card_tapped(idx: int)
+
+	var card_index: int = 0
+	var item_data: Dictionary = {}
+	var flipped: bool = false
+	var matched: bool = false
+	var label_text: String = ""
+	var pair_count: int = 2
+	var surface_tone: String = "grass"
+
+	var _shadow: FeltPuppets.GroundShadow
+	var _match_halo: Control
+	var _card_pivot: Control
+	var _back_face: PanelContainer
+	var _front_face: PanelContainer
+	var _btn: Button
+	var _flip_tween: Tween
+	var _action_tween: Tween
+	var _hovered: bool = false
+
+	static func size_for_pairs(pairs: int) -> Vector2:
+		if pairs <= 2:
+			return Vector2(176, 168)
+		if pairs <= 3:
+			return Vector2(166, 156)
+		return Vector2(146, 126)
+
+	func setup(p_index: int, p_item: Dictionary, p_label: String = "", p_pair_count: int = 2, p_surface_tone: String = "grass") -> void:
+		card_index = p_index
+		item_data = p_item
+		label_text = p_label
+		pair_count = p_pair_count
+		surface_tone = p_surface_tone
+		custom_minimum_size = size_for_pairs(pair_count)
+		if is_inside_tree():
+			_rebuild_card()
+
+	func _ready() -> void:
+		if custom_minimum_size == Vector2.ZERO:
+			custom_minimum_size = size_for_pairs(pair_count)
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		resized.connect(_sync_pivot)
+		_rebuild_card()
+
+	func _sync_pivot() -> void:
+		if is_instance_valid(_card_pivot):
+			_card_pivot.pivot_offset = _card_pivot.size * 0.5
+
+	func _rebuild_card() -> void:
+		for ch in get_children():
+			ch.queue_free()
+
+		var is_compact := pair_count >= 6 or custom_minimum_size.y <= 134.0
+		var is_medium := not is_compact and (pair_count >= 3 or custom_minimum_size.y <= 160.0)
+		var star_sz := 48 if is_compact else (60 if is_medium else 68)
+		var art_sz := 64 if is_compact else (80 if is_medium else 88)
+		var font_sz := 15 if is_compact else (17 if is_medium else 18)
+
+		_shadow = FeltPuppets.GroundShadow.new()
+		_shadow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_shadow.configure(0.92, 0.80, 0.20)
+		_shadow.set_surface_tone(surface_tone)
+		_shadow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_shadow)
+
+		_match_halo = _MemoryMatchHalo.new()
+		_match_halo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_match_halo.visible = matched
+		_match_halo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_match_halo)
+
+		_card_pivot = Control.new()
+		_card_pivot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_card_pivot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_card_pivot)
+
+		# Face-down pastel wool-felt cushion with cream stitched seam & centered felt star
+		_back_face = PanelContainer.new()
+		_back_face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_back_face.offset_bottom = -8
+		_back_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_back_face.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fce6b4"), 24, 3, Color("#e2b36b"), 6, 10, 10, 5))
+		UIFactory.add_stitch_to_panel(_back_face, Color("#f7d89c"), 24)
+		var back_cc := CenterContainer.new()
+		back_cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var star_path: String = UIFactory.resolve_felt_path("res://assets/ui/star.svg")["path"]
+		back_cc.add_child(UIFactory.make_tex_rect(star_path, Vector2(star_sz, star_sz), true, 3.2))
+		_back_face.add_child(back_cc)
+		_card_pivot.add_child(_back_face)
+
+		# Face-up cream pillow cushion with warm gold/orange stitched rim + wool-felt item + clean label
+		_front_face = PanelContainer.new()
+		_front_face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_front_face.offset_bottom = -8
+		_front_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_apply_front_style()
+
+		var vb := VBoxContainer.new()
+		vb.alignment = BoxContainer.ALIGNMENT_CENTER
+		vb.add_theme_constant_override("separation", 2 if is_compact else 4)
+		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_front_face.add_child(vb)
+
+		var art_cc := CenterContainer.new()
+		art_cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		art_cc.add_child(UIFactory.make_item_visual(item_data, art_sz, 4.2))
+		vb.add_child(art_cc)
+
+		var txt := label_text if label_text != "" else str(item_data.get("en", ""))
+		if txt != "":
+			var lbl := UIFactory.make_label(txt, font_sz, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, false)
+			lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			vb.add_child(lbl)
+
+		_card_pivot.add_child(_front_face)
+
+		_btn = Button.new()
+		_btn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_btn.flat = true
+		_btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+		_btn.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+		_btn.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
+		_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		_btn.mouse_entered.connect(func():
+			_hovered = true
+			if not flipped and not matched and is_instance_valid(_card_pivot):
+				_sync_pivot()
+				create_tween().tween_property(_card_pivot, "scale", Vector2(1.05, 1.05), 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+				if is_instance_valid(_shadow):
+					_shadow.set_dynamic(1.04, 0.20)
+		)
+		_btn.mouse_exited.connect(func():
+			_hovered = false
+			if not flipped and not matched and is_instance_valid(_card_pivot):
+				_sync_pivot()
+				create_tween().tween_property(_card_pivot, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_SINE)
+				if is_instance_valid(_shadow):
+					_shadow.set_dynamic(1.0, 0.0)
+		)
+		_btn.pressed.connect(func():
+			card_tapped.emit(card_index)
+		)
+		add_child(_btn)
+
+		_sync_faces()
+		call_deferred("_sync_pivot")
+
+	func _apply_front_style() -> void:
+		if not is_instance_valid(_front_face):
+			return
+		if matched:
+			_front_face.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#f1fce9"), 24, 4, Color("#56b870"), 6, 10, 8, 5))
+			UIFactory.add_stitch_to_panel(_front_face, Color("#cfeec0"), 24)
 		else:
-			# Little golden ribbon bow lock
-			draw_rect(Rect2(cx - 10, cy - 6, 20, 15), Color("#e3ae4b"), true)
-			draw_arc(Vector2(cx, cy - 6), 6.5, PI, TAU, 14, Color("#b88228"), 3.0, true)
+			_front_face.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fffaf0"), 24, 3, Color("#f0ad4e"), 6, 10, 8, 5))
+			UIFactory.add_stitch_to_panel(_front_face, Color("#f4e2c2"), 24)
+
+	func _sync_faces() -> void:
+		var show_front := flipped or matched
+		if is_instance_valid(_back_face):
+			_back_face.visible = not show_front
+		if is_instance_valid(_front_face):
+			_front_face.visible = show_front
+		if is_instance_valid(_match_halo):
+			_match_halo.visible = matched
+
+	func set_flipped(val: bool, animate: bool = true) -> void:
+		flipped = val
+		if not is_inside_tree() or not animate or not is_instance_valid(_card_pivot):
+			_sync_faces()
+			if is_instance_valid(_card_pivot):
+				_card_pivot.scale = Vector2.ONE
+				_card_pivot.rotation_degrees = 0.0
+			return
+		if _flip_tween and _flip_tween.is_valid():
+			_flip_tween.kill()
+		_sync_pivot()
+		_flip_tween = create_tween()
+		_flip_tween.tween_property(_card_pivot, "scale:x", 0.05, 0.11).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		_flip_tween.tween_callback(_sync_faces)
+		_flip_tween.tween_property(_card_pivot, "scale:x", 1.0, 0.11).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+	func set_matched(val: bool) -> void:
+		matched = val
+		_apply_front_style()
+		_sync_faces()
+		if matched and is_inside_tree() and is_instance_valid(_card_pivot):
+			if _action_tween and _action_tween.is_valid():
+				_action_tween.kill()
+			_sync_pivot()
+			_card_pivot.rotation_degrees = 0.0
+			_action_tween = create_tween()
+			_action_tween.tween_property(_card_pivot, "scale", Vector2(1.16, 1.16), 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			_action_tween.tween_property(_card_pivot, "scale", Vector2(0.96, 0.96), 0.09).set_trans(Tween.TRANS_SINE)
+			_action_tween.tween_property(_card_pivot, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+
+	func play_mismatch_wobble() -> void:
+		if not is_inside_tree() or not is_instance_valid(_card_pivot):
+			return
+		if _action_tween and _action_tween.is_valid():
+			_action_tween.kill()
+		_sync_pivot()
+		_action_tween = create_tween()
+		_action_tween.tween_property(_card_pivot, "scale", Vector2(1.09, 0.91), 0.07).set_trans(Tween.TRANS_QUAD)
+		_action_tween.parallel().tween_property(_card_pivot, "rotation_degrees", -7.5, 0.07)
+		_action_tween.tween_property(_card_pivot, "scale", Vector2(0.94, 1.07), 0.08).set_trans(Tween.TRANS_SINE)
+		_action_tween.parallel().tween_property(_card_pivot, "rotation_degrees", 7.5, 0.08)
+		_action_tween.tween_property(_card_pivot, "scale", Vector2(1.03, 0.97), 0.07).set_trans(Tween.TRANS_SINE)
+		_action_tween.parallel().tween_property(_card_pivot, "rotation_degrees", -3.5, 0.07)
+		_action_tween.tween_property(_card_pivot, "scale", Vector2.ONE, 0.08).set_trans(Tween.TRANS_SINE)
+		_action_tween.parallel().tween_property(_card_pivot, "rotation_degrees", 0.0, 0.08)
+
+
+class _MemoryMatchHalo extends Control:
+	var _t: float = 0.0
+
+	func _process(delta: float) -> void:
+		if visible:
+			_t += delta
+			queue_redraw()
+
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y - 8.0
+		if w <= 10.0 or h <= 10.0:
+			return
+		var pulse := 0.55 + 0.45 * sin(_t * 4.2)
+		var c := Vector2(w * 0.5, h * 0.5)
+		var rx := w * 0.54
+		var ry := h * 0.54
+		var pts_outer := PackedVector2Array()
+		var pts_inner := PackedVector2Array()
+		for i in range(28):
+			var a := TAU * float(i) / 28.0
+			pts_outer.append(c + Vector2(cos(a) * rx, sin(a) * ry))
+			pts_inner.append(c + Vector2(cos(a) * (rx * 0.88), sin(a) * (ry * 0.88)))
+		draw_colored_polygon(pts_outer, Color(0.45, 0.86, 0.54, 0.16 + 0.10 * pulse))
+		draw_colored_polygon(pts_inner, Color(1.0, 0.88, 0.38, 0.18 + 0.12 * pulse))

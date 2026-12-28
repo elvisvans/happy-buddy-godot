@@ -756,8 +756,8 @@ func _open_toy_playboard(kind: String, launch_origin: Vector2, animate_open: boo
 	_modal_layer.add_child(center)
 
 	var board_w := minf(896.0, vp.x - (18.0 if is_ph_port else 36.0))
-	var max_port_h := (890.0 if kind == "topic" else 810.0) if is_ph_port else 880.0
-	var max_land_h := 688.0 if _layout_profile == "desktop" else 630.0
+	var max_port_h := (796.0 if kind == "topic" else 720.0) if is_ph_port else 840.0
+	var max_land_h := 615.0 if _layout_profile == "desktop" else 590.0
 	var board_h := minf(max_port_h, vp.y - (32.0 if is_ph_port else 48.0)) if is_port else minf(max_land_h, vp.y - (24.0 if is_ph_land else 36.0))
 	var board := PanelContainer.new()
 	board.custom_minimum_size = Vector2(board_w, board_h)
@@ -791,7 +791,7 @@ func _open_toy_playboard(kind: String, launch_origin: Vector2, animate_open: boo
 	sym_sp.custom_minimum_size = Vector2(close_sz, close_sz)
 	hdr.add_child(sym_sp)
 
-	# --- STEP 1: PROMINENT DEDICATED STITCHED DIFFICULTY BANNER (Unmissable on Desktop, iPad & iPhone!) ---
+	# --- PROMINENT DEDICATED STITCHED DIFFICULTY BANNER (Clean: Easy / Medium / Advanced only!) ---
 	var lvl_banner := PanelContainer.new()
 	lvl_banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var ban_pad_x := 10 if is_ph_port else 14
@@ -800,63 +800,43 @@ func _open_toy_playboard(kind: String, launch_origin: Vector2, animate_open: boo
 	UIFactory.add_stitch_to_panel(lvl_banner, Color("#f7dfaa"), 24)
 	vb.add_child(lvl_banner)
 
-	var ban_wrap: BoxContainer = VBoxContainer.new() if is_ph_port else HBoxContainer.new()
-	ban_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
-	ban_wrap.add_theme_constant_override("separation", 6 if is_ph_port else 12)
-	lvl_banner.add_child(ban_wrap)
-
-	var step1_chip := PanelContainer.new()
-	step1_chip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	step1_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	step1_chip.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#ffda75"), 16, 2, Color("#d88b28"), 3, 12, 4, 2))
-	step1_chip.add_child(UIFactory.make_label(_t("step1_pick_level"), 15 if (is_ph_port or is_ph_land) else 17, UIFactory.COL_INK))
-	ban_wrap.add_child(step1_chip)
-
 	var lvl_box := HBoxContainer.new()
 	lvl_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lvl_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	lvl_box.add_theme_constant_override("separation", 8 if is_ph_port else 12)
-	ban_wrap.add_child(lvl_box)
+	lvl_banner.add_child(lvl_box)
 
 	var is_room := (kind == "room")
 	var lvl_defs := [
-		[1, _t("lvl1_name"), _t("lvl1_find_desc" if is_room else "lvl1_desc"), Color("#8ae6a6"), Color("#dcf7e4")],
-		[2, _t("lvl2_name"), _t("lvl2_find_desc" if is_room else "lvl2_desc"), Color("#ffd55a"), Color("#fff3c9")],
-		[3, _t("lvl3_name"), _t("lvl3_find_desc" if is_room else "lvl3_desc"), Color("#ff9dc4"), Color("#ffe0ed")],
+		[1, _t("lvl1_name"), Color("#8ae6a6"), Color("#dcf7e4")],
+		[2, _t("lvl2_name"), Color("#ffd55a"), Color("#fff3c9")],
+		[3, _t("lvl3_name"), Color("#ff9dc4"), Color("#ffe0ed")],
 	]
-	var lv_font_sz := 16 if (is_ph_port or is_ph_land) else 18
-	var lv_sub_sz := 12 if (is_ph_port or is_ph_land) else 13
-	var lv_star_sz := 16 if (is_ph_port or is_ph_land) else 20
-	var lv_h := 62.0 if is_ph_port else (52.0 if is_ph_land else 66.0)
+	var lv_font_sz := 17 if (is_ph_port or is_ph_land) else 20
+	var lv_star_sz := 17 if (is_ph_port or is_ph_land) else 22
+	var lv_h := 50.0 if is_ph_port else (46.0 if is_ph_land else 56.0)
 
 	for ld in lvl_defs:
 		var lv_num: int = ld[0]
 		var lv_name: String = ld[1]
-		var lv_sub: String = ld[2]
 		var is_sel: bool = (GameState.level == lv_num)
-		var bg_col: Color = ld[3] if is_sel else ld[4]
+		var bg_col: Color = ld[2] if is_sel else ld[3]
 		var rim_col: Color = Color("#d96b18") if is_sel else Color("#d8c2a6")
 		var lb := Button.new()
 		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lb.custom_minimum_size = Vector2(0.0, lv_h)
-		UIFactory.style_button(lb, bg_col, 22, rim_col, lv_font_sz, 6 if is_sel else 3, true)
-
-		var lvb := VBoxContainer.new()
-		lvb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		lvb.offset_left = 6
-		lvb.offset_right = -6
-		lvb.offset_top = 4
-		lvb.offset_bottom = -6
-		lvb.alignment = BoxContainer.ALIGNMENT_CENTER
-		lvb.add_theme_constant_override("separation", 2)
-		lvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		lb.add_child(lvb)
+		UIFactory.style_button(lb, bg_col, 24, rim_col, lv_font_sz, 6 if is_sel else 3, true)
 
 		var top_r := HBoxContainer.new()
+		top_r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		top_r.offset_left = 6
+		top_r.offset_right = -6
+		top_r.offset_top = 0
+		top_r.offset_bottom = -4
 		top_r.alignment = BoxContainer.ALIGNMENT_CENTER
-		top_r.add_theme_constant_override("separation", 4 if is_ph_port else 6)
+		top_r.add_theme_constant_override("separation", 5 if is_ph_port else 8)
 		top_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		lvb.add_child(top_r)
+		lb.add_child(top_r)
 
 		var stars := UIFactory.make_star_cluster(lv_num, lv_star_sz)
 		stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -865,11 +845,6 @@ func _open_toy_playboard(kind: String, launch_origin: Vector2, animate_open: boo
 		var llbl := UIFactory.make_label(lv_name, lv_font_sz, UIFactory.COL_INK)
 		llbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		top_r.add_child(llbl)
-
-		if not is_ph_land:
-			var slbl := UIFactory.make_label(lv_sub, lv_sub_sz, Color("#5d4232") if is_sel else UIFactory.COL_INK_SOFT)
-			slbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			lvb.add_child(slbl)
 
 		lb.pressed.connect(func():
 			AudioMgr.sfx_pick()
@@ -882,10 +857,6 @@ func _open_toy_playboard(kind: String, launch_origin: Vector2, animate_open: boo
 			lb.pivot_offset = Vector2(80, lv_h * 0.5)
 			lb.scale = Vector2(1.07, 1.07)
 			lb.create_tween().tween_property(lb, "scale", Vector2.ONE, 0.20).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-
-	# --- STEP 2 LABEL ---
-	var step2_lbl := UIFactory.make_label(_t("step2_pick_room" if is_room else "step2_pick_topic"), 15 if (is_ph_port or is_ph_land) else 17, UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER)
-	vb.add_child(step2_lbl)
 
 	# Scrollable visual felt patch grid (15 Topics OR 9 Rooms)
 	var scroll := ScrollContainer.new()

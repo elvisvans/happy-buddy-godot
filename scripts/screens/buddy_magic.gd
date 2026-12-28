@@ -103,55 +103,58 @@ class HeartWaterRing extends Control:
 class FriendCameo extends Control:
 	signal friend_tapped(friend_id: String)
 
+	const CAMEO_SIDES: Array[String] = ["left", "right", "bottom", "top_corner"]
+
 	var friend_id: String = "dog"
 	var host_id: String = "cat"
 	var banner_text: String = ""
+	var entry_side: String = "right"
+	var entry_pos: Vector2 = Vector2.ZERO
+	var _forced_side: String = ""
 	var _pup: FeltPuppets.FeltBuddy
 	var _stage: FeltStage
 	var _dismissed: bool = false
 
-	func configure(fid: String, hid: String, txt: String, stage_ref: FeltStage) -> void:
+	func configure(fid: String, hid: String, txt: String, stage_ref: FeltStage, side_override: String = "") -> void:
 		friend_id = fid
 		host_id = hid
 		banner_text = txt
 		_stage = stage_ref
+		_forced_side = side_override
 
 	func _ready() -> void:
-		set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 		var vp := get_viewport_rect().size
-		if vp.x < 100.0:
+		if vp.x < 100.0 or vp.y < 100.0:
 			vp = Vector2(1024.0, 768.0)
-		var p_dim := 118.0 if vp.x >= 680.0 else 92.0
-		var box_w := p_dim + 26.0
-		var box_h := p_dim + 62.0
-		offset_top = -box_h * 0.5 - 30.0
-		offset_bottom = offset_top + box_h
-		offset_left = 20.0
-		offset_right = 20.0 + box_w
+		var p_dim := 112.0 if vp.x >= 680.0 else 86.0
+		var box_w := p_dim + 34.0
+		var box_h := p_dim + 58.0
+		size = Vector2(box_w, box_h)
+		pivot_offset = size * 0.5
 		z_index = 35
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+		entry_side = _forced_side if _forced_side in CAMEO_SIDES else CAMEO_SIDES[randi() % CAMEO_SIDES.size()]
 
 		var vb := VBoxContainer.new()
 		vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		vb.alignment = BoxContainer.ALIGNMENT_CENTER
-		vb.add_theme_constant_override("separation", 14)
+		vb.add_theme_constant_override("separation", 6)
 		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(vb)
 
 		var pill := PanelContainer.new()
 		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pill.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fff2cc"), 18, 2, UIFactory.COL_ORANGE, 4, 10, 4, 3))
-		UIFactory.add_stitch_to_panel(pill, Color("#fff2cc"), 18)
-		var lbl := UIFactory.make_label(banner_text, 13 if vp.x < 680.0 else 15, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false)
+		pill.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fff4d2"), 18, 2, UIFactory.COL_ORANGE, 4, 10, 4, 3))
+		UIFactory.add_stitch_to_panel(pill, Color("#fff4d2"), 18)
+		var lbl := UIFactory.make_label(banner_text, 12 if vp.x < 680.0 else 14, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false)
 		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pill.add_child(lbl)
-		vb.add_child(pill)
 
 		var holder := Control.new()
 		holder.custom_minimum_size = Vector2(p_dim, p_dim)
 		holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		vb.add_child(holder)
 
 		_pup = FeltPuppets.FeltBuddy.new()
 		_pup.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -168,15 +171,52 @@ class FriendCameo extends Control:
 		)
 		holder.add_child(_pup)
 
-		# Slide playfully in from right edge, dance warmly for 2.6s, then wave goodbye!
-		var target_left := -(box_w + 14.0)
-		var target_right := -14.0
+		if entry_side == "top_corner":
+			# Buddy peeks from top edge with banner neatly tucked below!
+			vb.add_child(holder)
+			vb.add_child(pill)
+		else:
+			vb.add_child(pill)
+			vb.add_child(holder)
+
+		# Compute randomized off-screen start & on-screen peek spot for the chosen edge!
+		var start_p := Vector2.ZERO
+		var end_p := Vector2.ZERO
+		var tilt_deg := 0.0
+		match entry_side:
+			"left":
+				var ry := randf_range(vp.y * 0.18, maxf(vp.y * 0.20, vp.y * 0.52 - box_h * 0.35))
+				start_p = Vector2(-box_w - 24.0, ry)
+				end_p = Vector2(10.0, ry)
+				tilt_deg = 8.0
+			"right":
+				var ry := randf_range(vp.y * 0.18, maxf(vp.y * 0.20, vp.y * 0.52 - box_h * 0.35))
+				start_p = Vector2(vp.x + 24.0, ry)
+				end_p = Vector2(vp.x - box_w - 10.0, ry)
+				tilt_deg = -8.0
+			"bottom":
+				var on_left := (randf() < 0.5)
+				var rx := randf_range(10.0, maxf(14.0, vp.x * 0.16)) if on_left else randf_range(maxf(14.0, vp.x - box_w - vp.x * 0.16), maxf(16.0, vp.x - box_w - 10.0))
+				start_p = Vector2(rx, vp.y + 24.0)
+				end_p = Vector2(rx, maxf(88.0, vp.y - box_h - 14.0))
+				tilt_deg = 6.0 if on_left else -6.0
+			_: # "top_corner"
+				var on_left := (randf() < 0.5)
+				var rx := randf_range(12.0, maxf(16.0, vp.x * 0.16)) if on_left else randf_range(maxf(16.0, vp.x - box_w - vp.x * 0.16), maxf(18.0, vp.x - box_w - 12.0))
+				start_p = Vector2(rx, -box_h - 24.0)
+				end_p = Vector2(rx, 68.0)
+				tilt_deg = -6.0 if on_left else 6.0
+
+		entry_pos = end_p
+		position = start_p
+		rotation_degrees = tilt_deg * 1.4
+
+		var stay_sec := randf_range(2.4, 3.3)
 		var tw := create_tween()
-		tw.tween_property(self, "offset_left", target_left, 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		tw.parallel().tween_property(self, "offset_right", target_right, 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		tw.tween_interval(2.6)
-		tw.tween_property(self, "offset_left", 24.0, 0.30).set_trans(Tween.TRANS_SINE)
-		tw.parallel().tween_property(self, "offset_right", 24.0 + box_w, 0.30).set_trans(Tween.TRANS_SINE)
+		tw.tween_property(self, "position", end_p, 0.38).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(self, "rotation_degrees", tilt_deg, 0.36).set_trans(Tween.TRANS_BACK)
+		tw.tween_interval(stay_sec)
+		tw.tween_property(self, "position", start_p, 0.32).set_trans(Tween.TRANS_SINE)
 		tw.finished.connect(queue_free)
 
 	func dismiss() -> void:
@@ -185,12 +225,17 @@ class FriendCameo extends Control:
 			queue_free()
 
 
-static func pick_friend_id(current_id: String) -> String:
+static func pick_friend_id(current_id: String, last_friend_id: String = "") -> String:
 	var others: Array[String] = []
 	for a in GameData.ANIMALS:
 		var aid: String = str(a["id"])
-		if aid != current_id:
+		if aid != current_id and aid != last_friend_id:
 			others.append(aid)
+	if others.is_empty():
+		for a in GameData.ANIMALS:
+			var aid: String = str(a["id"])
+			if aid != current_id:
+				others.append(aid)
 	if others.is_empty():
 		return "dog" if current_id != "dog" else "bunny"
 	return others[randi() % others.size()]
@@ -305,11 +350,11 @@ static func play_signature_trick(app: Control, animal_id: String, buddy: FeltPup
 			stage.burst_bubbles(bpos, 26)
 			stage.burst_confetti(vp.x)
 
-static func spawn_friend_cameo(app: Control, host_layer: Control) -> FriendCameo:
+static func spawn_friend_cameo(app: Control, host_layer: Control, last_friend_id: String = "", side_override: String = "") -> FriendCameo:
 	if not is_instance_valid(app) or not is_instance_valid(host_layer):
 		return null
 	var host_id: String = GameState.animal_id
-	var fid := pick_friend_id(host_id)
+	var fid := pick_friend_id(host_id, last_friend_id)
 	var f_ani := GameData.get_animal(fid)
 	var h_ani := GameData.get_animal(host_id)
 	var en_s := GameData.t("cameo_fmt", "en", GameState.zh_script) % [f_ani["en"], h_ani["en"]]
@@ -317,6 +362,6 @@ static func spawn_friend_cameo(app: Control, host_layer: Control) -> FriendCameo
 	var txt: String = en_s if GameState.lang == "en" else (zh_s if GameState.lang == "zh" else (zh_s + "\n" + en_s))
 
 	var cameo := FriendCameo.new()
-	cameo.configure(fid, host_id, txt, app._stage)
+	cameo.configure(fid, host_id, txt, app._stage, side_override)
 	host_layer.add_child(cameo)
 	return cameo

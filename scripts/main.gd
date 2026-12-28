@@ -241,6 +241,10 @@ func _process(delta: float) -> void:
 		_stage.set_parallax(Vector2.ZERO)
 
 	_rewards_screen.tick_music_notes(delta)
+	if _current_screen == "play":
+		_play_screen.tick_ambient_cameo(delta)
+	elif _current_screen == "memory":
+		_memory_screen.tick_ambient_cameo(delta)
 
 func _t(key: String) -> String:
 	return GameData.t(key, GameState.lang, GameState.zh_script)

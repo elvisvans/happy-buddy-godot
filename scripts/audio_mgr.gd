@@ -102,6 +102,8 @@ var _wav_inflate: AudioStreamWAV
 var _wav_honk: AudioStreamWAV
 var _wav_giggle: AudioStreamWAV
 var _wav_gacha: AudioStreamWAV
+var _wav_xylo: AudioStreamWAV
+var _wav_knock: AudioStreamWAV
 
 func _ready() -> void:
 	for i in range(6):
@@ -138,6 +140,8 @@ func _ready() -> void:
 		[392.0, 0.045, 0.24], [493.9, 0.045, 0.24], [587.3, 0.045, 0.26],
 		[493.9, 0.045, 0.24], [659.3, 0.055, 0.28], [784.0, 0.08, 0.30]
 	])
+	_wav_xylo = _synth_notes([[523.25, 0.22, 0.34]])
+	_wav_knock = _synth_notes([[290.0, 0.045, 0.30], [210.0, 0.055, 0.24]])
 
 func _synth_notes(notes: Array) -> AudioStreamWAV:
 	var sample_rate := 22050
@@ -308,6 +312,14 @@ func sfx_giggle_chime() -> void:
 func sfx_gacha_turn() -> void:
 	_ensure_web_audio_unlocked()
 	_play_sfx(_wav_gacha, randf_range(0.96, 1.04), -3.5)
+func sfx_xylo_note(note_idx: int = 0) -> void:
+	_ensure_web_audio_unlocked()
+	var ratios := [1.0, 1.1225, 1.2599, 1.4983, 1.6818]
+	var pitch: float = ratios[clampi(note_idx, 0, ratios.size() - 1)]
+	_play_sfx(_wav_xylo, pitch, -3.0)
+func sfx_box_knock() -> void:
+	_ensure_web_audio_unlocked()
+	_play_sfx(_wav_knock, randf_range(0.94, 1.08), -3.5)
 
 func toggle_music() -> void:
 	if music_on:

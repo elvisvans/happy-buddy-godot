@@ -241,11 +241,19 @@ class MeadowPropButton extends Button:
 				_wool_tex = UIFactory.load_tex("res://assets/felt/items/leaf.png")
 			"flowers":
 				_wool_tex = UIFactory.load_tex("res://assets/felt/items/flower.png")
+			"mushroom":
+				_wool_tex = UIFactory.load_tex("res://assets/felt/items/strawberry.png")
 			"butterfly":
 				_wool_tex = UIFactory.load_tex("res://assets/felt/items/ani-butterfly.png")
+			"pinwheel":
+				_wool_tex = UIFactory.load_tex("res://assets/felt/items/swing.png")
+			"tent":
+				_wool_tex = UIFactory.load_tex("res://assets/felt/items/carousel.png")
 			"star_tree":
 				_wool_tex = UIFactory.load_tex("res://assets/felt/items/tree.png")
 				_wool_top_tex = UIFactory.load_tex("res://assets/felt/items/star-item.png")
+			_:
+				_wool_tex = UIFactory.load_tex("res://assets/felt/items/flower.png")
 
 	func _process(delta: float) -> void:
 		_t += delta

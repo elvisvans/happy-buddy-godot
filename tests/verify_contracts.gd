@@ -1027,16 +1027,31 @@ func _test_r7_micro_toys_and_buddy_magic(game_data: Node, game_state: Node) -> v
 		return
 
 	for req_k in [
-		"micro_bubbles_title", "micro_balloon_title", "micro_horn_title", "micro_yay",
+		"micro_bubbles_title", "micro_balloon_title", "micro_horn_title",
+		"micro_xylo_title", "micro_peekbox_title", "micro_stars_title",
+		"micro_horn_btn", "micro_pump_btn", "micro_knock_btn", "micro_peek_found_fmt", "micro_yay",
 		"love_full", "cameo_fmt",
 		"trick_bunny", "trick_cat", "trick_dog", "trick_dino", "trick_shark", "trick_bear", "trick_pig",
 	]:
 		_check(game_data.UI_STRINGS.has(req_k), "UI_STRINGS missing R7 key: %s" % req_k)
 
-	# Verify contextual toy selection
-	_check(str(micro_toys.call("pick_toy_kind", "soap", 0)) == "bubbles", "soap should map to bubbles micro-toy")
-	_check(str(micro_toys.call("pick_toy_kind", "car", 0)) == "horn", "car should map to horn micro-toy")
-	_check(str(micro_toys.call("pick_toy_kind", "ball", 0)) == "balloon", "ball should map to balloon micro-toy")
+	# Verify 5-question midpoint micro-toy cadence (NOT every 3 questions!)
+	_check(not bool(micro_toys.call("should_trigger_mid_break", "play", 3, 10)), "Daily Play 10Q must NOT trigger micro-toy at Q3")
+	_check(bool(micro_toys.call("should_trigger_mid_break", "play", 5, 10)), "Daily Play 10Q MUST trigger micro-toy once at Q5 midpoint")
+	_check(not bool(micro_toys.call("should_trigger_mid_break", "play", 6, 10)), "Daily Play 10Q must NOT trigger micro-toy at Q6")
+	_check(not bool(micro_toys.call("should_trigger_mid_break", "play", 10, 10)), "Daily Play 10Q must NOT trigger micro-toy at final Q10")
+	_check(bool(micro_toys.call("should_trigger_mid_break", "find", 5, 8)), "Find It 8Q MUST trigger micro-toy at Q5")
+	_check(not bool(micro_toys.call("should_trigger_mid_break", "play", 5, 5)), "Short 5Q round should go straight to Celebrate without extra mid-break")
+	_check(not bool(micro_toys.call("should_trigger_mid_break", "practice", 3, 10)), "Practice must NOT trigger at 3")
+	_check(bool(micro_toys.call("should_trigger_mid_break", "practice", 5, 10)), "Practice MUST trigger at 5")
+	_check(bool(micro_toys.call("should_trigger_mid_break", "practice", 10, 10)), "Practice MUST trigger at 10")
+
+	# Verify 6 distinct micro-toys & anti-repeat selection
+	var all_kinds: Array = micro_toys.get("ALL_TOY_KINDS")
+	_check(all_kinds.size() == 6, "Expected 6 wool-felt micro-toys, got %d" % all_kinds.size())
+	for k in all_kinds:
+		var next_k: String = str(micro_toys.call("pick_toy_kind", "apple", str(k)))
+		_check(next_k != str(k) and (next_k in all_kinds), "pick_toy_kind must avoid immediate repeat of '%s', got '%s'" % [str(k), next_k])
 
 	var main_scene := load("res://scenes/main.tscn") as PackedScene
 	var main := main_scene.instantiate() as Control
@@ -1063,12 +1078,36 @@ func _test_r7_micro_toys_and_buddy_magic(game_data: Node, game_state: Node) -> v
 		_check(int(meter.get("hearts")) == 1, "LoveMeter should show 1 heart")
 		_check(not bool(play_mod.call("add_love_heart", 1)), "Heart 2/3 should not trigger full burst yet")
 		_check(int(meter.get("hearts")) == 2, "LoveMeter should show 2 hearts")
-		_check(bool(play_mod.call("add_love_heart", 1)), "Heart 3/3 MUST trigger Signature Trick + Friend Cameo burst!")
+		_check(bool(play_mod.call("add_love_heart", 1)), "Heart 3/3 MUST trigger Signature Trick!")
 		await process_frame
-		var cameo: Control = play_mod.get("_active_cameo") as Control
-		if _check(is_instance_valid(cameo), "Full love burst must spawn FriendCameo"):
-			var fid := str(cameo.get("friend_id"))
-			_check(fid != "" and fid != game_state.animal_id, "FriendCameo friend_id ('%s') must differ from active buddy ('%s')" % [fid, game_state.animal_id])
+		# Love Meter 3/3 should NOT force a fixed-time cameo!
+		_check(play_mod.get("_active_cameo") == null, "Love Meter 3/3 must NOT force a fixed-schedule FriendCameo")
+
+	# Verify truly randomized FriendCameo timing (ambient ticker) + randomized sides/positions + non-repeating friend!
+	play_mod.call("tick_ambient_cameo", 30.0)
+	await process_frame
+	var amb_cameo: Control = play_mod.get("_active_cameo") as Control
+	if _check(is_instance_valid(amb_cameo), "Ambient cameo timer must spawn a spontaneous FriendCameo"):
+		var fid0 := str(amb_cameo.get("friend_id"))
+		_check(fid0 != "" and fid0 != game_state.animal_id, "FriendCameo friend_id ('%s') must differ from active buddy" % fid0)
+		_check(str(amb_cameo.get("entry_side")) in ["left", "right", "bottom", "top_corner"], "Invalid FriendCameo entry_side")
+
+	var seen_sides := {}
+	var seen_friends := {}
+	var prev_fid := ""
+	for _s in range(18):
+		var cm: Control = play_mod.call("spawn_random_cameo") as Control
+		await process_frame
+		if is_instance_valid(cm):
+			var sd := str(cm.get("entry_side"))
+			var fid := str(cm.get("friend_id"))
+			seen_sides[sd] = true
+			seen_friends[fid] = true
+			if prev_fid != "":
+				_check(fid != prev_fid, "Consecutive FriendCameos must not repeat '%s'" % fid)
+			prev_fid = fid
+	_check(seen_sides.size() >= 2, "Randomized FriendCameo must appear from varied edges/positions, only saw %s" % str(seen_sides.keys()))
+	_check(seen_friends.size() >= 2, "Randomized FriendCameo must pick varied friends, only saw %s" % str(seen_friends.keys()))
 
 	# Test ALL 7 buddies' unique Signature Tricks cleanly
 	for ani in game_data.ANIMALS:
@@ -1078,16 +1117,17 @@ func _test_r7_micro_toys_and_buddy_magic(game_data: Node, game_state: Node) -> v
 		await process_frame
 	_check(true, "All 7 buddy signature tricks executed cleanly")
 
-	# Test ALL 3 MicroToys end-to-end by clicking their real interactive buttons!
-	for toy_kind in ["bubbles", "balloon", "horn"]:
+	# Test ALL 6 unified wool-felt MicroToys end-to-end inside MicroToyBoard!
+	for toy_kind in ["bubbles", "balloon", "horn", "xylophone", "peekbox", "star_catch"]:
 		var done_box := [false]
 		var ov: Control = play_mod.call("launch_micro_toy", toy_kind, "car", func(): done_box[0] = true)
 		await process_frame
 		if _check(is_instance_valid(ov), "Failed to launch micro-toy '%s'" % toy_kind):
+			_check(ov.find_child("MicroToyBoard", true, false) != null, "Micro-toy '%s' must render inside unified MicroToyBoard frame" % toy_kind)
 			var btns: Array = ov.get("interactive_buttons")
 			var need: int = int(ov.get("target_taps"))
 			_check(not btns.is_empty(), "Micro-toy '%s' must expose interactive buttons" % toy_kind)
-			if toy_kind == "bubbles":
+			if toy_kind in ["bubbles", "star_catch", "xylophone"]:
 				for b in btns:
 					(b as Button).emit_signal("pressed")
 			else:
@@ -1200,6 +1240,8 @@ func _test_r8_wardrobe_gacha_and_growing_meadow(game_data: Node, game_state: Nod
 	if _check(is_instance_valid(meadow8), "Stage 8 Hub missing meadow_layer"):
 		var props8: Array = meadow8.get("active_props")
 		_check(props8.size() == 6, "Stage 8 meadow should render 6 interactive hillside props (+ ambient rainbow & bunting), got %d" % props8.size())
+		for mp in props8:
+			_check(mp.get("_wool_tex") != null, "Meadow prop '%s' must render a real needle-felted wool PNG texture" % mp.name)
 		var peeked := [""]
 		meadow8.connect("prop_peekaboo", func(cid: String): peeked[0] = cid)
 		if not props8.is_empty():

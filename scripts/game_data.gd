@@ -221,7 +221,7 @@ const TRAD_TO_SIMP := {
 	"獨": "独", "殼": "壳", "縮": "缩", "歸": "归", "強": "强", "悶": "闷",
 	"濃": "浓", "煙": "烟", "滅": "灭", "燒": "烧", "結": "结", "傾": "倾",
 	"趕": "赶", "囉": "啰", "線": "线", "搖": "摇", "躍": "跃", "髮": "发",
-	"夾": "夹", "領": "领", "飾": "饰", "脫": "脱",
+	"夾": "夹", "領": "领", "飾": "饰", "脫": "脱", "彈": "弹",
 }
 
 const MEMORY_ITEM_POOL: Array[String] = [
@@ -294,6 +294,13 @@ const UI_STRINGS := {
 	"micro_bubbles_title": {"en": "Pop the bubbles!", "zh": "戳破泡泡！"},
 	"micro_balloon_title": {"en": "Tap to blow the balloon!", "zh": "點一點吹大氣球！"},
 	"micro_horn_title": {"en": "Honk the horn!", "zh": "按喇叭出發囉！"},
+	"micro_xylo_title": {"en": "Play the rainbow xylophone!", "zh": "彈彈彩虹木琴！"},
+	"micro_peekbox_title": {"en": "Knock the surprise box!", "zh": "敲一敲驚喜箱！"},
+	"micro_stars_title": {"en": "Catch the magic stars!", "zh": "點一點收集星星！"},
+	"micro_horn_btn": {"en": "HONK!", "zh": "叭叭！"},
+	"micro_pump_btn": {"en": "Pump!", "zh": "打氣！"},
+	"micro_knock_btn": {"en": "Knock!", "zh": "敲一敲！"},
+	"micro_peek_found_fmt": {"en": "Surprise! %s!", "zh": "哇！跳出%s啦！"},
 	"micro_yay": {"en": "So much fun!", "zh": "太好玩啦！"},
 	"love_full": {"en": "Full of love!", "zh": "愛心滿滿！"},
 	"cameo_fmt": {"en": "%s came to play with %s!", "zh": "%s來找%s玩囉！"},

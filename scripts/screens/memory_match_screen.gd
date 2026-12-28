@@ -19,6 +19,10 @@ var restart_btn: Button
 var lang_btn: Button
 var music_btn: Button
 var size_btns: Dictionary = {}
+var _mem_root: Control
+var _active_cameo: BuddyMagic.FriendCameo
+var _last_cameo_friend_id: String = ""
+var _next_cameo_timer: float = 12.0
 
 func _init(app: Control) -> void:
 	_app = app
@@ -36,6 +40,10 @@ func reset_state() -> void:
 	restart_btn = null
 	lang_btn = null
 	music_btn = null
+	if is_instance_valid(_active_cameo):
+		_active_cameo.dismiss()
+	_active_cameo = null
+	_mem_root = null
 	_sync_app_mirror()
 
 func _sync_app_mirror() -> void:
@@ -57,6 +65,8 @@ func build_screen(host: Control) -> void:
 	mem_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mem_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	host.add_child(mem_root)
+	_mem_root = mem_root
+	_next_cameo_timer = randf_range(10.0, 22.0)
 
 	var vb := VBoxContainer.new()
 	vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -417,6 +427,24 @@ func _on_card_tap(idx: int) -> void:
 			locked = false
 			_sync_app_mirror()
 		)
+
+func tick_ambient_cameo(delta: float) -> void:
+	if _app._current_screen != "memory" or locked:
+		return
+	if not is_instance_valid(_mem_root) or is_instance_valid(_active_cameo):
+		return
+	if is_instance_valid(_app._modal_layer) and _app._modal_layer.visible:
+		return
+	_next_cameo_timer -= delta
+	if _next_cameo_timer <= 0.0:
+		_next_cameo_timer = randf_range(14.0, 28.0)
+		_active_cameo = BuddyMagic.spawn_friend_cameo(_app, _mem_root, _last_cameo_friend_id)
+		if is_instance_valid(_active_cameo):
+			_last_cameo_friend_id = _active_cameo.friend_id
+			_active_cameo.friend_tapped.connect(func(fid: String):
+				var f_ani := GameData.get_animal(fid)
+				AudioMgr.speak_bilingual("Hi! I'm %s!" % f_ani["en"], "哈囉！我是%s！" % f_ani["zh"])
+			)
 
 func _win_session() -> void:
 	GameState.bump_streak()

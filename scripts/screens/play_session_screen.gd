@@ -142,6 +142,9 @@ var _active_cameo: BuddyMagic.FriendCameo
 var _love_hearts: int = 0
 var _correct_count_session: int = 0
 var _micro_toy_seq: int = 0
+var _last_micro_toy_kind: String = ""
+var _last_cameo_friend_id: String = ""
+var _next_cameo_timer: float = 12.0
 var _last_pet_heart_ms: int = 0
 var _hint_tween: Tween
 var _find_bob_tweens: Array = []
@@ -174,6 +177,8 @@ func begin_session(zoom_from: Vector2 = Vector2(-1, -1), use_wipe: bool = true) 
 	_love_hearts = 0
 	_correct_count_session = 0
 	_micro_toy_seq = 0
+	_last_micro_toy_kind = ""
+	_next_cameo_timer = randf_range(9.0, 20.0)
 	_last_pet_heart_ms = 0
 	_recent_round_ids.clear()
 	_find_used_targets.clear()
@@ -813,9 +818,10 @@ func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Con
 				else:
 					_build_choice_round()
 
-			var is_last_q := (GameState.mode in ["play", "find"]) and (GameState.question_index + 1 >= GameState.play_questions)
-			if not is_last_q and (_correct_count_session % 3 == 0) and is_instance_valid(_play_root):
-				var t_kind := MicroToys.pick_toy_kind(correct_id, _micro_toy_seq)
+			var answered_now := (GameState.question_index + 1) if (GameState.mode in ["play", "find"]) else _correct_count_session
+			if MicroToys.should_trigger_mid_break(GameState.mode, answered_now, GameState.play_questions) and is_instance_valid(_play_root):
+				var t_kind := MicroToys.pick_toy_kind(correct_id, _last_micro_toy_kind)
+				_last_micro_toy_kind = t_kind
 				_micro_toy_seq += 1
 				launch_micro_toy(t_kind, correct_id, advance_next)
 			else:
@@ -1106,26 +1112,51 @@ func add_love_heart(amount: int = 1) -> bool:
 		return true
 	return false
 
-func trigger_love_burst() -> BuddyMagic.FriendCameo:
+func trigger_love_burst() -> void:
+	# 3-Heart Love Meter triggers your Buddy's unique Signature Trick!
+	# (Friend Cameos appear spontaneously at randomized times & edges via tick_ambient_cameo!)
 	BuddyMagic.play_signature_trick(_app, GameState.animal_id, _app._play_buddy, get_play_avoid_rects())
+	if is_instance_valid(_play_root):
+		var rt := Timer.new()
+		rt.one_shot = true
+		rt.wait_time = 0.65
+		rt.autostart = true
+		rt.timeout.connect(func():
+			_love_hearts = 0
+			if is_instance_valid(_love_meter):
+				_love_meter.set_hearts(0, false)
+			rt.queue_free()
+		)
+		_play_root.add_child(rt)
+	else:
+		_love_hearts = 0
+
+func spawn_random_cameo(side_override: String = "") -> BuddyMagic.FriendCameo:
+	if not is_instance_valid(_play_root):
+		return null
 	if is_instance_valid(_active_cameo):
 		_active_cameo.dismiss()
 		_active_cameo = null
-	if is_instance_valid(_play_root):
-		_active_cameo = BuddyMagic.spawn_friend_cameo(_app, _play_root)
-		if is_instance_valid(_active_cameo):
-			_active_cameo.friend_tapped.connect(func(fid: String):
-				var f_ani := GameData.get_animal(fid)
-				AudioMgr.speak_bilingual("Hi! I'm %s!" % f_ani["en"], "哈囉！我是%s！" % f_ani["zh"])
-			)
-	# Reset heart gauge cleanly after celebratory glow so the toddler can fill it again!
-	var r_timer := _app.get_tree().create_timer(0.65)
-	r_timer.timeout.connect(func():
-		_love_hearts = 0
-		if is_instance_valid(_love_meter):
-			_love_meter.set_hearts(0, false)
-	)
+	_active_cameo = BuddyMagic.spawn_friend_cameo(_app, _play_root, _last_cameo_friend_id, side_override)
+	if is_instance_valid(_active_cameo):
+		_last_cameo_friend_id = _active_cameo.friend_id
+		_active_cameo.friend_tapped.connect(func(fid: String):
+			var f_ani := GameData.get_animal(fid)
+			AudioMgr.speak_bilingual("Hi! I'm %s!" % f_ani["en"], "哈囉！我是%s！" % f_ani["zh"])
+		)
 	return _active_cameo
+
+func tick_ambient_cameo(delta: float) -> void:
+	if _app._current_screen != "play" or _locked:
+		return
+	if not is_instance_valid(_play_root) or is_instance_valid(_active_micro_toy) or is_instance_valid(_active_cameo):
+		return
+	if is_instance_valid(_app._modal_layer) and _app._modal_layer.visible:
+		return
+	_next_cameo_timer -= delta
+	if _next_cameo_timer <= 0.0:
+		_next_cameo_timer = randf_range(14.0, 28.0)
+		spawn_random_cameo()
 
 func launch_micro_toy(kind: String, veh_id: String, on_done: Callable) -> MicroToys.MicroToyOverlay:
 	if not is_instance_valid(_play_root):
@@ -1133,13 +1164,14 @@ func launch_micro_toy(kind: String, veh_id: String, on_done: Callable) -> MicroT
 		return null
 	if is_instance_valid(_active_micro_toy):
 		_active_micro_toy.dismiss()
-	var hdr_key := "micro_bubbles_title"
-	if kind == "balloon":
-		hdr_key = "micro_balloon_title"
-	elif kind == "horn":
-		hdr_key = "micro_horn_title"
+	var hdr_key := MicroToys.title_key_for(kind)
+	var actions := {
+		"horn": _app._t("micro_horn_btn"),
+		"pump": _app._t("micro_pump_btn"),
+		"knock": _app._t("micro_knock_btn"),
+	}
 	var overlay := MicroToys.MicroToyOverlay.new()
-	overlay.configure(kind, _app._stage, _app._play_buddy, _app._t(hdr_key), _app._t("micro_yay"), veh_id)
+	overlay.configure(kind, _app._stage, _app._play_buddy, _app._t(hdr_key), _app._t("micro_yay"), veh_id, actions)
 	overlay.completed.connect(func():
 		if _active_micro_toy == overlay:
 			_active_micro_toy = null

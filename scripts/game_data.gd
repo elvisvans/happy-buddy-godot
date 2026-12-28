@@ -204,7 +204,7 @@ const TRAD_TO_SIMP := {
 	"願": "愿", "蠟": "蜡", "燭": "烛", "種": "种", "導": "导", "蟲": "虫",
 	"獨": "独", "殼": "壳", "縮": "缩", "歸": "归", "強": "强", "悶": "闷",
 	"濃": "浓", "煙": "烟", "滅": "灭", "燒": "烧", "結": "结", "傾": "倾",
-	"趕": "赶",
+	"趕": "赶", "囉": "啰", "線": "线", "搖": "摇", "躍": "跃",
 }
 
 const MEMORY_ITEM_POOL: Array[String] = [
@@ -274,6 +274,19 @@ const UI_STRINGS := {
 	"village_hint": {"en": "Tap a friend or a toy house!", "zh": "點一隻毛氈夥伴，或走進小屋玩！"},
 	"start_play": {"en": "Let's Go!", "zh": "出發去玩！"},
 	"drag_hint": {"en": "Tap or drag a toy to your buddy!", "zh": "點一點，或拖給夥伴玩！"},
+	"micro_bubbles_title": {"en": "Pop the bubbles!", "zh": "戳破泡泡！"},
+	"micro_balloon_title": {"en": "Tap to blow the balloon!", "zh": "點一點吹大氣球！"},
+	"micro_horn_title": {"en": "Honk the horn!", "zh": "按喇叭出發囉！"},
+	"micro_yay": {"en": "So much fun!", "zh": "太好玩啦！"},
+	"love_full": {"en": "Full of love!", "zh": "愛心滿滿！"},
+	"cameo_fmt": {"en": "%s came to play with %s!", "zh": "%s來找%s玩囉！"},
+	"trick_bunny": {"en": "Carrot Hop-Hop-Hop!", "zh": "胡蘿蔔三連跳！"},
+	"trick_cat": {"en": "Yarn Ball Chase!", "zh": "毛線球追追追！"},
+	"trick_dog": {"en": "Happy Tail Spin!", "zh": "搖尾巴轉圈圈！"},
+	"trick_dino": {"en": "Heart Bubble Rings!", "zh": "愛心水泡泡圈！"},
+	"trick_shark": {"en": "Big Ocean Splash!", "zh": "海浪跳跳大水花！"},
+	"trick_bear": {"en": "Sweet Honey Hug!", "zh": "甜甜蜂蜜大抱抱！"},
+	"trick_pig": {"en": "Rainbow Bubble Roll!", "zh": "彩虹泡泡滾滾笑！"},
 	"quiet_book_play": {"en": "Sticker Canvas", "zh": "自由貼貼樂"},
 	"quiet_book_album": {"en": "Sticker Album", "zh": "貼紙收藏冊"},
 	"canvas_empty": {"en": "Tap any unlocked sticker below to stick it here!", "zh": "點下面的貼紙貼到草地上，還能拖來拖去喔！"},

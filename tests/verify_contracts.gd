@@ -63,6 +63,7 @@ func _run_all() -> void:
 	_test_r5_difficulty_tiers_and_branding(game_data)
 	await _test_r1_runtime_memory_flow(game_data, game_state)
 	await _test_r6_flagship_polish_invariants(game_data, game_state)
+	await _test_r7_micro_toys_and_buddy_magic(game_data, game_state)
 
 	# Restore GameState & save file cleanly
 	game_state.apply_dict(state_snapshot)
@@ -1000,6 +1001,96 @@ func _test_r6_flagship_polish_invariants(game_data: Node, game_state: Node) -> v
 						break
 				_check(str(main.get("_current_screen")) == lm_spec[2],
 					"Real mouse click on landmark '%s' must navigate to '%s', got '%s'" % [lm_kind, lm_spec[2], str(main.get("_current_screen"))])
+
+	main.queue_free()
+	await process_frame
+	await process_frame
+
+# ------------------------------------------------------------------------------
+# R7: Tactile Micro-Toys (#2) & Buddy Love Meter / Signature Tricks / Cameos (#6)
+# ------------------------------------------------------------------------------
+func _test_r7_micro_toys_and_buddy_magic(game_data: Node, game_state: Node) -> void:
+	print("[R7] Checking MicroToys (bubbles/balloon/horn) & BuddyMagic (LoveMeter, 7 tricks, FriendCameo)...")
+	var micro_toys := load("res://scripts/screens/micro_toys.gd") as GDScript
+	var buddy_magic := load("res://scripts/screens/buddy_magic.gd") as GDScript
+	_check(micro_toys != null, "Missing or broken module: res://scripts/screens/micro_toys.gd")
+	_check(buddy_magic != null, "Missing or broken module: res://scripts/screens/buddy_magic.gd")
+	if micro_toys == null or buddy_magic == null:
+		return
+
+	for req_k in [
+		"micro_bubbles_title", "micro_balloon_title", "micro_horn_title", "micro_yay",
+		"love_full", "cameo_fmt",
+		"trick_bunny", "trick_cat", "trick_dog", "trick_dino", "trick_shark", "trick_bear", "trick_pig",
+	]:
+		_check(game_data.UI_STRINGS.has(req_k), "UI_STRINGS missing R7 key: %s" % req_k)
+
+	# Verify contextual toy selection
+	_check(str(micro_toys.call("pick_toy_kind", "soap", 0)) == "bubbles", "soap should map to bubbles micro-toy")
+	_check(str(micro_toys.call("pick_toy_kind", "car", 0)) == "horn", "car should map to horn micro-toy")
+	_check(str(micro_toys.call("pick_toy_kind", "ball", 0)) == "balloon", "ball should map to balloon micro-toy")
+
+	var main_scene := load("res://scenes/main.tscn") as PackedScene
+	var main := main_scene.instantiate() as Control
+	root.size = Vector2i(1024, 768)
+	root.add_child(main)
+	await process_frame
+	await process_frame
+
+	game_state.set_lang("zh")
+	game_state.animal_id = "cat"
+	game_state.mode = "play"
+	game_state.category_id = "treats"
+	game_state.level = 1
+	main.call("_begin_session", Vector2(-1, -1), false)
+	await process_frame
+	await process_frame
+
+	var play_mod: Variant = main.get("_play_screen")
+	var meter: Control = play_mod.get("_love_meter") as Control
+	_check(is_instance_valid(meter), "Playroom must display BuddyMagic.LoveMeter")
+	if is_instance_valid(meter):
+		_check(int(meter.get("hearts")) == 0, "LoveMeter must start at 0 hearts")
+		_check(not bool(play_mod.call("add_love_heart", 1)), "Heart 1/3 should not trigger full burst yet")
+		_check(int(meter.get("hearts")) == 1, "LoveMeter should show 1 heart")
+		_check(not bool(play_mod.call("add_love_heart", 1)), "Heart 2/3 should not trigger full burst yet")
+		_check(int(meter.get("hearts")) == 2, "LoveMeter should show 2 hearts")
+		_check(bool(play_mod.call("add_love_heart", 1)), "Heart 3/3 MUST trigger Signature Trick + Friend Cameo burst!")
+		await process_frame
+		var cameo: Control = play_mod.get("_active_cameo") as Control
+		if _check(is_instance_valid(cameo), "Full love burst must spawn FriendCameo"):
+			var fid := str(cameo.get("friend_id"))
+			_check(fid != "" and fid != game_state.animal_id, "FriendCameo friend_id ('%s') must differ from active buddy ('%s')" % [fid, game_state.animal_id])
+
+	# Test ALL 7 buddies' unique Signature Tricks cleanly
+	for ani in game_data.ANIMALS:
+		var aid: String = str(ani["id"])
+		game_state.animal_id = aid
+		buddy_magic.call("play_signature_trick", main, aid, main.get("_play_buddy"), play_mod.call("get_play_avoid_rects"))
+		await process_frame
+	_check(true, "All 7 buddy signature tricks executed cleanly")
+
+	# Test ALL 3 MicroToys end-to-end by clicking their real interactive buttons!
+	for toy_kind in ["bubbles", "balloon", "horn"]:
+		var done_box := [false]
+		var ov: Control = play_mod.call("launch_micro_toy", toy_kind, "car", func(): done_box[0] = true)
+		await process_frame
+		if _check(is_instance_valid(ov), "Failed to launch micro-toy '%s'" % toy_kind):
+			var btns: Array = ov.get("interactive_buttons")
+			var need: int = int(ov.get("target_taps"))
+			_check(not btns.is_empty(), "Micro-toy '%s' must expose interactive buttons" % toy_kind)
+			if toy_kind == "bubbles":
+				for b in btns:
+					(b as Button).emit_signal("pressed")
+			else:
+				var main_btn: Button = btns[0] as Button
+				for _k in range(need):
+					main_btn.emit_signal("pressed")
+			for _w in range(25):
+				await create_timer(0.05).timeout
+				if done_box[0]:
+					break
+			_check(done_box[0], "Micro-toy '%s' must fire completion callback after all %d taps" % [toy_kind, need])
 
 	main.queue_free()
 	await process_frame

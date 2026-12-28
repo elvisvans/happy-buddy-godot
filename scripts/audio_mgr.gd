@@ -97,6 +97,10 @@ var _wav_sparkle: AudioStreamWAV
 var _wav_wrong: AudioStreamWAV
 var _wav_boing: AudioStreamWAV
 var _wav_celebrate: AudioStreamWAV
+var _wav_pop: AudioStreamWAV
+var _wav_inflate: AudioStreamWAV
+var _wav_honk: AudioStreamWAV
+var _wav_giggle: AudioStreamWAV
 
 func _ready() -> void:
 	for i in range(6):
@@ -121,6 +125,13 @@ func _ready() -> void:
 	_wav_celebrate = _synth_notes([
 		[523.3, 0.09, 0.32], [659.3, 0.09, 0.32], [784.0, 0.09, 0.34],
 		[1046.5, 0.14, 0.36], [784.0, 0.08, 0.28], [1046.5, 0.28, 0.38]
+	])
+	_wav_pop = _synth_sweep(420.0, 1240.0, 0.075, 0.30)
+	_wav_inflate = _synth_sweep(260.0, 540.0, 0.13, 0.22)
+	_wav_honk = _synth_honk()
+	_wav_giggle = _synth_notes([
+		[659.3, 0.055, 0.24], [784.0, 0.055, 0.26], [987.8, 0.06, 0.28],
+		[1174.7, 0.065, 0.28], [1318.5, 0.12, 0.30]
 	])
 
 func _synth_notes(notes: Array) -> AudioStreamWAV:
@@ -206,6 +217,38 @@ func _synth_boing(f_low: float, f_high: float, dur: float, amp: float) -> AudioS
 	wav.data = bytes
 	return wav
 
+func _synth_honk() -> AudioStreamWAV:
+	# Cheerful double-toot wooden/rubber toy horn ("beep-beep!")
+	var sample_rate := 22050
+	var segs := [[0.0, 0.11, 466.2, 587.3], [0.15, 0.16, 466.2, 587.3]]
+	var total_samples := int(0.33 * sample_rate)
+	var bytes := PackedByteArray()
+	bytes.resize(total_samples * 2)
+	for seg in segs:
+		var s0 := int(float(seg[0]) * sample_rate)
+		var cnt := int(float(seg[1]) * sample_rate)
+		var f1 := float(seg[2])
+		var f2 := float(seg[3])
+		for i in range(cnt):
+			var idx_s := s0 + i
+			if idx_s >= total_samples:
+				break
+			var t := float(i) / float(sample_rate)
+			var attack := minf(1.0, float(i) / (0.010 * sample_rate))
+			var release := minf(1.0, float(cnt - i) / (0.024 * sample_rate))
+			var env := attack * release
+			var val := (sin(TAU * f1 * t) * 0.52 + sin(TAU * f2 * t) * 0.34 + sin(TAU * f1 * 2.0 * t) * 0.14) * 0.30 * env
+			var s16 := int(clampf(val, -1.0, 1.0) * 32767.0)
+			var b_idx := idx_s * 2
+			bytes[b_idx] = s16 & 0xFF
+			bytes[b_idx + 1] = (s16 >> 8) & 0xFF
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = sample_rate
+	wav.stereo = false
+	wav.data = bytes
+	return wav
+
 func _play_sfx(wav: AudioStreamWAV, pitch: float = 1.0, vol_db: float = -4.0) -> void:
 	if wav == null:
 		return
@@ -244,6 +287,19 @@ func sfx_sparkle() -> void: _play_sfx(_wav_sparkle, randf_range(0.96, 1.08), -5.
 func sfx_wrong() -> void: _play_sfx(_wav_wrong, 1.0, -5.0)
 func sfx_boing() -> void: _play_sfx(_wav_boing, randf_range(0.95, 1.08), -4.5)
 func sfx_celebrate() -> void: _play_sfx(_wav_celebrate, 1.0, -3.0)
+func sfx_pop(step: int = 0) -> void:
+	_ensure_web_audio_unlocked()
+	var pitch := clampf(0.92 + float(step) * 0.11, 0.90, 1.65)
+	_play_sfx(_wav_pop, pitch, -3.5)
+func sfx_inflate(step: int = 0) -> void:
+	_ensure_web_audio_unlocked()
+	var pitch := clampf(0.88 + float(step) * 0.14, 0.88, 1.55)
+	_play_sfx(_wav_inflate, pitch, -4.0)
+func sfx_honk() -> void:
+	_ensure_web_audio_unlocked()
+	_play_sfx(_wav_honk, randf_range(0.97, 1.05), -3.5)
+func sfx_giggle_chime() -> void:
+	_play_sfx(_wav_giggle, 1.0, -3.5)
 
 func toggle_music() -> void:
 	if music_on:

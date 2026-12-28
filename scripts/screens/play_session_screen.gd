@@ -126,6 +126,7 @@ var _find_used_targets: Array = []
 var _find_active_props: Array = []
 var _current_round: Dictionary = {}
 
+var _play_root: Control
 var _play_bubble: ToyWidgets.FeltSpeechBubble
 var _play_visual_holder: CenterContainer
 var _play_tray_row: Container
@@ -135,6 +136,13 @@ var _play_find_stage: Control
 var _play_garland: ToyWidgets.StarGarland
 var _play_practice_lbl: Label
 var _play_music_btn: Button
+var _love_meter: BuddyMagic.LoveMeter
+var _active_micro_toy: MicroToys.MicroToyOverlay
+var _active_cameo: BuddyMagic.FriendCameo
+var _love_hearts: int = 0
+var _correct_count_session: int = 0
+var _micro_toy_seq: int = 0
+var _last_pet_heart_ms: int = 0
 var _hint_tween: Tween
 var _find_bob_tweens: Array = []
 var last_feedback_badge: Control
@@ -149,12 +157,24 @@ func clear_tweens() -> void:
 		if tw and tw.is_valid():
 			tw.kill()
 	_find_bob_tweens.clear()
+	if is_instance_valid(_active_micro_toy):
+		_active_micro_toy.dismiss()
+	_active_micro_toy = null
+	if is_instance_valid(_active_cameo):
+		_active_cameo.dismiss()
+	_active_cameo = null
+	_play_root = null
+	_love_meter = null
 
 func begin_session(zoom_from: Vector2 = Vector2(-1, -1), use_wipe: bool = true) -> void:
 	_locked = false
 	_misses = 0
 	_question_missed = false
 	_combo_streak = 0
+	_love_hearts = 0
+	_correct_count_session = 0
+	_micro_toy_seq = 0
+	_last_pet_heart_ms = 0
 	_recent_round_ids.clear()
 	_find_used_targets.clear()
 	GameState.question_index = 0
@@ -182,11 +202,16 @@ func build_screen(host: Control) -> void:
 	var is_ipad_land: bool = (prof == "ipad_land")
 	var vp: Vector2 = _app.get_viewport_rect().size
 
+	_play_root = Control.new()
+	_play_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_play_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	host.add_child(_play_root)
+
 	var vb := VBoxContainer.new()
 	vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	vb.add_theme_constant_override("separation", 4 if is_ph_land else 6)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	host.add_child(vb)
+	_play_root.add_child(vb)
 
 	# --- MINIMAL TOP BAR + HANGING STAR GARLAND ---
 	var hud := HBoxContainer.new()
@@ -296,6 +321,13 @@ func build_screen(host: Control) -> void:
 		_play_find_stage.add_child(buddy)
 		_app._play_buddy = buddy
 
+		_love_meter = BuddyMagic.LoveMeter.new()
+		_love_meter.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		_love_meter.offset_left = 4
+		_love_meter.offset_top = 4 + find_buddy_sz + 4
+		_play_find_stage.add_child(_love_meter)
+		_love_meter.set_hearts(_love_hearts, false)
+
 		var bub_center := CenterContainer.new()
 		bub_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		vb.add_child(bub_center)
@@ -326,12 +358,27 @@ func build_screen(host: Control) -> void:
 		mid_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		vb.add_child(mid_stage)
 
+		var buddy_col := VBoxContainer.new()
+		buddy_col.alignment = BoxContainer.ALIGNMENT_CENTER
+		buddy_col.add_theme_constant_override("separation", 4)
+		buddy_col.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		buddy_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		buddy_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mid_stage.add_child(buddy_col)
+
+		var meter_cc := CenterContainer.new()
+		meter_cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_love_meter = BuddyMagic.LoveMeter.new()
+		meter_cc.add_child(_love_meter)
+		_love_meter.set_hearts(_love_hearts, false)
+		buddy_col.add_child(meter_cc)
+
 		var buddy_holder := Control.new()
 		buddy_holder.custom_minimum_size = buddy_sz
 		buddy_holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		buddy_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		buddy_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		mid_stage.add_child(buddy_holder)
+		buddy_col.add_child(buddy_holder)
 
 		var seat_mat := FeltSeatMat.new()
 		seat_mat.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -425,6 +472,8 @@ func get_play_avoid_rects() -> Array:
 	if is_instance_valid(_app._play_buddy):
 		# Protect Buddy's full body + surrounding bubble/sparkle/heart FX zone!
 		out.append(_app._play_buddy.get_global_rect().grow(24.0))
+	if is_instance_valid(_love_meter):
+		out.append(_love_meter.get_global_rect().grow(8.0))
 	if is_instance_valid(_play_bubble):
 		out.append(_play_bubble.get_global_rect().grow(8.0))
 	return out
@@ -743,20 +792,34 @@ func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Con
 					jtw.tween_property(jar_panel, "scale", Vector2(1.24, 1.24), 0.12).set_trans(Tween.TRANS_BACK)
 					jtw.tween_property(jar_panel, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_ELASTIC)
 
-		var t := _app.get_tree().create_timer(1.65)
+		_correct_count_session += 1
+		var did_love_burst := add_love_heart(1)
+
+		var t := _app.get_tree().create_timer(1.85 if did_love_burst else 1.50)
 		t.timeout.connect(func():
 			if _app._current_screen != "play":
 				return
-			if GameState.mode in ["play", "find"]:
-				GameState.question_index += 1
-				if GameState.question_index >= GameState.play_questions:
-					finish_session()
-				elif GameState.mode == "find":
-					build_find_round()
+			var advance_next := func():
+				if _app._current_screen != "play":
+					return
+				if GameState.mode in ["play", "find"]:
+					GameState.question_index += 1
+					if GameState.question_index >= GameState.play_questions:
+						finish_session()
+					elif GameState.mode == "find":
+						build_find_round()
+					else:
+						_build_choice_round()
 				else:
 					_build_choice_round()
+
+			var is_last_q := (GameState.mode in ["play", "find"]) and (GameState.question_index + 1 >= GameState.play_questions)
+			if not is_last_q and (_correct_count_session % 3 == 0) and is_instance_valid(_play_root):
+				var t_kind := MicroToys.pick_toy_kind(correct_id, _micro_toy_seq)
+				_micro_toy_seq += 1
+				launch_micro_toy(t_kind, correct_id, advance_next)
 			else:
-				_build_choice_round()
+				advance_next.call()
 		)
 
 	var already_at_buddy := was_dragged and origin_pos.distance_to(buddy_pos) < 175.0
@@ -1029,6 +1092,65 @@ func on_tap_play_buddy() -> void:
 		var badge_origin := Vector2(bpos.x, brect.position.y - 40.0)
 		last_feedback_badge = _app._stage.show_floating_badge(badge_origin, _app._tp(ani["en"], ani["zh"]), Color("#fff4c4"), UIFactory.COL_ORANGE, false, true, get_play_avoid_rects())
 	AudioMgr.speak_bilingual("Yay! %s loves you!" % ani["en"], "%s最喜歡你了！" % ani["zh"])
+	var now_ms := Time.get_ticks_msec()
+	if not _locked and (now_ms - _last_pet_heart_ms >= 1400):
+		_last_pet_heart_ms = now_ms
+		add_love_heart(1)
+
+func add_love_heart(amount: int = 1) -> bool:
+	_love_hearts = clampi(_love_hearts + amount, 0, BuddyMagic.MAX_HEARTS)
+	if is_instance_valid(_love_meter):
+		_love_meter.set_hearts(_love_hearts, true)
+	if _love_hearts >= BuddyMagic.MAX_HEARTS:
+		trigger_love_burst()
+		return true
+	return false
+
+func trigger_love_burst() -> BuddyMagic.FriendCameo:
+	BuddyMagic.play_signature_trick(_app, GameState.animal_id, _app._play_buddy, get_play_avoid_rects())
+	if is_instance_valid(_active_cameo):
+		_active_cameo.dismiss()
+		_active_cameo = null
+	if is_instance_valid(_play_root):
+		_active_cameo = BuddyMagic.spawn_friend_cameo(_app, _play_root)
+		if is_instance_valid(_active_cameo):
+			_active_cameo.friend_tapped.connect(func(fid: String):
+				var f_ani := GameData.get_animal(fid)
+				AudioMgr.speak_bilingual("Hi! I'm %s!" % f_ani["en"], "哈囉！我是%s！" % f_ani["zh"])
+			)
+	# Reset heart gauge cleanly after celebratory glow so the toddler can fill it again!
+	var r_timer := _app.get_tree().create_timer(0.65)
+	r_timer.timeout.connect(func():
+		_love_hearts = 0
+		if is_instance_valid(_love_meter):
+			_love_meter.set_hearts(0, false)
+	)
+	return _active_cameo
+
+func launch_micro_toy(kind: String, veh_id: String, on_done: Callable) -> MicroToys.MicroToyOverlay:
+	if not is_instance_valid(_play_root):
+		on_done.call()
+		return null
+	if is_instance_valid(_active_micro_toy):
+		_active_micro_toy.dismiss()
+	var hdr_key := "micro_bubbles_title"
+	if kind == "balloon":
+		hdr_key = "micro_balloon_title"
+	elif kind == "horn":
+		hdr_key = "micro_horn_title"
+	var overlay := MicroToys.MicroToyOverlay.new()
+	overlay.configure(kind, _app._stage, _app._play_buddy, _app._t(hdr_key), _app._t("micro_yay"), veh_id)
+	overlay.completed.connect(func():
+		if _active_micro_toy == overlay:
+			_active_micro_toy = null
+		on_done.call()
+	)
+	_active_micro_toy = overlay
+	_play_root.add_child(overlay)
+	var hdr_en := GameData.t(hdr_key, "en", GameState.zh_script)
+	var hdr_zh := GameData.t(hdr_key, "zh", GameState.zh_script)
+	AudioMgr.speak_bilingual(hdr_en, hdr_zh)
+	return overlay
 
 func finish_session(use_wipe: bool = true) -> void:
 	var rights := 0

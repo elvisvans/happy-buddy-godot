@@ -86,6 +86,7 @@ var _sfx_players: Array[AudioStreamPlayer] = []
 var _sfx_idx: int = 0
 var _music_player: AudioStreamPlayer
 var _last_hover_ms: int = 0
+var _web_audio_unlocked: bool = false
 
 var _wav_click: AudioStreamWAV
 var _wav_hover: AudioStreamWAV
@@ -269,8 +270,11 @@ func _play_sfx(wav: AudioStreamWAV, pitch: float = 1.0, vol_db: float = -4.0) ->
 	p.play()
 
 func _ensure_web_audio_unlocked() -> void:
-	if OS.has_feature("web"):
-		JavaScriptBridge.eval("window.hbAudio && window.hbAudio.unlock && window.hbAudio.unlock()")
+	if _web_audio_unlocked or not OS.has_feature("web"):
+		return
+	var res = JavaScriptBridge.eval("window.hbAudio && window.hbAudio.unlock ? window.hbAudio.unlock() : false", true)
+	if res is bool and res:
+		_web_audio_unlocked = true
 
 func sfx_click() -> void:
 	_ensure_web_audio_unlocked()

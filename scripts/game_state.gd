@@ -264,11 +264,29 @@ func next_locked_sticker() -> Dictionary:
 			return s
 	return {}
 
+func pick_random_locked_sticker() -> Dictionary:
+	var pool: Array = []
+	for s in GameData.all_stickers():
+		if not is_sticker_unlocked(s["id"]):
+			pool.append(s)
+	if pool.is_empty():
+		return {}
+	return pool[randi() % pool.size()]
+
 func next_locked_music() -> Dictionary:
 	for m in GameData.UNLOCK_MUSIC:
 		if not (m["id"] in unlocked_music):
 			return m
 	return {}
+
+func pick_random_locked_music() -> Dictionary:
+	var pool: Array = []
+	for m in GameData.UNLOCK_MUSIC:
+		if not (m["id"] in unlocked_music):
+			pool.append(m)
+	if pool.is_empty():
+		return {}
+	return pool[randi() % pool.size()]
 
 func next_locked_accessory() -> Dictionary:
 	for a in GameData.UNLOCK_ACCESSORIES:
@@ -276,16 +294,25 @@ func next_locked_accessory() -> Dictionary:
 			return a
 	return {}
 
+func pick_random_locked_accessory() -> Dictionary:
+	var pool: Array = []
+	for a in GameData.UNLOCK_ACCESSORIES:
+		if not (a["id"] in unlocked_accessories):
+			pool.append(a)
+	if pool.is_empty():
+		return {}
+	return pool[randi() % pool.size()]
+
 func unlock_any_reward() -> Dictionary:
 	last_reward = {}
-	var st := next_locked_sticker()
-	var mu := next_locked_music()
-	var ac := next_locked_accessory()
+	var st := pick_random_locked_sticker()
+	var mu := pick_random_locked_music()
+	var ac := pick_random_locked_accessory()
 	if st.is_empty() and mu.is_empty() and ac.is_empty():
 		return {}
 
 	var choice := ""
-	# Toddler pacing: Game 1 -> Sticker (1/29), Game 2 -> Song (1/8), Game 3 -> Dress-Up Accessory (1/8), then joyful mix!
+	# Toddler pacing: Game 1 -> Random Sticker (1/29), Game 2 -> Random Song (1/8), Game 3 -> Random Accessory (1/8), then joyful mix!
 	if unlocked_stickers.is_empty() and not st.is_empty():
 		choice = "sticker"
 	elif unlocked_music.is_empty() and not mu.is_empty():
@@ -305,13 +332,16 @@ func unlock_any_reward() -> Dictionary:
 		choice = pool[randi() % pool.size()]
 
 	if choice == "music":
-		unlocked_music.append(mu["id"])
+		if not (mu["id"] in unlocked_music):
+			unlocked_music.append(mu["id"])
 		last_reward = {"type": "music", "item": mu}
 	elif choice == "accessory":
-		unlocked_accessories.append(ac["id"])
+		if not (ac["id"] in unlocked_accessories):
+			unlocked_accessories.append(ac["id"])
 		last_reward = {"type": "accessory", "item": ac}
 	else:
-		unlocked_stickers.append(st["id"])
+		if not (st["id"] in unlocked_stickers):
+			unlocked_stickers.append(st["id"])
 		last_reward = {"type": "sticker", "item": st}
 	save_all()
 	state_changed.emit()
@@ -395,12 +425,21 @@ func save_all() -> void:
 		f.store_string(json_str)
 		f.close()
 	if OS.has_feature("web"):
-		JavaScriptBridge.eval("window.hbStorage && window.hbStorage.set(%s, %s)" % [JSON.stringify(WEB_SAVE_KEY), JSON.stringify(json_str)])
+		var storage_iface = JavaScriptBridge.get_interface("hbStorage")
+		if storage_iface != null:
+			storage_iface.set(WEB_SAVE_KEY, json_str)
+		else:
+			JavaScriptBridge.eval("window.hbStorage && window.hbStorage.set(%s, %s)" % [JSON.stringify(WEB_SAVE_KEY), JSON.stringify(json_str)], true)
 
 func load_all() -> void:
 	var raw := ""
 	if OS.has_feature("web"):
-		var web_res = JavaScriptBridge.eval("window.hbStorage ? window.hbStorage.get(%s) : ''" % JSON.stringify(WEB_SAVE_KEY))
+		var storage_iface = JavaScriptBridge.get_interface("hbStorage")
+		var web_res: Variant = ""
+		if storage_iface != null:
+			web_res = storage_iface.get(WEB_SAVE_KEY)
+		else:
+			web_res = JavaScriptBridge.eval("window.hbStorage ? window.hbStorage.get(%s) : ''" % JSON.stringify(WEB_SAVE_KEY), true)
 		if web_res is String and web_res != "":
 			raw = web_res
 	if raw == "" and FileAccess.file_exists(SAVE_PATH):

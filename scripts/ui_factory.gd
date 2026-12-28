@@ -225,7 +225,9 @@ static func _get_cushion_texture(
 	_cushion_tex_cache[key] = tex
 	return tex
 
-# Plush 3D wool-felt cushion StyleBox (9-patch pillow dome + thick rounded lower lip + warm drop shadow)
+# Fast cached GPU Plush 3D wool-felt cushion StyleBox (zero CPU pixel loops -> instant modal & screen opens on WebGL/iPad!)
+static var _stylebox_cache: Dictionary = {}
+
 static func make_box(
 	bg: Color,
 	radius: int = 26,
@@ -240,29 +242,42 @@ static func make_box(
 	var bw := maxi(0, border_width)
 	var lip := clampi(cushion_lip, 0, 10)
 	var sh_y := clampi(shadow_y, 0, 12)
-	var pad_side := 5 if sh_y > 0 else 2
-	var pad_top := 3 if sh_y > 0 else 2
-	var pad_bot := (4 + sh_y) if sh_y > 0 else 2
 	var lip_col := border_col if border_col.a > 0.05 else bg.darkened(0.22)
-
-	var tex := _get_cushion_texture(bg, eff_r, bw, lip_col, sh_y, lip, pad_side, pad_top, pad_bot)
-	var sb := StyleBoxTexture.new()
-	sb.texture = tex
-	sb.draw_center = true
-	sb.texture_margin_left = float(pad_side + eff_r)
-	sb.texture_margin_right = float(pad_side + eff_r)
-	sb.texture_margin_top = float(pad_top + eff_r)
-	sb.texture_margin_bottom = float(pad_bot + eff_r + mini(lip, 4))
-	sb.expand_margin_left = float(pad_side)
-	sb.expand_margin_right = float(pad_side)
-	sb.expand_margin_top = float(pad_top)
-	sb.expand_margin_bottom = float(pad_bot)
 	var eff_pad_x := maxi(pad_x, 12) if pad_x > 2 else pad_x
 	var eff_pad_y := maxi(pad_y, 8) if pad_y > 2 else pad_y
+
+	var key := "%08x_%08x_%d_%d_%d_%d_%d_%d" % [bg.to_rgba32(), lip_col.to_rgba32(), eff_r, bw, sh_y, lip, eff_pad_x, eff_pad_y]
+	if _stylebox_cache.has(key):
+		return _stylebox_cache[key]
+
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.corner_radius_top_left = eff_r
+	sb.corner_radius_top_right = eff_r
+	sb.corner_radius_bottom_left = eff_r
+	sb.corner_radius_bottom_right = eff_r
+	sb.corner_detail = 8
+	sb.anti_aliasing = true
+	sb.anti_aliasing_size = 1.25
+
+	if bw > 0 or lip > 0:
+		sb.border_width_left = bw
+		sb.border_width_top = bw
+		sb.border_width_right = bw
+		sb.border_width_bottom = bw + lip
+		sb.border_color = lip_col
+		sb.border_blend = true
+
+	if sh_y > 0:
+		sb.shadow_color = Color(0.28, 0.19, 0.14, COL_SHADOW.a * clampf(bg.a + 0.15, 0.0, 1.0))
+		sb.shadow_size = sh_y
+		sb.shadow_offset = Vector2(0.0, float(sh_y) * 0.55)
+
 	sb.content_margin_left = eff_pad_x
 	sb.content_margin_right = eff_pad_x
 	sb.content_margin_top = eff_pad_y
-	sb.content_margin_bottom = eff_pad_y + maxi(0, cushion_lip - border_width)
+	sb.content_margin_bottom = eff_pad_y + maxi(0, lip - bw)
+	_stylebox_cache[key] = sb
 	return sb
 
 static func style_button(btn: Button, bg: Color, radius: int = 28, border_col: Color = Color(0, 0, 0, 0), font_size: int = 22, shadow_y: int = 7, add_stitches: bool = true) -> void:

@@ -132,7 +132,8 @@ class VillageLandmark extends Control:
 		if is_instance_valid(_shadow):
 			_shadow.set_dynamic(1.04 if _hovered else 1.0, lift)
 		_art.pivot_offset = _art.size * 0.5
-		_art.queue_redraw()
+		if _art._photo == null:
+			_art.queue_redraw()
 
 
 class LandmarkArt extends Control:
@@ -1008,12 +1009,15 @@ class FeltRecordPlayer extends Control:
 		queue_redraw()
 
 	func _process(delta: float) -> void:
+		var prev_arm := _arm_t
 		if is_playing:
 			_angle += delta * 2.4
 			_arm_t = minf(1.0, _arm_t + delta * 4.5)
+			queue_redraw()
 		else:
 			_arm_t = maxf(0.0, _arm_t - delta * 4.5)
-		queue_redraw()
+			if absf(_arm_t - prev_arm) > 0.001:
+				queue_redraw()
 
 	func _rounded_rect_pts(r: Rect2, rad: float) -> PackedVector2Array:
 		var rr := minf(rad, minf(r.size.x, r.size.y) * 0.5)

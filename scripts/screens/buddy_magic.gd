@@ -126,9 +126,9 @@ class FriendCameo extends Control:
 		var vp := get_viewport_rect().size
 		if vp.x < 100.0 or vp.y < 100.0:
 			vp = Vector2(1024.0, 768.0)
-		var p_dim := 112.0 if vp.x >= 680.0 else 86.0
-		var box_w := p_dim + 34.0
-		var box_h := p_dim + 58.0
+		var p_dim := 168.0 if vp.x >= 680.0 else 128.0
+		var box_w := p_dim + 48.0
+		var box_h := p_dim + 68.0
 		size = Vector2(box_w, box_h)
 		pivot_offset = size * 0.5
 		z_index = 35
@@ -145,9 +145,9 @@ class FriendCameo extends Control:
 
 		var pill := PanelContainer.new()
 		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pill.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fff4d2"), 18, 2, UIFactory.COL_ORANGE, 4, 10, 4, 3))
-		UIFactory.add_stitch_to_panel(pill, Color("#fff4d2"), 18)
-		var lbl := UIFactory.make_label(banner_text, 12 if vp.x < 680.0 else 14, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false)
+		pill.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fff4d2"), 20, 3, UIFactory.COL_ORANGE, 5, 14, 6, 4))
+		UIFactory.add_stitch_to_panel(pill, Color("#fff4d2"), 20)
+		var lbl := UIFactory.make_label(banner_text, 15 if vp.x < 680.0 else 18, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false)
 		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pill.add_child(lbl)
 

@@ -642,13 +642,17 @@ func _make_playboard_tile(icon_path: String, text_str: String, bg: Color, sz: Ve
 class ActiveBuddyRing extends Control:
 	# Soft breathing braided golden wool cushion seated cleanly ABOVE the buddy's name label!
 	var _t: float = 0.0
+	var _draw_acc: float = 0.0
 
 	func _ready() -> void:
 		material = FeltPuppets.get_plush_mat()
 
 	func _process(delta: float) -> void:
 		_t += delta
-		queue_redraw()
+		_draw_acc += delta
+		if _draw_acc >= 0.05:
+			_draw_acc = 0.0
+			queue_redraw()
 
 	func _ellipse_pts(cx: float, cy: float, rx: float, ry: float, segs: int = 32, rot_off: float = 0.0) -> PackedVector2Array:
 		var pts := PackedVector2Array()

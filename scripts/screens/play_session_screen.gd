@@ -326,13 +326,6 @@ func build_screen(host: Control) -> void:
 		_play_find_stage.add_child(buddy)
 		_app._play_buddy = buddy
 
-		_love_meter = BuddyMagic.LoveMeter.new()
-		_love_meter.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		_love_meter.offset_left = 4
-		_love_meter.offset_top = 4 + find_buddy_sz + 4
-		_play_find_stage.add_child(_love_meter)
-		_love_meter.set_hearts(_love_hearts, false)
-
 		var bub_center := CenterContainer.new()
 		bub_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		vb.add_child(bub_center)
@@ -363,27 +356,12 @@ func build_screen(host: Control) -> void:
 		mid_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		vb.add_child(mid_stage)
 
-		var buddy_col := VBoxContainer.new()
-		buddy_col.alignment = BoxContainer.ALIGNMENT_CENTER
-		buddy_col.add_theme_constant_override("separation", 4)
-		buddy_col.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		buddy_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		buddy_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		mid_stage.add_child(buddy_col)
-
-		var meter_cc := CenterContainer.new()
-		meter_cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_love_meter = BuddyMagic.LoveMeter.new()
-		meter_cc.add_child(_love_meter)
-		_love_meter.set_hearts(_love_hearts, false)
-		buddy_col.add_child(meter_cc)
-
 		var buddy_holder := Control.new()
 		buddy_holder.custom_minimum_size = buddy_sz
 		buddy_holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		buddy_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		buddy_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		buddy_col.add_child(buddy_holder)
+		mid_stage.add_child(buddy_holder)
 
 		var seat_mat := FeltSeatMat.new()
 		seat_mat.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

@@ -133,6 +133,7 @@ func _ready() -> void:
 
 	_bg_next = _make_bg_rect()
 	_bg_next.modulate.a = 0.0
+	_bg_next.visible = false
 	if depth_sh:
 		_bg_next_mat = ShaderMaterial.new()
 		_bg_next_mat.shader = depth_sh
@@ -300,15 +301,18 @@ func set_scene(scene_key: String, instant: bool = false) -> void:
 		_bg_cur.texture = tex
 		_bg_cur.modulate = tint
 		_bg_next.modulate.a = 0.0
+		_bg_next.visible = false
 	else:
 		_bg_next.texture = tex
 		_bg_next.modulate = Color(tint.r, tint.g, tint.b, 0.0)
+		_bg_next.visible = true
 		_bg_fade_tween = create_tween()
 		_bg_fade_tween.tween_property(_bg_next, "modulate:a", 1.0, 0.24).set_trans(Tween.TRANS_SINE)
 		_bg_fade_tween.finished.connect(func():
 			_bg_cur.texture = tex
 			_bg_cur.modulate = tint
 			_bg_next.modulate.a = 0.0
+			_bg_next.visible = false
 		)
 
 func set_night_mood(is_sleepy: bool) -> void:
@@ -821,9 +825,10 @@ func _process(delta: float) -> void:
 	_bg_cur.pivot_offset = Vector2(_bg_cur.size.x * _cam_pivot.x, _bg_cur.size.y * _cam_pivot.y)
 	_bg_cur.scale = Vector2(z, z)
 	_bg_cur.position = -_parallax_cur * 0.65 + _shake_offset
-	_bg_next.pivot_offset = _bg_cur.pivot_offset
-	_bg_next.scale = _bg_cur.scale
-	_bg_next.position = _bg_cur.position
+	if _bg_next.visible:
+		_bg_next.pivot_offset = _bg_cur.pivot_offset
+		_bg_next.scale = _bg_cur.scale
+		_bg_next.position = _bg_cur.position
 
 	_room_deco.position = -_parallax_cur * 1.00 + _shake_offset
 	if is_instance_valid(_chapter_atmo):
@@ -878,6 +883,7 @@ class ChapterAtmosphere extends Control:
 
 	var _items: Array = []
 	var _t: float = 0.0
+	var _draw_acc: float = 0.0
 
 	func _ready() -> void:
 		_rebuild_for_scene()
@@ -1075,7 +1081,10 @@ class ChapterAtmosphere extends Control:
 				elif float(m["y"]) > 1.05:
 					m["y"] = -0.04
 					m["x"] = randf()
-		queue_redraw()
+		_draw_acc += delta
+		if _draw_acc >= 0.041:
+			_draw_acc = 0.0
+			queue_redraw()
 
 	func _draw() -> void:
 		var w := size.x

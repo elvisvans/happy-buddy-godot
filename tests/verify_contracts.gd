@@ -1070,20 +1070,10 @@ func _test_r7_micro_toys_and_buddy_magic(game_data: Node, game_state: Node) -> v
 	await process_frame
 
 	var play_mod: Variant = main.get("_play_screen")
-	var meter: Control = play_mod.get("_love_meter") as Control
-	_check(is_instance_valid(meter), "Playroom must display BuddyMagic.LoveMeter")
-	if is_instance_valid(meter):
-		_check(int(meter.get("hearts")) == 0, "LoveMeter must start at 0 hearts")
-		_check(not bool(play_mod.call("add_love_heart", 1)), "Heart 1/3 should not trigger full burst yet")
-		_check(int(meter.get("hearts")) == 1, "LoveMeter should show 1 heart")
-		_check(not bool(play_mod.call("add_love_heart", 1)), "Heart 2/3 should not trigger full burst yet")
-		_check(int(meter.get("hearts")) == 2, "LoveMeter should show 2 hearts")
-		_check(bool(play_mod.call("add_love_heart", 1)), "Heart 3/3 MUST trigger Signature Trick!")
-		await process_frame
-		# Love Meter 3/3 should NOT force a fixed-time cameo!
-		_check(play_mod.get("_active_cameo") == null, "Love Meter 3/3 must NOT force a fixed-schedule FriendCameo")
+	# Playroom must NOT display LoveMeter hearts above buddy (kept clean!)
+	_check(play_mod.get("_love_meter") == null, "Playroom must NOT display LoveMeter hearts UI above buddy")
 
-	# Verify truly randomized FriendCameo timing (ambient ticker) + randomized sides/positions + non-repeating friend!
+	# Verify truly randomized FriendCameo timing (ambient ticker) + bigger size + randomized sides/positions + non-repeating friend!
 	play_mod.call("tick_ambient_cameo", 30.0)
 	await process_frame
 	var amb_cameo: Control = play_mod.get("_active_cameo") as Control
@@ -1091,6 +1081,7 @@ func _test_r7_micro_toys_and_buddy_magic(game_data: Node, game_state: Node) -> v
 		var fid0 := str(amb_cameo.get("friend_id"))
 		_check(fid0 != "" and fid0 != game_state.animal_id, "FriendCameo friend_id ('%s') must differ from active buddy" % fid0)
 		_check(str(amb_cameo.get("entry_side")) in ["left", "right", "bottom", "top_corner"], "Invalid FriendCameo entry_side")
+		_check(amb_cameo.size.x >= 180.0 and amb_cameo.size.y >= 180.0, "Desktop FriendCameo should be prominently sized (>=180px), got %s" % str(amb_cameo.size))
 
 	var seen_sides := {}
 	var seen_friends := {}
@@ -1290,12 +1281,47 @@ func _test_r8_wardrobe_gacha_and_growing_meadow(game_data: Node, game_state: Nod
 				revealed = true
 				break
 		_check(revealed, "Spinning CelebrateGacha must reveal GachaRewardCard!")
+		_check(game_state.last_reward.is_empty(), "Opening CelebrateGacha must consume/clear GameState.last_reward so rebuilds never repeat the prize!")
 		var wear_now := main.find_child("BtnWearNow", true, false) as Button
 		if _check(is_instance_valid(wear_now), "Accessory reveal card must show BtnWearNow"):
 			wear_now.emit_signal("pressed")
 			await process_frame
 			_check(game_state.get_buddy_outfit("cat").get("head", "") == "acc_star",
 				"Clicking BtnWearNow must equip newly won acc_star immediately!")
+
+	# 5. Random sticker selection & zero duplicate unlocks across 15 fresh draws (NEVER stuck on Anpanman p1-1!)
+	var seen_first_stickers := {}
+	for _t in range(15):
+		game_state.unlocked_stickers.clear()
+		var picked: Dictionary = game_state.pick_random_locked_sticker()
+		if not picked.is_empty():
+			seen_first_stickers[str(picked["id"])] = true
+	_check(seen_first_stickers.size() >= 3, "Random sticker draw must vary across all 29 stickers (not stuck on p1-1 Anpanman!), saw %s" % str(seen_first_stickers.keys()))
+
+	# Unlock 10 stickers consecutively -> must yield 10 unique IDs!
+	game_state.unlocked_stickers.clear()
+	game_state.unlocked_music = []
+	game_state.unlocked_accessories = []
+	for mu in game_data.UNLOCK_MUSIC:
+		game_state.unlocked_music.append(mu["id"])
+	for ac in game_data.UNLOCK_ACCESSORIES:
+		game_state.unlocked_accessories.append(ac["id"])
+	var ten_ids := {}
+	for _k in range(10):
+		var rw: Dictionary = game_state.unlock_any_reward()
+		_check(str(rw.get("type", "")) == "sticker", "Expected sticker unlock")
+		var sid := str((rw.get("item", {}) as Dictionary).get("id", ""))
+		_check(sid != "" and not ten_ids.has(sid), "Duplicate or empty sticker unlocked: '%s'" % sid)
+		ten_ids[sid] = true
+	_check(game_state.unlocked_stickers.size() == 10, "Expected 10 unique unlocked stickers, got %d" % game_state.unlocked_stickers.size())
+
+	# 6. Performance guard: UIFactory.make_box uses instant cached GPU StyleBoxFlat (no CPU pixel loop stalls!)
+	var t0_ms := Time.get_ticks_msec()
+	for ci in range(40):
+		var sb: StyleBox = _ui_factory.call("make_box", Color.from_hsv(float(ci) / 40.0, 0.35, 0.96), 24, 3, Color("#cf9e6e"), 6, 14, 10, 5)
+		_check(sb is StyleBoxFlat, "UIFactory.make_box must return fast GPU StyleBoxFlat (not CPU-rendered StyleBoxTexture)")
+	var elapsed_ms := Time.get_ticks_msec() - t0_ms
+	_check(elapsed_ms < 80, "Creating 40 unique button cushion boxes must take <80ms (took %dms)" % elapsed_ms)
 
 	main.queue_free()
 	await process_frame

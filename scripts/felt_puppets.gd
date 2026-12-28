@@ -408,13 +408,14 @@ class FeltBuddy extends Control:
 	func _process(delta: float) -> void:
 		_time += delta
 		var pt := _time + _phase
-		# Natural blinking rhythm for procedural puppets
-		_blink_timer -= delta
-		if _blink_timer <= 0.0:
-			_blink_timer = randf_range(2.4, 4.6)
-			var btw := create_tween()
-			btw.tween_property(self, "_blink_amount", 1.0, 0.07)
-			btw.tween_property(self, "_blink_amount", 0.0, 0.09)
+		# Natural blinking rhythm only needed for procedural puppets
+		if _procedural_node.visible:
+			_blink_timer -= delta
+			if _blink_timer <= 0.0:
+				_blink_timer = randf_range(2.4, 4.6)
+				var btw := create_tween()
+				btw.tween_property(self, "_blink_amount", 1.0, 0.07)
+				btw.tween_property(self, "_blink_amount", 0.0, 0.09)
 
 		# Spontaneous cozy idle quirk (happy tiny wiggle / ear-perk so buddies feel truly alive!)
 		_quirk_timer -= delta
@@ -458,12 +459,14 @@ class FeltBuddy extends Control:
 			_procedural_node.queue_redraw()
 
 		_emotion_fx.anim_time = pt
+		var was_confused := _confused_timer > 0.0
 		if _confused_timer > 0.0:
 			_confused_timer -= delta
 			if _confused_timer <= 0.0:
 				_emotion_fx.show_confused = false
-		_emotion_fx.queue_redraw()
-		if is_instance_valid(_drop_halo):
+		if feeling != "happy" or _emotion_fx.show_confused or was_confused:
+			_emotion_fx.queue_redraw()
+		if is_instance_valid(_drop_halo) and (_drop_halo.active or _drop_halo._strength > 0.01):
 			_drop_halo.anim_time = _time
 			_drop_halo.queue_redraw()
 
@@ -594,7 +597,7 @@ class GroundShadow extends Control:
 			queue_redraw()
 
 	func set_dynamic(p_scale: float, p_lift: float = 0.0) -> void:
-		if absf(shadow_scale - p_scale) < 0.004 and absf(lift_amount - p_lift) < 0.004:
+		if absf(shadow_scale - p_scale) < 0.025 and absf(lift_amount - p_lift) < 0.025:
 			return
 		shadow_scale = p_scale
 		lift_amount = clampf(p_lift, 0.0, 1.0)

@@ -550,7 +550,10 @@ func build_celebrate_screen(host: Control) -> void:
 		else:
 			AudioMgr.speak_bilingual("All done! Spin the gacha machine for a surprise!", "太棒了！快來轉轉毛氈扭蛋機！")
 
+		var captured_reward: Dictionary = reward.duplicate(true)
 		gacha.opened.connect(func():
+			# Consume last_reward immediately so rotating/rebuilding Celebrate NEVER re-opens the same prize!
+			GameState.last_reward = {}
 			AudioMgr.sfx_celebrate()
 			AudioMgr.sfx_star()
 			_app._stage.punch_zoom(0.06)
@@ -571,8 +574,8 @@ func build_celebrate_screen(host: Control) -> void:
 			rvb.add_theme_constant_override("separation", 8)
 			card.add_child(rvb)
 
-			var it: Dictionary = reward["item"]
-			var rtype: String = str(reward["type"])
+			var it: Dictionary = captured_reward["item"]
+			var rtype: String = str(captured_reward["type"])
 			if rtype == "sticker":
 				rvb.add_child(UIFactory.make_label(_app._t("new_sticker"), 22, Color("#cf601d")))
 				var rc := CenterContainer.new()

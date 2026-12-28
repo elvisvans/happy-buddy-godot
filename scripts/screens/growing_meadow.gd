@@ -180,11 +180,15 @@ class MeadowDecorLayer extends Control:
 class MeadowAmbientArt extends Control:
 	var meadow_stage: int = 0
 	var _t: float = 0.0
+	var _draw_acc: float = 0.0
 
 	func _process(delta: float) -> void:
-		if meadow_stage >= 6:
+		if meadow_stage >= 7:
 			_t += delta
-			queue_redraw()
+			_draw_acc += delta
+			if _draw_acc >= 0.05:
+				_draw_acc = 0.0
+				queue_redraw()
 
 	func _draw() -> void:
 		var w := size.x
@@ -257,12 +261,14 @@ class MeadowPropButton extends Button:
 
 	func _process(delta: float) -> void:
 		_t += delta
-		queue_redraw()
+		# GPU-only breeze sway (zero per-frame CanvasItem redraw cost across all 6 meadow props!)
+		pivot_offset = Vector2(size.x * 0.5, size.y * 0.84)
+		rotation_degrees = sin(_t * 2.1) * (5.0 if prop_kind == "butterfly" else 3.2)
 
 	func _draw_shadow(cx: float, cy: float, rx: float, ry: float) -> void:
 		var pts := PackedVector2Array()
-		for i in range(20):
-			var a := TAU * float(i) / 20.0
+		for i in range(16):
+			var a := TAU * float(i) / 16.0
 			pts.append(Vector2(cx + cos(a) * rx, cy + sin(a) * ry))
 		draw_colored_polygon(pts, Color(0.24, 0.16, 0.10, 0.22))
 
@@ -270,19 +276,16 @@ class MeadowPropButton extends Button:
 		var w := size.x
 		var h := size.y
 		var cx := w * 0.5
-		var sway := sin(_t * 2.4) * 2.8
 		_draw_shadow(cx, h * 0.86, w * 0.30, h * 0.10)
 
-		# Use genuine studio needle-felted wool PNGs wherever available so meadow blends 100% with landmarks & buddies!
+		# Use genuine studio needle-felted wool PNGs (drawn statically once -> silky 60 FPS on WebGL!)
 		if _wool_tex != null:
-			var bob := sin(_t * 2.6) * (3.5 if prop_kind == "butterfly" else 1.5)
 			var pad := w * 0.08
-			var rect := Rect2(pad + sway * 0.45, pad * 0.7 + bob, w - pad * 2.0, h - pad * 1.8)
+			var rect := Rect2(pad, pad * 0.7, w - pad * 2.0, h - pad * 1.8)
 			draw_texture_rect(_wool_tex, rect, false)
 			if _wool_top_tex != null:
-				var twink := 0.90 + sin(_t * 3.8) * 0.12
-				var s_sz := w * 0.40 * twink
-				var s_rect := Rect2(cx - s_sz * 0.5 + sway * 0.4, h * 0.02 + bob, s_sz, s_sz)
+				var s_sz := w * 0.40
+				var s_rect := Rect2(cx - s_sz * 0.5, h * 0.02, s_sz, s_sz)
 				draw_texture_rect(_wool_top_tex, s_rect, false)
 			return
 

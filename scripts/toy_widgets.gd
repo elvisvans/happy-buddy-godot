@@ -79,11 +79,6 @@ class VillageLandmark extends Control:
 			_badge_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			hb.add_child(_badge_lbl)
 
-	func set_badge_text(txt: String) -> void:
-		badge_text = txt
-		if is_instance_valid(_badge_lbl):
-			_badge_lbl.text = txt
-
 		_btn = Button.new()
 		_btn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_btn.flat = true
@@ -112,6 +107,11 @@ class VillageLandmark extends Control:
 			activated.emit(global_position + size * 0.5)
 		)
 		add_child(_btn)
+
+	func set_badge_text(txt: String) -> void:
+		badge_text = txt
+		if is_instance_valid(_badge_lbl):
+			_badge_lbl.text = txt
 
 	func _process(delta: float) -> void:
 		_time += delta

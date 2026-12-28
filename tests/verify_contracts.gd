@@ -949,6 +949,58 @@ func _test_r6_flagship_polish_invariants(game_data: Node, game_state: Node) -> v
 		_check(str(main.get("_current_screen")) == step_spec[0], "Failed to switch cleanly to screen '%s'" % step_spec[0])
 		_check(is_instance_valid(screen_host) and screen_host.get_child_count() > 0, "Screen '%s' rendered empty _screen_host" % step_spec[0])
 
+	# R6.8 — Real pointer-click hit-test on EVERY Village Hub landmark (never bypass _btn!)
+	for lm_spec in [
+		["cottage", "modal", "topic", "play"],
+		["balloon", "modal", "topic", "practice"],
+		["treehouse", "modal", "room", "find"],
+		["memory", "screen", "memory", "memory"],
+		["jukebox", "screen", "music", ""],
+		["quietbook", "screen", "stickers", ""],
+	]:
+		main.show_screen("title", false)
+		await process_frame
+		await process_frame
+		var cur_hub: Variant = main.get("_hub_screen")
+		var cur_lms: Dictionary = cur_hub.get("landmarks_by_kind")
+		var lm_kind: String = lm_spec[0]
+		var lm_ctrl := cur_lms.get(lm_kind, null) as Control
+		if _check(is_instance_valid(lm_ctrl), "Village Hub missing landmark '%s' for real click test" % lm_kind):
+			var lm_btn := lm_ctrl.get("_btn") as Button
+			_check(is_instance_valid(lm_btn) and lm_btn.visible and not lm_btn.disabled and lm_btn.size.x > 60.0 and lm_btn.size.y > 60.0,
+				"Landmark '%s' must have a live full-size clickable _btn (got %s)" % [lm_kind, str(lm_btn)])
+			var pt := lm_ctrl.get_global_rect().get_center()
+			var ev_d := InputEventMouseButton.new()
+			ev_d.button_index = MOUSE_BUTTON_LEFT
+			ev_d.pressed = true
+			ev_d.position = pt
+			ev_d.global_position = pt
+			root.push_input(ev_d)
+			await process_frame
+			var ev_u := InputEventMouseButton.new()
+			ev_u.button_index = MOUSE_BUTTON_LEFT
+			ev_u.pressed = false
+			ev_u.position = pt
+			ev_u.global_position = pt
+			root.push_input(ev_u)
+			if lm_spec[1] == "modal":
+				await process_frame
+				await process_frame
+				var modal_l := main.get("_modal_layer") as Control
+				_check(is_instance_valid(modal_l) and modal_l.visible,
+					"Real mouse click on landmark '%s' must open Playboard modal!" % lm_kind)
+				_check(str(main.get("_active_playboard_kind")) == lm_spec[2],
+					"Real click on '%s' expected playboard '%s', got '%s'" % [lm_kind, lm_spec[2], str(main.get("_active_playboard_kind"))])
+				_check(game_state.mode == lm_spec[3],
+					"Real click on '%s' expected mode '%s', got '%s'" % [lm_kind, lm_spec[3], game_state.mode])
+			else:
+				for _w in range(25):
+					await create_timer(0.05).timeout
+					if str(main.get("_current_screen")) == lm_spec[2]:
+						break
+				_check(str(main.get("_current_screen")) == lm_spec[2],
+					"Real mouse click on landmark '%s' must navigate to '%s', got '%s'" % [lm_kind, lm_spec[2], str(main.get("_current_screen"))])
+
 	main.queue_free()
 	await process_frame
 	await process_frame

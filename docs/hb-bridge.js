@@ -15,6 +15,7 @@
   var voiceManifest = null;
   var voiceManifestPromise = null;
   var voiceBaseUrl = "assets/voices/en/";
+  var voicePackVersion = "2";
   var voiceRandomIdx = 0;
   var currentSrc = "";
   var currentLoop = true;
@@ -73,11 +74,12 @@
     if (voiceManifest) return Promise.resolve(voiceManifest);
     if (voiceManifestPromise) return voiceManifestPromise;
     if (typeof window.fetch !== "function") return Promise.resolve(null);
-    voiceManifestPromise = window.fetch(voiceBaseUrl + "manifest.json", { cache: "default" })
+    voiceManifestPromise = window.fetch(voiceBaseUrl + "manifest.json?v=" + voicePackVersion, { cache: "no-cache" })
       .then(function (resp) { return resp && resp.ok ? resp.json() : null; })
       .then(function (data) {
         if (data && typeof data === "object" && data.shared) {
           voiceManifest = data;
+          if (data.version) voicePackVersion = String(data.version);
         }
         return voiceManifest;
       })
@@ -203,8 +205,7 @@
 
     try {
       var vel = ensureVoiceAudio();
-      if (!voiceUnlocked && vel.paused) {
-        var prevVSrc = vel.getAttribute("src") || "";
+      if (!voiceUnlocked && vel.paused && !vel.getAttribute("src")) {
         vel.loop = false;
         vel.volume = 0;
         vel.src = SILENT_WAV;
@@ -212,17 +213,22 @@
         if (vp && typeof vp.then === "function") {
           vp.then(function () {
             voiceUnlocked = true;
-            try { vel.pause(); } catch (_) {}
-            vel.volume = 1.0;
-            if (prevVSrc) vel.src = prevVSrc;
-            else { vel.removeAttribute("src"); vel.load(); }
+            // Only pause/clear if real speech hasn't already taken over voiceEl!
+            if (vel.src === SILENT_WAV) {
+              try { vel.pause(); } catch (_) {}
+              vel.volume = 1.0;
+              vel.removeAttribute("src");
+              vel.load();
+            }
           }).catch(function () {
-            vel.volume = 1.0;
+            if (vel.src === SILENT_WAV) vel.volume = 1.0;
           });
         } else {
           voiceUnlocked = true;
-          try { vel.pause(); } catch (_) {}
-          vel.volume = 1.0;
+          if (vel.src === SILENT_WAV) {
+            try { vel.pause(); } catch (_) {}
+            vel.volume = 1.0;
+          }
         }
       }
     } catch (_) {}
@@ -584,6 +590,11 @@
         return byBuddy[actualBuddy][k];
       }
       if (shared[k]) return shared[k];
+      // Fallback: check other buddies (e.g. Friend Cameo "Hi! I'm Cat!" while playing as Bunny)
+      for (var bi = 0; bi < BUDDY_ORDER.length; bi++) {
+        var ob = BUDDY_ORDER[bi];
+        if (byBuddy[ob] && byBuddy[ob][k]) return byBuddy[ob][k];
+      }
       return "";
     };
 
@@ -610,7 +621,7 @@
     }
 
     var single = lookupVoiceRel(text, effectiveBuddy, actualBuddy);
-    if (single) return [voiceBaseUrl + single];
+    if (single) return [voiceBaseUrl + single + "?v=" + voicePackVersion];
 
     // Support composite 2-sentence feedback lines (e.g. "That's the Apple. Find the Banana!")
     var parts = String(text || "").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
@@ -619,7 +630,7 @@
       for (var i = 0; i < parts.length; i++) {
         var r = lookupVoiceRel(parts[i], effectiveBuddy, actualBuddy);
         if (!r) return [];
-        urls.push(voiceBaseUrl + r);
+        urls.push(voiceBaseUrl + r + "?v=" + voicePackVersion);
       }
       return urls;
     }
@@ -718,7 +729,7 @@
           : (k === "random"
               ? BUDDY_ORDER[(voiceRandomIdx++) % BUDDY_ORDER.length]
               : (BUDDY_PROFILES[String(fallbackBuddyId || "").toLowerCase()] ? String(fallbackBuddyId).toLowerCase() : "bunny"));
-        var url = voiceBaseUrl + chosen + "/preview.mp3";
+        var url = voiceBaseUrl + chosen + "/preview.mp3?v=" + voicePackVersion;
         playVoiceUrlQueue([url], mySeq, null, function () {
           // Graceful fallback to female SpeechSynthesis if preview MP3 fails
           if (mySeq !== speakSeq) return;

@@ -317,10 +317,12 @@ func build_hub(host: Control) -> void:
 			var bpos := pup.global_position + pup.size * 0.5
 			_app._stage.burst_hearts(bpos, 8)
 			_app._stage.burst_stars(bpos, 12, Color("#ffe066"))
-			AudioMgr.speak_bilingual("Hi! I'm %s!" % cap_a["en"], "哈囉！我是%s！" % cap_a["zh"])
-			if GameState.animal_id != cap_a["id"]:
+			var switched: bool = (GameState.animal_id != str(cap_a["id"]))
+			if switched:
 				GameState.animal_id = cap_a["id"]
 				GameState.save_all()
+			AudioMgr.speak_bilingual("Hi! I'm %s!" % cap_a["en"], "哈囉！我是%s！" % cap_a["zh"])
+			if switched:
 				_pending_greet_id = cap_a["id"]
 				_app.show_screen("title", false)
 			else:

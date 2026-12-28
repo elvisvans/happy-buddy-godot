@@ -469,6 +469,12 @@ func _lookup_en_voice_rel(text: String, effective_buddy: String, actual_buddy: S
 				return str(adict[k])
 		if shared.has(k):
 			return str(shared[k])
+		# Fallback: check other buddies (e.g. Friend Cameo "Hi! I'm Cat!" while playing as Bunny)
+		for ob in BUDDY_ORDER:
+			if by_buddy.has(ob):
+				var odict: Dictionary = by_buddy[ob]
+				if odict.has(k):
+					return str(odict[k])
 	return ""
 
 func resolve_en_voice_paths(en_text: String, buddy_id: String = "", voice_mode: String = "") -> Array[String]:

@@ -17,7 +17,7 @@ const UNLOCK_BY_LENGTH := {
 
 # Settings (persisted)
 var play_questions: int = 10
-var unlock_min: int = 8
+var unlock_min: int = 5
 var show_choice_labels: bool = false
 var lang: String = "zh" # "zh" | "en" | "both"
 var zh_script: String = "trad" # "trad" | "simp"
@@ -83,9 +83,9 @@ func music_progress() -> String:
 func set_play_questions(q: int) -> void:
 	if q in VALID_LENGTHS:
 		play_questions = q
-		var allowed: Array = UNLOCK_BY_LENGTH.get(q, [8])
+		var allowed: Array = UNLOCK_BY_LENGTH.get(q, [5])
 		if not (unlock_min in allowed):
-			unlock_min = allowed[allowed.size() - 1]
+			unlock_min = allowed[0]
 		save_all()
 		state_changed.emit()
 
@@ -211,7 +211,14 @@ func unlock_any_reward() -> Dictionary:
 		return {}
 	var pick_music := false
 	if not st.is_empty() and not mu.is_empty():
-		pick_music = randf() < 0.45
+		# Guarantee joyful toddler pacing: Game 1 unlocks first Sticker (0/29 -> 1/29),
+		# Game 2 unlocks first Song (0/8 -> 1/8), subsequent games delight with a random mix!
+		if unlocked_stickers.is_empty():
+			pick_music = false
+		elif unlocked_music.is_empty():
+			pick_music = true
+		else:
+			pick_music = randf() < 0.45
 	elif not mu.is_empty():
 		pick_music = true
 
@@ -227,7 +234,8 @@ func unlock_any_reward() -> Dictionary:
 
 func try_unlock_reward(rights: int) -> Dictionary:
 	last_reward = {}
-	if rights < unlock_min:
+	var is_first_reward := unlocked_stickers.is_empty() and unlocked_music.is_empty()
+	if not is_first_reward and rights < unlock_min:
 		return {}
 	return unlock_any_reward()
 
@@ -264,9 +272,9 @@ func apply_dict(d: Dictionary) -> void:
 		return
 	var q := int(d.get("play_questions", 10))
 	play_questions = q if q in VALID_LENGTHS else 10
-	var allowed: Array = UNLOCK_BY_LENGTH.get(play_questions, [8])
-	var u := int(d.get("unlock_min", allowed[allowed.size() - 1]))
-	unlock_min = u if u in allowed else allowed[allowed.size() - 1]
+	var allowed: Array = UNLOCK_BY_LENGTH.get(play_questions, [5])
+	var u := int(d.get("unlock_min", allowed[0]))
+	unlock_min = u if u in allowed else allowed[0]
 	show_choice_labels = bool(d.get("show_choice_labels", false))
 	var l := str(d.get("lang", "zh"))
 	lang = l if l in ["zh", "en", "both"] else "zh"

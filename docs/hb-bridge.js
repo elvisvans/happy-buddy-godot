@@ -1,10 +1,27 @@
-/* Happy Buddy (Godot Web) — iPad Safari Audio, TTS & Storage Bridge */
+/* Happy Buddy (Godot Web) — Hardened iPad Safari Audio, TTS, Safe-Area & Storage Bridge */
 (function () {
   "use strict";
 
+  var ua = String(navigator.userAgent || "");
+  var isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && Number(navigator.maxTouchPoints || 0) > 1);
+  var isSafari = /^((?!chrome|android|crios|fxios|edgios).)*safari/i.test(ua) || isIOS;
+
+  // Tiny 44-byte valid silent PCM WAV for blessing <audio> inside an iOS Safari user gesture
+  var SILENT_WAV = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+
   var audioEl = null;
   var currentSrc = "";
-  var unlocked = false;
+  var currentLoop = true;
+  var currentVol = 0.42;
+  var userWantsMusic = false;
+  var pendingPlay = null;
+  var audioUnlocked = false;
+  var ttsWarmed = false;
+  var cachedVoices = [];
+  var speakSeq = 0;
+  var speakTimer = null;
+  var keepAliveTimer = null;
+  var activeUtterances = [];
 
   function ensureAudio() {
     if (!audioEl) {
@@ -13,7 +30,7 @@
       audioEl.setAttribute("webkit-playsinline", "");
       audioEl.preload = "auto";
       audioEl.loop = true;
-      audioEl.volume = 0.45;
+      audioEl.volume = currentVol;
       audioEl.style.display = "none";
       if (document.body) {
         document.body.appendChild(audioEl);
@@ -26,41 +43,180 @@
     return audioEl;
   }
 
-  function unlockAll() {
-    if (unlocked) return;
-    unlocked = true;
+  function refreshVoices() {
     try {
-      ensureAudio();
-      if (window.speechSynthesis) {
-        window.speechSynthesis.getVoices();
+      if (window.speechSynthesis && typeof window.speechSynthesis.getVoices === "function") {
+        var list = window.speechSynthesis.getVoices();
+        if (list && list.length) {
+          cachedVoices = Array.prototype.slice.call(list);
+        }
+      }
+    } catch (_) {}
+    return cachedVoices;
+  }
+
+  if (window.speechSynthesis) {
+    refreshVoices();
+    try {
+      if (typeof window.speechSynthesis.addEventListener === "function") {
+        window.speechSynthesis.addEventListener("voiceschanged", refreshVoices);
+      } else {
+        window.speechSynthesis.onvoiceschanged = refreshVoices;
       }
     } catch (_) {}
   }
 
-  ["touchstart", "pointerdown", "click"].forEach(function (ev) {
-    window.addEventListener(ev, unlockAll, { passive: true, once: true });
+  function attemptPlayElement(el) {
+    try {
+      var p = el.play();
+      if (p && typeof p.then === "function") {
+        p.then(function () {
+          audioUnlocked = true;
+          pendingPlay = null;
+        }).catch(function () {
+          // Blocked until next real user gesture on iOS Safari — keep pendingPlay queued
+          if (userWantsMusic && currentSrc) {
+            pendingPlay = { src: currentSrc, loop: currentLoop, vol: currentVol };
+          }
+        });
+      } else {
+        audioUnlocked = true;
+        pendingPlay = null;
+      }
+    } catch (_) {}
+  }
+
+  function warmUpSpeech() {
+    if (ttsWarmed || !window.speechSynthesis) return;
+    try {
+      refreshVoices();
+      if (isIOS || isSafari) {
+        // Silent 1-space warmup inside user gesture unlocks iOS Safari SpeechSynthesis
+        if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
+          var wu = new SpeechSynthesisUtterance(" ");
+          wu.volume = 0;
+          wu.rate = 10;
+          wu.lang = "en-US";
+          window.speechSynthesis.speak(wu);
+        }
+      }
+      ttsWarmed = true;
+    } catch (_) {}
+  }
+
+  function unlockFromGesture() {
+    try {
+      var el = ensureAudio();
+      // If music was requested before gesture unlock, immediately start it now!
+      if (pendingPlay && userWantsMusic) {
+        var req = pendingPlay;
+        pendingPlay = null;
+        currentSrc = req.src;
+        currentLoop = req.loop !== false;
+        currentVol = typeof req.vol === "number" ? Math.max(0, Math.min(1, req.vol)) : 0.42;
+        el.loop = currentLoop;
+        el.volume = currentVol;
+        var enc = encodeURI(currentSrc);
+        if (!el.src || el.src.indexOf(enc) === -1) {
+          el.src = enc;
+        }
+        attemptPlayElement(el);
+      } else if (userWantsMusic && currentSrc && el.paused) {
+        attemptPlayElement(el);
+      } else if (!audioUnlocked) {
+        // Silently bless the <audio> element during the user's first tap so later async play() succeeds on iPad Safari
+        var prevSrc = el.getAttribute("src") || "";
+        var prevLoop = el.loop;
+        var prevVol = el.volume;
+        el.loop = false;
+        el.volume = 0;
+        el.src = SILENT_WAV;
+        var sp = el.play();
+        if (sp && typeof sp.then === "function") {
+          sp.then(function () {
+            audioUnlocked = true;
+            try { el.pause(); } catch (_) {}
+            el.loop = prevLoop;
+            el.volume = prevVol;
+            if (prevSrc) {
+              el.src = prevSrc;
+            } else {
+              el.removeAttribute("src");
+              el.load();
+            }
+          }).catch(function () {
+            el.loop = prevLoop;
+            el.volume = prevVol;
+          });
+        } else {
+          audioUnlocked = true;
+          try { el.pause(); } catch (_) {}
+          el.loop = prevLoop;
+          el.volume = prevVol;
+        }
+      }
+    } catch (_) {}
+
+    warmUpSpeech();
+  }
+
+  // Capture-phase listeners without { once: true } so iPad Safari always recovers if first event wasn't activation-eligible
+  ["touchstart", "touchend", "pointerdown", "click", "keydown"].forEach(function (ev) {
+    window.addEventListener(ev, function () {
+      if (!audioUnlocked || !ttsWarmed || pendingPlay || (userWantsMusic && audioEl && audioEl.paused)) {
+        unlockFromGesture();
+      }
+    }, { passive: true, capture: true });
   });
 
+  // Recover cleanly when returning from background / Lock Screen on iPad Safari
+  function handleResumeVisibility() {
+    try {
+      if (document.visibilityState === "visible") {
+        refreshVoices();
+        if (window.speechSynthesis && window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
+        if (userWantsMusic && currentSrc && audioEl && audioEl.paused) {
+          attemptPlayElement(audioEl);
+        }
+      }
+    } catch (_) {}
+  }
+  document.addEventListener("visibilitychange", handleResumeVisibility);
+  window.addEventListener("pageshow", handleResumeVisibility);
+
   window.hbAudio = {
+    unlock: function () {
+      unlockFromGesture();
+      return audioUnlocked;
+    },
+    isUnlocked: function () {
+      return audioUnlocked;
+    },
     play: function (src, loop, vol) {
       try {
         var el = ensureAudio();
-        el.loop = loop !== false;
-        el.volume = typeof vol === "number" ? Math.max(0, Math.min(1, vol)) : 0.45;
-        if (currentSrc !== src) {
+        userWantsMusic = true;
+        currentLoop = loop !== false;
+        currentVol = typeof vol === "number" ? Math.max(0, Math.min(1, vol)) : 0.42;
+        el.loop = currentLoop;
+        el.volume = currentVol;
+        var enc = encodeURI(src);
+        if (currentSrc !== src || !el.src || el.src.indexOf(enc) === -1) {
           currentSrc = src;
-          el.src = encodeURI(src);
+          el.src = enc;
         }
-        var p = el.play();
-        if (p && typeof p.catch === "function") {
-          p.catch(function () {});
-        }
+        pendingPlay = { src: currentSrc, loop: currentLoop, vol: currentVol };
+        attemptPlayElement(el);
         return true;
       } catch (_) {
         return false;
       }
     },
     stop: function () {
+      userWantsMusic = false;
+      pendingPlay = null;
       try {
         if (audioEl) {
           audioEl.pause();
@@ -69,13 +225,16 @@
       } catch (_) {}
     },
     pause: function () {
+      userWantsMusic = false;
+      pendingPlay = null;
       try {
         if (audioEl) audioEl.pause();
       } catch (_) {}
     },
     setVolume: function (vol) {
+      currentVol = Math.max(0, Math.min(1, Number(vol) || 0.42));
       try {
-        if (audioEl) audioEl.volume = Math.max(0, Math.min(1, Number(vol) || 0.45));
+        if (audioEl) audioEl.volume = currentVol;
       } catch (_) {}
     },
     isPlaying: function () {
@@ -234,13 +393,12 @@
   function pickFemaleVoice(isZh, dialect, buddyId, voicesOverride) {
     var voices = Array.isArray(voicesOverride)
       ? voicesOverride
-      : ((window.speechSynthesis && window.speechSynthesis.getVoices()) || []);
+      : (cachedVoices.length ? cachedVoices : refreshVoices());
     if (!voices || !voices.length) return null;
 
     var profile = getBuddyProfile(buddyId);
     var buddyIdx = Math.max(0, BUDDY_ORDER.indexOf(profile.id));
 
-    // Step 1: Broad language match
     var langPool = voices.filter(function (v) {
       if (!v) return false;
       var lang = normalizeLang(v);
@@ -251,13 +409,11 @@
     });
     if (!langPool.length) return null;
 
-    // Step 2: Strict male exclusion BEFORE sub-dialect priority
     var nonMale = langPool.filter(function (v) {
       return !isMaleVoice(v);
     });
     if (!nonMale.length) return null;
 
-    // Step 3: Sub-dialect ranking on non-male pool
     var buckets = [];
     if (isZh) {
       var wantYue = dialect === "cantonese";
@@ -287,7 +443,6 @@
 
     for (var b = 0; b < buckets.length; b++) {
       var bucket = buckets[b];
-      // 3a. Buddy preferred female voice hints in priority order
       for (var p = 0; p < prefs.length; p++) {
         var prefMatches = bucket.filter(function (v) {
           return voiceMatchesHint(v, prefs[p]);
@@ -296,7 +451,6 @@
           return prefMatches[buddyIdx % prefMatches.length];
         }
       }
-      // 3b. Remaining general female-hinted voices (rotate by buddy index)
       var femaleMatches = bucket.filter(function (v) {
         for (var g = 0; g < generalHints.length; g++) {
           if (voiceMatchesHint(v, generalHints[g])) return true;
@@ -306,7 +460,6 @@
       if (femaleMatches.length) {
         return femaleMatches[buddyIdx % femaleMatches.length];
       }
-      // 3c. Any remaining non-male voice in this sub-dialect bucket
       if (bucket.length) {
         return bucket[buddyIdx % bucket.length];
       }
@@ -315,38 +468,136 @@
     return null;
   }
 
+  function stopKeepAlive() {
+    if (keepAliveTimer) {
+      clearInterval(keepAliveTimer);
+      keepAliveTimer = null;
+    }
+  }
+
+  function startKeepAlive() {
+    if (!isSafari) return;
+    stopKeepAlive();
+    keepAliveTimer = setInterval(function () {
+      try {
+        if (!window.speechSynthesis || (!window.speechSynthesis.speaking && !window.speechSynthesis.pending)) {
+          stopKeepAlive();
+          return;
+        }
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
+      } catch (_) {
+        stopKeepAlive();
+      }
+    }, 3500);
+  }
+
+  function cancelSpeechInternal() {
+    speakSeq++;
+    if (speakTimer) {
+      clearTimeout(speakTimer);
+      speakTimer = null;
+    }
+    stopKeepAlive();
+    activeUtterances = [];
+    var didCancel = false;
+    try {
+      if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending || window.speechSynthesis.paused)) {
+        window.speechSynthesis.cancel();
+        didCancel = true;
+      }
+    } catch (_) {}
+    return didCancel;
+  }
+
   window.hbSpeech = {
     BUDDY_PROFILES: BUDDY_PROFILES,
     isMaleVoice: isMaleVoice,
     getBuddyProfile: getBuddyProfile,
     pickFemaleVoice: pickFemaleVoice,
+    isReady: function () {
+      return Boolean(window.speechSynthesis);
+    },
+    warmUp: function () {
+      warmUpSpeech();
+      return ttsWarmed;
+    },
     cancel: function () {
-      try {
-        if (window.speechSynthesis) window.speechSynthesis.cancel();
-      } catch (_) {}
+      cancelSpeechInternal();
     },
     speak: function (segmentsJson, dialect, voicePresetOrBuddyId) {
       try {
         if (!window.speechSynthesis) return;
-        window.speechSynthesis.cancel();
         var segments = JSON.parse(segmentsJson || "[]");
         if (!Array.isArray(segments) || !segments.length) return;
+
+        var hadActive = cancelSpeechInternal();
+        var mySeq = speakSeq;
 
         var key = String(voicePresetOrBuddyId || "").toLowerCase();
         var profile = BUDDY_PROFILES[key] || LEGACY_PRESETS[key] || BUDDY_PROFILES.bunny;
         var buddyId = profile.id || "bunny";
 
-        segments.forEach(function (seg) {
-          if (!seg || !seg.text) return;
-          var u = new SpeechSynthesisUtterance(String(seg.text));
-          var isZh = Boolean(seg.zh);
-          u.lang = isZh ? (dialect === "cantonese" ? "zh-HK" : "zh-TW") : "en-US";
-          u.pitch = isZh ? profile.zhPitch : profile.enPitch;
-          u.rate = isZh ? profile.zhRate : profile.enRate;
-          var v = pickFemaleVoice(isZh, dialect, buddyId);
-          if (v) u.voice = v;
-          window.speechSynthesis.speak(u);
-        });
+        var enqueueAll = function () {
+          if (mySeq !== speakSeq || !window.speechSynthesis) return;
+          refreshVoices();
+          try {
+            if (window.speechSynthesis.paused) {
+              window.speechSynthesis.resume();
+            }
+          } catch (_) {}
+
+          var cleanSegs = segments.filter(function (s) { return s && String(s.text || "").trim().length > 0; });
+          if (!cleanSegs.length) return;
+
+          var speakAt = function (idx) {
+            if (mySeq !== speakSeq || idx >= cleanSegs.length || !window.speechSynthesis) {
+              if (mySeq === speakSeq) stopKeepAlive();
+              return;
+            }
+            var seg = cleanSegs[idx];
+            var u = new SpeechSynthesisUtterance(String(seg.text));
+            var isZh = Boolean(seg.zh);
+            u.lang = isZh ? (dialect === "cantonese" ? "zh-HK" : "zh-TW") : "en-US";
+            u.pitch = isZh ? profile.zhPitch : profile.enPitch;
+            u.rate = isZh ? profile.zhRate : profile.enRate;
+            var v = pickFemaleVoice(isZh, dialect, buddyId);
+            if (v) u.voice = v;
+
+            // Retain utterance reference until done (prevents iOS Safari mid-utterance GC bug!)
+            activeUtterances.push(u);
+            var finished = false;
+            var advance = function () {
+              if (finished) return;
+              finished = true;
+              var pos = activeUtterances.indexOf(u);
+              if (pos >= 0) activeUtterances.splice(pos, 1);
+              if (mySeq !== speakSeq) return;
+              if (idx + 1 < cleanSegs.length) {
+                speakAt(idx + 1);
+              } else {
+                stopKeepAlive();
+              }
+            };
+            u.onend = advance;
+            u.onerror = advance;
+            startKeepAlive();
+            window.speechSynthesis.speak(u);
+          };
+
+          speakAt(0);
+        };
+
+        // On iOS/Safari, wait 40ms after cancel() before speaking to prevent WebKit silent-drop freeze
+        if (hadActive && isSafari) {
+          speakTimer = setTimeout(function () {
+            speakTimer = null;
+            enqueueAll();
+          }, 40);
+        } else {
+          enqueueAll();
+        }
       } catch (_) {}
     }
   };
@@ -360,26 +611,49 @@
     }
   };
 
+  function readCssPxVar(name) {
+    try {
+      var raw = window.getComputedStyle(document.documentElement).getPropertyValue(name);
+      var num = parseFloat(raw);
+      return isFinite(num) && num > 0 ? Math.round(num) : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   window.hbViewport = {
     info: function () {
       try {
         var vw = (window.visualViewport && window.visualViewport.width) || window.innerWidth || document.documentElement.clientWidth || 1024;
         var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight || document.documentElement.clientHeight || 768;
-        var ua = String(navigator.userAgent || "");
-        var isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && Number(navigator.maxTouchPoints || 0) > 1);
         var isMobileUA = /iPhone|iPad|iPod|Android|Mobile|Tablet/i.test(ua);
         var isCoarse = Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
         var isTouch = Boolean(isIOS || isMobileUA || isCoarse);
         var dpr = Number(window.devicePixelRatio || 1);
+        var safeTop = readCssPxVar("--sat");
+        var safeBottom = readCssPxVar("--sab");
+        var safeLeft = readCssPxVar("--sal");
+        var safeRight = readCssPxVar("--sar");
+        // Guarantee a bottom home-indicator safety floor on iOS Safari even when WebKit reports 0px
+        if (isIOS && safeBottom < 20) {
+          safeBottom = 24;
+        }
         return JSON.stringify({
           w: Math.round(vw),
           h: Math.round(vh),
           touch: isTouch,
           ios: isIOS,
-          dpr: dpr
+          dpr: dpr,
+          safeTop: safeTop,
+          safeBottom: safeBottom,
+          safeLeft: safeLeft,
+          safeRight: safeRight
         });
       } catch (_) {
-        return JSON.stringify({ w: 1024, h: 768, touch: false, ios: false, dpr: 1 });
+        return JSON.stringify({
+          w: 1024, h: 768, touch: false, ios: false, dpr: 1,
+          safeTop: 0, safeBottom: 0, safeLeft: 0, safeRight: 0
+        });
       }
     }
   };

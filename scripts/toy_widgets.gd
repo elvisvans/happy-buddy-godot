@@ -59,8 +59,8 @@ class VillageLandmark extends Control:
 
 		var pill := PanelContainer.new()
 		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var pad_x := 10 if label_font_size <= 16 else 14
-		var pad_y := 4 if label_font_size <= 16 else 5
+		var pad_x := 6 if label_font_size <= 12 else (10 if label_font_size <= 16 else 14)
+		var pad_y := 3 if label_font_size <= 12 else (4 if label_font_size <= 16 else 5)
 		pill.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fff7e6"), 18, 2, Color("#cfa77c"), 4, pad_x, pad_y, 3))
 		UIFactory.add_stitch_to_panel(pill, Color("#fff7e6"), 18)
 		tag_center.add_child(pill)
@@ -78,6 +78,11 @@ class VillageLandmark extends Control:
 			_badge_lbl = UIFactory.make_label(badge_text, badge_font_size, Color("#cf6a26"))
 			_badge_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			hb.add_child(_badge_lbl)
+
+	func set_badge_text(txt: String) -> void:
+		badge_text = txt
+		if is_instance_valid(_badge_lbl):
+			_badge_lbl.text = txt
 
 		_btn = Button.new()
 		_btn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -135,6 +140,7 @@ class LandmarkArt extends Control:
 		"cottage": "res://assets/felt/landmarks/cottage.png",
 		"balloon": "res://assets/felt/landmarks/balloon.png",
 		"treehouse": "res://assets/felt/landmarks/treehouse.png",
+		"memory": "res://assets/felt/landmarks/memory.png",
 		"jukebox": "res://assets/felt/landmarks/jukebox.png",
 		"quietbook": "res://assets/felt/landmarks/quietbook.png",
 	}
@@ -142,14 +148,8 @@ class LandmarkArt extends Control:
 	var kind: String = "cottage"
 	var anim_time: float = 0.0
 	var _photo: TextureRect
-	var _mem_cards: Array = []
 
 	func _ready() -> void:
-		if kind == "memory":
-			_build_memory_cards()
-			resized.connect(_layout_memory_cards)
-			_layout_memory_cards()
-			return
 		var path: String = LANDMARK_PHOTOS.get(kind, "")
 		var tex := UIFactory.load_tex(path)
 		if tex:
@@ -164,42 +164,6 @@ class LandmarkArt extends Control:
 			_photo.offset_bottom = -4
 			_photo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			add_child(_photo)
-
-	func _build_memory_cards() -> void:
-		var star_res := UIFactory.resolve_felt_path("res://assets/ui/star.svg")
-		var brain_res := UIFactory.resolve_felt_path("res://assets/ui/brain.svg")
-		var specs := [
-			{"bg": Color("#d6ecff"), "rim": Color("#7cb2de"), "icon": brain_res["path"], "rot": -10.0},
-			{"bg": Color("#fce6b4"), "rim": Color("#dfaa56"), "icon": star_res["path"], "rot": 9.0},
-		]
-		for spec in specs:
-			var card := PanelContainer.new()
-			card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			card.add_theme_stylebox_override("panel", UIFactory.make_box(spec["bg"], 18, 3, spec["rim"], 5, 6, 6, 4))
-			UIFactory.add_stitch_to_panel(card, spec["bg"], 18)
-			card.rotation_degrees = float(spec["rot"])
-			var cc := CenterContainer.new()
-			cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			cc.add_child(UIFactory.make_tex_rect(spec["icon"], Vector2(40, 40), true, 3.0))
-			card.add_child(cc)
-			add_child(card)
-			_mem_cards.append(card)
-
-	func _layout_memory_cards() -> void:
-		if _mem_cards.size() < 2:
-			return
-		var w := size.x if size.x > 10.0 else 160.0
-		var h := size.y if size.y > 10.0 else 156.0
-		var cw := clampf(w * 0.44, 52.0, 96.0)
-		var ch := clampf(h * 0.62, 60.0, 114.0)
-		var c0: Control = _mem_cards[0]
-		var c1: Control = _mem_cards[1]
-		c0.size = Vector2(cw, ch)
-		c0.pivot_offset = c0.size * 0.5
-		c0.position = Vector2(w * 0.5 - cw * 0.82, h * 0.5 - ch * 0.54)
-		c1.size = Vector2(cw, ch)
-		c1.pivot_offset = c1.size * 0.5
-		c1.position = Vector2(w * 0.5 - cw * 0.16, h * 0.5 - ch * 0.44)
 
 	func _draw() -> void:
 		var w := size.x

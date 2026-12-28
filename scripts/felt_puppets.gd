@@ -398,13 +398,16 @@ class BuddyCatchHalo extends Control:
 			queue_redraw()
 
 	func _draw_rounded_star_puff(c: Vector2, r: float, rot_ang: float, fill: Color, rim: Color) -> void:
+		if r < 2.4:
+			draw_circle(c, maxf(0.8, r), fill)
+			return
 		var raw := PackedVector2Array()
 		for i in range(10):
 			var a := rot_ang - PI * 0.5 + TAU * float(i) / 10.0
 			var rad := r if i % 2 == 0 else r * 0.52
 			raw.append(c + Vector2(cos(a) * rad, sin(a) * rad))
-		var pts := UIFactory.ShapeCanvas.round_polygon(raw, r * 0.24, 4)
-		var back := UIFactory.ShapeCanvas.offset_polygon(pts, 2.0, c)
+		var pts := UIFactory.ShapeCanvas.round_polygon(raw, r * 0.22, 3)
+		var back := UIFactory.ShapeCanvas.offset_polygon(pts, minf(1.8, r * 0.20), c)
 		draw_colored_polygon(UIFactory.ShapeCanvas.shift_polygon(back, Vector2(0, 1.8)), Color(0.28, 0.19, 0.14, 0.20 * _strength))
 		draw_colored_polygon(back, rim)
 		draw_colored_polygon(pts, fill)

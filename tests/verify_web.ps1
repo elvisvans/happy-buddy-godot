@@ -61,6 +61,7 @@ if (Test-Path -LiteralPath $docsDir) {
     if (Test-Path -LiteralPath $pckFile) {
         $pckMb = [math]::Round((Get-Item -LiteralPath $pckFile).Length / 1MB, 2)
         Write-Host "  docs/index.pck size: $pckMb MB"
+        Assert-True ($pckMb -lt 5.0) "docs/index.pck regression: expected < 5.0 MB after optimization, got $pckMb MB" | Out-Null
     }
 
     $musicDir = Join-Path $docsDir "assets\music"
@@ -362,6 +363,29 @@ try {
     ];
     chk(sp.pickFemaleVoice(false, "mandarin", "bunny", maleOnly) === null, "Male-only EN list must return null");
     chk(sp.pickFemaleVoice(true, "mandarin", "bunny", maleOnly) === null, "Male-only ZH list must return null");
+  }
+
+  // R6 iPad Safari Audio, TTS, Safe-Area & localStorage bridge checks
+  chk(typeof sp.isReady === "function", "hbSpeech.isReady missing");
+  chk(typeof sp.warmUp === "function", "hbSpeech.warmUp missing");
+  chk(window.hbAudio && typeof window.hbAudio.unlock === "function" && typeof window.hbAudio.isUnlocked === "function", "hbAudio unlock API missing");
+  try { window.hbAudio.unlock(); sp.warmUp(); } catch (e) { chk(false, "Audio/TTS unlock threw: " + e); }
+
+  chk(window.hbViewport && typeof window.hbViewport.info === "function", "hbViewport.info missing");
+  if (window.hbViewport && typeof window.hbViewport.info === "function") {
+    var vp = JSON.parse(window.hbViewport.info());
+    ["w", "h", "touch", "ios", "dpr", "safeTop", "safeBottom", "safeLeft", "safeRight"].forEach(function(k) {
+      chk(Object.prototype.hasOwnProperty.call(vp, k), "hbViewport.info missing field: " + k);
+    });
+  }
+
+  chk(window.hbStorage && typeof window.hbStorage.set === "function" && typeof window.hbStorage.get === "function", "hbStorage API missing");
+  if (window.hbStorage) {
+    var testKey = "hb-verify-persist-test";
+    var testVal = JSON.stringify({ unlocked_stickers: ["s1"], unlocked_music: ["m1"] });
+    chk(window.hbStorage.set(testKey, testVal) === true, "hbStorage.set failed");
+    chk(window.hbStorage.get(testKey) === testVal, "hbStorage.get round-trip mismatch");
+    try { window.localStorage.removeItem(testKey); } catch (_) {}
   }
   return res;
 })()

@@ -62,6 +62,7 @@ func _run_all() -> void:
 	_test_r4_desktop_voices(game_data, audio_mgr)
 	_test_r5_difficulty_tiers_and_branding(game_data)
 	await _test_r1_runtime_memory_flow(game_data, game_state)
+	await _test_r6_flagship_polish_invariants(game_data, game_state)
 
 	# Restore GameState & save file cleanly
 	game_state.apply_dict(state_snapshot)
@@ -345,7 +346,9 @@ func _test_r1_runtime_memory_flow(game_data: Node, game_state: Node) -> void:
 			_check(not bool(main.get("_memory_locked")), "Board must unlock after mismatch flip-back")
 			_check(not bool(p0[0].get("flipped")) and not bool(p1[0].get("flipped")), "Mismatched cards must flip back face-down")
 
-			# 3. Win 2-pair board -> NO reward unlocked, celebrate hides %d/%d score, shows memory_hint
+			# 3. Win 2-pair board -> unlocks first reward immediately (sticker first!), celebrate hides keep_trying_prize
+			game_state.unlocked_stickers.clear()
+			game_state.unlocked_music.clear()
 			_tap_memory_card(p0[0])
 			_tap_memory_card(p0[1])
 			_tap_memory_card(p1[0])
@@ -357,7 +360,9 @@ func _test_r1_runtime_memory_flow(game_data: Node, game_state: Node) -> void:
 				if str(main.get("_current_screen")) == "celebrate":
 					break
 			_check(str(main.get("_current_screen")) == "celebrate", "Winning 2-pair Memory board must transition to celebrate screen")
-			_check(game_state.last_reward.is_empty(), "Winning 2-pair Memory board must NOT unlock a reward (last_reward must be empty)")
+			_check(not game_state.last_reward.is_empty(), "Winning 2-pair Memory board must immediately unlock a reward for toddler pacing")
+			_check(str(game_state.last_reward.get("type", "")) == "sticker" and game_state.unlocked_stickers.size() == 1,
+				"First-ever reward must unlock Sticker #1 (got %s, stickers=%d)" % [str(game_state.last_reward.get("type", "")), game_state.unlocked_stickers.size()])
 			var lbl_texts := _collect_label_texts(main)
 			var keep_trying_zh: String = str(game_data.t("keep_trying_prize", "zh", game_state.zh_script)).replace("%d", str(game_state.unlock_min))
 			var keep_trying_en: String = str(game_data.t("keep_trying_prize", "en", game_state.zh_script)).replace("%d", str(game_state.unlock_min))
@@ -713,3 +718,237 @@ func _test_r5_difficulty_tiers_and_branding(game_data: Node) -> void:
 		for lv in [1, 2, 3]:
 			var tp: Array = game_data.get_rounds_for("treats", aid, lv)
 			_check(tp.size() >= 2, "Treats for '%s' level %d should have >= 2 rounds, got %d" % [aid, lv, tp.size()])
+
+# ------------------------------------------------------------------------------
+# R6: Flagship Polish Invariants (Safe-Area, <50ms Non-Overlapping Feedback,
+#     First-Round Rewards + Hub Sync, 6x 3D Wool Landmarks, Modularity, Font)
+# ------------------------------------------------------------------------------
+func _test_r6_flagship_polish_invariants(game_data: Node, game_state: Node) -> void:
+	print("[R6] Checking 3D landmarks, safe-area layout, zero overlap, instant feedback, first-round rewards & modularity...")
+
+	# R6.1 — All 6 Village Landmarks (incl. memory!) use real 3D wool-felt PNGs
+	var tw_consts := _toy_widgets.get_script_constant_map()
+	var la_cls: GDScript = tw_consts.get("LandmarkArt", null) as GDScript
+	if _check(la_cls != null, "ToyWidgets.LandmarkArt missing"):
+		var photos: Dictionary = la_cls.get_script_constant_map().get("LANDMARK_PHOTOS", {})
+		for k in ["cottage", "balloon", "treehouse", "memory", "jukebox", "quietbook"]:
+			_check(photos.has(k), "LandmarkArt.LANDMARK_PHOTOS missing '%s'" % k)
+			if photos.has(k):
+				var p: String = str(photos[k])
+				_check(p.begins_with("res://assets/felt/landmarks/") and p.ends_with(".png"),
+					"Landmark '%s' must use wool-felt PNG, got '%s'" % [k, p])
+				_check(FileAccess.file_exists(p) or ResourceLoader.exists(p),
+					"Landmark '%s' texture missing on disk: %s" % [k, p])
+
+	# R6.2 — Modularity: main.gd cut down cleanly (<600 lines) & all 4 screen modules exist
+	var main_f := FileAccess.open("res://scripts/main.gd", FileAccess.READ)
+	if _check(main_f != null, "Unable to read res://scripts/main.gd"):
+		var main_lines := main_f.get_as_text().split("\n").size()
+		main_f.close()
+		_check(main_lines <= 600, "scripts/main.gd should be modular (<= 600 lines), got %d lines" % main_lines)
+	for mod_path in [
+		"res://scripts/screens/village_hub_screen.gd",
+		"res://scripts/screens/play_session_screen.gd",
+		"res://scripts/screens/memory_match_screen.gd",
+		"res://scripts/screens/rewards_and_settings_screen.gd",
+	]:
+		_check(ResourceLoader.exists(mod_path) and load(mod_path) != null, "Missing or broken screen module: %s" % mod_path)
+
+	# R6.3 — Subset Font Glyph Completeness across all Traditional ZH & EN text in GameData
+	var font_res := load("res://assets/fonts/jf-openhuninn-2.1.ttf") as FontFile
+	if _check(font_res != null, "Failed to load jf-openhuninn-2.1.ttf FontFile"):
+		var all_text := ""
+		for k in game_data.UI_STRINGS:
+			var d: Dictionary = game_data.UI_STRINGS[k]
+			all_text += str(d.get("en", "")) + str(d.get("zh", ""))
+		for a in game_data.ANIMALS:
+			all_text += str(a.get("en", "")) + str(a.get("zh", ""))
+		for c in game_data.CATEGORIES:
+			all_text += str(c.get("en", "")) + str(c.get("zh", ""))
+		for iid in game_data.ITEMS:
+			var it: Dictionary = game_data.ITEMS[iid]
+			all_text += str(it.get("en", "")) + str(it.get("zh", ""))
+		for r in game_data.ROUNDS:
+			all_text += str(r.get("prompt_en", "")) + str(r.get("prompt_zh", "")) + str(r.get("praise_en", "")) + str(r.get("praise_zh", ""))
+		var checked_cp := {}
+		var missing_chars: Array[String] = []
+		for i in range(all_text.length()):
+			var cp := all_text.unicode_at(i)
+			if cp <= 0x20 or checked_cp.has(cp):
+				continue
+			checked_cp[cp] = true
+			if not font_res.has_char(cp):
+				missing_chars.append(all_text.substr(i, 1))
+		_check(missing_chars.is_empty(), "Subset font missing %d glyphs from GameData: %s" % [missing_chars.size(), "".join(missing_chars.slice(0, 20))])
+
+	# Instantiate Main for live layout, instant feedback, reward sync, and full screen-switch checks
+	var main_scene := load("res://scenes/main.tscn") as PackedScene
+	if not _check(main_scene != null, "Failed to load main.tscn for R6"):
+		return
+	var main := main_scene.instantiate() as Control
+	root.size = Vector2i(1024, 768)
+	root.add_child(main)
+	await process_frame
+	await process_frame
+
+	# R6.4 — Safe-Area Bottom Buddies, Exact Label Baseline Alignment & Zero Top-Bar Overlap
+	for prof in ["desktop", "ipad_land", "ipad_port", "phone_port"]:
+		for test_lang in ["zh", "both"]:
+			for test_buddy in ["cat", "bunny"]:
+				game_state.set_lang(test_lang)
+				game_state.animal_id = test_buddy
+				main.show_screen("title", false)
+				main.call("apply_test_profile", prof)
+				await process_frame
+				await process_frame
+
+				var vp: Vector2 = main.get_viewport_rect().size
+				var req_bot: int = int(main.call("get_required_bottom_safe_margin"))
+				var hub: Variant = main.get("_hub_screen")
+				if _check(hub != null, "Main missing _hub_screen"):
+					# 1. Top-bar controls zero overlap & within viewport
+					var top_ctrls: Array = hub.get("top_bar_controls")
+					_check(top_ctrls.size() == 4, "[%s/%s] Expected 4 top bar controls, got %d" % [prof, test_lang, top_ctrls.size()])
+					for ti in range(top_ctrls.size()):
+						var c1: Control = top_ctrls[ti]
+						var r1 := c1.get_global_rect()
+						_check(r1.position.x >= -1.0 and r1.end.x <= vp.x + 1.5,
+							"[%s/%s] Top control '%s' overflows viewport x (rect=%s, vp=%s)" % [prof, test_lang, c1.name, str(r1), str(vp)])
+						for tj in range(ti + 1, top_ctrls.size()):
+							var c2: Control = top_ctrls[tj]
+							var r2 := c2.get_global_rect()
+							_check(not r1.intersects(r2),
+								"[%s/%s] Top controls '%s' and '%s' overlap (%s vs %s)" % [prof, test_lang, c1.name, c2.name, str(r1), str(r2)])
+
+					# 2. All 7 buddy labels align on exact baseline per row & stay strictly above safe bottom margin!
+					var lbl_rows: Array = hub.get("buddy_labels_by_row")
+					var total_lbls := 0
+					for row_arr in lbl_rows:
+						if (row_arr as Array).is_empty():
+							continue
+						var first_lbl: Label = row_arr[0]
+						var base_y := first_lbl.get_global_rect().position.y
+						var base_end_y := first_lbl.get_global_rect().end.y
+						for l_item in row_arr:
+							var lbl: Label = l_item
+							total_lbls += 1
+							var lr := lbl.get_global_rect()
+							_check(absf(lr.position.y - base_y) <= 1.5 and absf(lr.end.y - base_end_y) <= 1.5,
+								"[%s/%s/%s] Buddy label '%s' baseline misaligned (y=%.1f..%.1f vs %.1f..%.1f)" % [prof, test_lang, test_buddy, lbl.name, lr.position.y, lr.end.y, base_y, base_end_y])
+							_check(lr.end.y <= vp.y - float(req_bot) + 2.0,
+								"[%s/%s/%s] Buddy label '%s' enters bottom safe margin (end.y=%.1f > %.1f, vp.y=%.1f, req_bot=%d)" % [prof, test_lang, test_buddy, lbl.name, lr.end.y, vp.y - float(req_bot), vp.y, req_bot])
+							_check(lr.position.x >= -1.0 and lr.end.x <= vp.x + 1.5,
+								"[%s/%s/%s] Buddy label '%s' clips horizontally (rect=%s, vp=%s)" % [prof, test_lang, test_buddy, lbl.name, str(lr), str(vp)])
+					_check(total_lbls == 7, "[%s/%s] Expected 7 buddy labels, got %d" % [prof, test_lang, total_lbls])
+
+					# 3. All 6 landmark pill tags stay inside viewport bounds horizontally
+					var lm_dict: Dictionary = hub.get("landmarks_by_kind")
+					for lmk in lm_dict:
+						var lm_node: Control = lm_dict[lmk]
+						for pill_c in lm_node.find_children("*", "PanelContainer", true, false):
+							var pr := (pill_c as Control).get_global_rect()
+							_check(pr.position.x >= -1.0 and pr.end.x <= vp.x + 1.5,
+								"[%s/%s] Landmark '%s' pill clips horizontally (rect=%s, vp=%s)" % [prof, test_lang, str(lmk), str(pr), str(vp)])
+
+	# Reset back to desktop for gameplay & reward checks
+	game_state.set_lang("zh")
+	game_state.animal_id = "cat"
+	main.call("apply_test_profile", "desktop")
+	await process_frame
+
+	# R6.5 — Millisecond (<16ms synchronous) Feedback & Zero Badge/Buddy Overlap
+	game_state.mode = "play"
+	game_state.category_id = "treats"
+	game_state.level = 1
+	main.call("_begin_session", Vector2(-1, -1), false)
+	await process_frame
+	await process_frame
+	var play_mod: Variant = main.get("_play_screen")
+	var buddy_ctrl := main.get("_play_buddy") as Control
+	if _check(play_mod != null and is_instance_valid(buddy_ctrl), "Play screen or _play_buddy missing for R6.5"):
+		var b_rect := buddy_ctrl.get_global_rect()
+		# Test 1: Direct tap on Buddy creates immediate non-overlapping word badge synchronously!
+		play_mod.call("on_tap_play_buddy")
+		var tap_badge := play_mod.get("last_feedback_badge") as Control
+		if _check(is_instance_valid(tap_badge), "Tapping Buddy must create immediate (<16ms) feedback badge"):
+			var tb_rect := tap_badge.get_global_rect()
+			_check(not tb_rect.intersects(b_rect), "Buddy-tap badge overlaps Buddy (%s vs %s)" % [str(tb_rect), str(b_rect)])
+
+		# Test 2: Tapping correct toy creates immediate (<16ms) non-overlapping word badge BEFORE flight lands!
+		var cur_round: Dictionary = play_mod.get("_current_round")
+		var corr_id: String = str(cur_round.get("correct_id", ""))
+		var tray_row := play_mod.get("_play_tray_row") as Node
+		var right_toy := tray_row.get_node_or_null("Toy_" + corr_id) as Control if is_instance_valid(tray_row) else null
+		if _check(is_instance_valid(right_toy), "Could not locate correct Toy_%s in tray" % corr_id):
+			play_mod.call("_on_toy_chosen", corr_id, right_toy.global_position + right_toy.size * 0.5, right_toy, false)
+			var feed_badge := play_mod.get("last_feedback_badge") as Control
+			if _check(is_instance_valid(feed_badge), "Choosing correct answer must show immediate (<16ms) badge"):
+				var fb_rect := feed_badge.get_global_rect()
+				_check(not fb_rect.intersects(b_rect), "Feed feedback badge overlaps Buddy (%s vs %s)" % [str(fb_rect), str(b_rect)])
+
+	# R6.6 — First-Round Reward Unlock (Find It + Daily Play) + Immediate Hub Counter Sync + Save/Reload Persistence
+	game_state.unlocked_stickers.clear()
+	game_state.unlocked_music.clear()
+	game_state.mode = "find"
+	game_state.play_questions = 10
+	game_state.unlock_min = 8
+	game_state.results = ["right", "wrong", "wrong", "wrong", "wrong", "wrong", "wrong", "wrong", "wrong", "wrong"]
+	play_mod.call("finish_session", false)
+	await process_frame
+	_check(not game_state.last_reward.is_empty(), "Completing first-ever Find It round must ALWAYS unlock first reward")
+	_check(game_state.unlocked_stickers.size() == 1, "First-ever reward must unlock Sticker 1/29, got %d" % game_state.unlocked_stickers.size())
+	_check(game_state.sticker_progress() == "1/%d" % game_data.all_stickers().size(), "Expected sticker_progress 1/29, got %s" % game_state.sticker_progress())
+
+	# Return to Village Hub -> Stickers badge MUST immediately display "1/29"
+	main.show_screen("title", false)
+	await process_frame
+	var hub_ref: Variant = main.get("_hub_screen")
+	var lm_map: Dictionary = hub_ref.get("landmarks_by_kind")
+	var qb_lm := lm_map.get("quietbook", null) as Control
+	var jb_lm := lm_map.get("jukebox", null) as Control
+	_check(is_instance_valid(qb_lm) and str(qb_lm.get("badge_text")) == game_state.sticker_progress(),
+		"Village Hub Stickers landmark must immediately reflect '%s', got '%s'" % [game_state.sticker_progress(), str(qb_lm.get("badge_text")) if is_instance_valid(qb_lm) else "null"])
+
+	# Unlock a 2nd reward while staying on Village Hub -> Songs badge live-updates via GameState.state_changed!
+	game_state.unlock_any_reward()
+	await process_frame
+	_check(game_state.unlocked_music.size() == 1, "Second reward should unlock first Song (1/8), got %d" % game_state.unlocked_music.size())
+	_check(is_instance_valid(jb_lm) and str(jb_lm.get("badge_text")) == game_state.music_progress(),
+		"Village Hub Songs landmark must live-sync to '%s', got '%s'" % [game_state.music_progress(), str(jb_lm.get("badge_text")) if is_instance_valid(jb_lm) else "null"])
+
+	# Verify save_all -> wipe memory -> load_all persistence!
+	var expected_st: Array = game_state.unlocked_stickers.duplicate()
+	var expected_mu: Array = game_state.unlocked_music.duplicate()
+	game_state.unlocked_stickers.clear()
+	game_state.unlocked_music.clear()
+	game_state.load_all()
+	_check(game_state.unlocked_stickers == expected_st, "Reloaded unlocked_stickers mismatch: %s vs %s" % [str(game_state.unlocked_stickers), str(expected_st)])
+	_check(game_state.unlocked_music == expected_mu, "Reloaded unlocked_music mismatch: %s vs %s" % [str(game_state.unlocked_music), str(expected_mu)])
+
+	# R6.7 — All Screens Switch Cleanly Without Error
+	var screen_host := main.get("_screen_host") as Control
+	for step_spec in [
+		["title", "play"],
+		["play", "play"],
+		["play", "practice"],
+		["play", "find"],
+		["memory", "memory"],
+		["music", "play"],
+		["stickers", "play"],
+		["celebrate", "play"],
+		["settings", "play"],
+		["title", "play"],
+	]:
+		game_state.mode = step_spec[1]
+		if step_spec[0] == "play" and step_spec[1] == "find":
+			main.call("_begin_session", Vector2(-1, -1), false)
+		else:
+			main.show_screen(step_spec[0], false)
+		await process_frame
+		await process_frame
+		_check(str(main.get("_current_screen")) == step_spec[0], "Failed to switch cleanly to screen '%s'" % step_spec[0])
+		_check(is_instance_valid(screen_host) and screen_host.get_child_count() > 0, "Screen '%s' rendered empty _screen_host" % step_spec[0])
+
+	main.queue_free()
+	await process_frame
+	await process_frame

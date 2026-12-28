@@ -216,15 +216,25 @@ func _play_sfx(wav: AudioStreamWAV, pitch: float = 1.0, vol_db: float = -4.0) ->
 	p.volume_db = vol_db
 	p.play()
 
-func sfx_click() -> void: _play_sfx(_wav_click, 1.0, -4.0)
+func _ensure_web_audio_unlocked() -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.hbAudio && window.hbAudio.unlock && window.hbAudio.unlock()")
+
+func sfx_click() -> void:
+	_ensure_web_audio_unlocked()
+	_play_sfx(_wav_click, 1.0, -4.0)
 func sfx_hover() -> void:
 	var now := Time.get_ticks_msec()
 	if now - _last_hover_ms < 85:
 		return
 	_last_hover_ms = now
 	_play_sfx(_wav_hover, randf_range(0.95, 1.12), -9.0)
-func sfx_grab() -> void: _play_sfx(_wav_grab, randf_range(0.96, 1.06), -5.0)
-func sfx_pick() -> void: _play_sfx(_wav_pick, 1.0, -4.0)
+func sfx_grab() -> void:
+	_ensure_web_audio_unlocked()
+	_play_sfx(_wav_grab, randf_range(0.96, 1.06), -5.0)
+func sfx_pick() -> void:
+	_ensure_web_audio_unlocked()
+	_play_sfx(_wav_pick, 1.0, -4.0)
 func sfx_success() -> void: _play_sfx(_wav_success, 1.0, -3.5)
 func sfx_combo(streak: int) -> void:
 	var pitch := clampf(1.0 + float(maxi(0, streak - 1)) * 0.06, 1.0, 1.32)

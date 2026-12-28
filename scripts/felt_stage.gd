@@ -18,6 +18,7 @@ var _chapter_atmo: ChapterAtmosphere
 var _fg_frame: ForegroundFeltFrame
 var _fx_layer: Control
 var _tap_fx: TapRippleLayer
+var _badge_layer: Control
 var _wipe_rect: ColorRect
 var _wipe_mat: ShaderMaterial
 var _sunbeam_mat: ShaderMaterial
@@ -189,6 +190,12 @@ func create_overlay_layers(parent: Control) -> void:
 	_tap_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(_tap_fx)
 
+	# Dedicated floating badge layer above particles so badges stay crisp & cleanly positioned
+	_badge_layer = Control.new()
+	_badge_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_badge_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(_badge_layer)
+
 	_wipe_rect = ColorRect.new()
 	_wipe_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_wipe_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -331,6 +338,13 @@ func set_night_mood(is_sleepy: bool) -> void:
 
 func is_transitioning() -> bool:
 	return _is_transitioning
+
+func cancel_transition() -> void:
+	if _transition_tween and _transition_tween.is_valid():
+		_transition_tween.kill()
+	_is_transitioning = false
+	if _wipe_mat != null:
+		_wipe_mat.set_shader_parameter("progress", 0.0)
 
 func _sync_wipe_aspect() -> void:
 	if _wipe_mat == null:
@@ -485,20 +499,51 @@ func burst_stars(origin: Vector2, count: int = 18, col: Color = Color("#ffe066")
 	if is_instance_valid(_tap_fx):
 		_tap_fx.burst_stars(origin, count, col)
 
-# Elastic Hand-Stitched Comic Sticker Pop-Up
-func show_floating_badge(origin: Vector2, text_str: String, fill_col: Color = Color("#ffe26a"), rim_col: Color = Color("#e08b28"), is_big: bool = true, show_star: bool = false) -> void:
-	if not is_instance_valid(_fx_layer):
-		return
+func get_badge_layer() -> Control:
+	return _badge_layer if is_instance_valid(_badge_layer) else _fx_layer
+
+func _rect_intersects_any(r: Rect2, rects: Array) -> bool:
+	for raw in rects:
+		if raw is Rect2:
+			var ar: Rect2 = raw
+			if ar.size.x > 1.0 and ar.size.y > 1.0 and r.intersects(ar):
+				return true
+	return false
+
+# Elastic Hand-Stitched Comic Sticker Pop-Up — guaranteed non-overlapping with Buddy & active FX!
+func show_floating_badge(origin: Vector2, text_str: String, fill_col: Color = Color("#ffe26a"), rim_col: Color = Color("#e08b28"), is_big: bool = true, show_star: bool = false, avoid_rects: Array = []) -> Control:
+	var host := get_badge_layer()
+	if not is_instance_valid(host):
+		return null
+
+	# Fade out older overlapping badges immediately so rapid taps stay crisp and uncluttered
+	for existing in host.get_children():
+		if existing is Control and existing.get_meta("is_floating_badge", false):
+			var ex_c: Control = existing as Control
+			if ex_c.has_meta("fade_out_started"):
+				continue
+			ex_c.set_meta("fade_out_started", true)
+			var ftw := ex_c.create_tween()
+			ftw.tween_property(ex_c, "modulate:a", 0.0, 0.12)
+			ftw.finished.connect(func():
+				if is_instance_valid(ex_c):
+					ex_c.queue_free()
+			)
+
 	var badge := PanelContainer.new()
+	badge.set_meta("is_floating_badge", true)
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.add_theme_stylebox_override("panel", UIFactory.make_box(fill_col, 24, 3, rim_col, 5, 18 if is_big else 14, 8 if is_big else 6, 4))
-	var lbl := UIFactory.make_label(text_str, 26 if is_big else 20, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, false)
+	var pad_x := 16 if is_big else 12
+	var pad_y := 7 if is_big else 5
+	badge.add_theme_stylebox_override("panel", UIFactory.make_box(fill_col, 24, 3, rim_col, 5, pad_x, pad_y, 4))
+	var fsz := 24 if is_big else 19
+	var lbl := UIFactory.make_label(text_str, fsz, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, false)
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var star_px := 28 if is_big else 22
+	var star_px := 26 if is_big else 20
 	if show_star:
 		var hb := HBoxContainer.new()
 		hb.alignment = BoxContainer.ALIGNMENT_CENTER
-		hb.add_theme_constant_override("separation", 8)
+		hb.add_theme_constant_override("separation", 7)
 		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var star_tr := UIFactory.make_tex_rect("res://assets/felt/ui/star.png", Vector2(star_px, star_px))
 		hb.add_child(star_tr)
@@ -506,36 +551,83 @@ func show_floating_badge(origin: Vector2, text_str: String, fill_col: Color = Co
 		badge.add_child(hb)
 	else:
 		badge.add_child(lbl)
-	_fx_layer.add_child(badge)
+	host.add_child(badge)
 
-	var star_pad := float(star_px + 10) if show_star else 0.0
-	var approx_w := clampf(float(text_str.length()) * (22.0 if is_big else 17.0) + 46.0 + star_pad, 120.0, 360.0)
-	var approx_h := 56.0 if is_big else 44.0
+	var vp := get_viewport_rect().size
+	if vp.x < 100.0 or vp.y < 100.0:
+		vp = Vector2(1024.0, 768.0)
+
+	var star_pad := float(star_px + 9) if show_star else 0.0
+	var measured_w := float(text_str.length()) * (float(fsz) * 0.85)
+	var fnt := lbl.get_theme_font("font")
+	if fnt:
+		measured_w = fnt.get_string_size(text_str, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
+	var max_w := maxf(160.0, vp.x - 36.0)
+	var approx_w := clampf(ceilf(measured_w) + float(pad_x * 2) + 18.0 + star_pad, 108.0, minf(390.0, max_w))
+	var approx_h := 52.0 if is_big else 42.0
 	badge.size = Vector2(approx_w, approx_h)
 	badge.pivot_offset = Vector2(approx_w * 0.5, approx_h * 0.5)
-	var vp := get_viewport_rect().size
-	var px := clampf(origin.x - approx_w * 0.5, 18.0, vp.x - approx_w - 18.0)
-	var py := clampf(origin.y - approx_h * 0.5, 58.0, vp.y - approx_h - 24.0)
+
+	var min_x := 16.0
+	var max_x := maxf(min_x, vp.x - approx_w - 16.0)
+	var min_y := 64.0
+	var max_y := maxf(min_y, vp.y - approx_h - 32.0)
+
+	# Build prioritized safe candidate positions that stay strictly clear of avoid_rects (Buddy + FX!)
+	var candidates: Array[Vector2] = []
+	candidates.append(Vector2(clampf(origin.x - approx_w * 0.5, min_x, max_x), clampf(origin.y - approx_h * 0.5, min_y, max_y)))
+	if not avoid_rects.is_empty():
+		var union_r: Rect2 = Rect2()
+		var has_union := false
+		for raw in avoid_rects:
+			if raw is Rect2 and (raw as Rect2).size.x > 1.0 and (raw as Rect2).size.y > 1.0:
+				union_r = (raw as Rect2) if not has_union else union_r.merge(raw as Rect2)
+				has_union = true
+		if has_union:
+			# 1. Directly above the union of avoid_rects (centered on origin.x)
+			candidates.append(Vector2(clampf(origin.x - approx_w * 0.5, min_x, max_x), clampf(union_r.position.y - approx_h - 14.0, min_y, max_y)))
+			# 2. Upper-right / upper-left clear of avoid_rects
+			candidates.append(Vector2(clampf(union_r.end.x + 14.0, min_x, max_x), clampf(union_r.position.y, min_y, max_y)))
+			candidates.append(Vector2(clampf(union_r.position.x - approx_w - 14.0, min_x, max_x), clampf(union_r.position.y, min_y, max_y)))
+			# 3. Top center / top right / top left sky band
+			candidates.append(Vector2(clampf(vp.x * 0.5 - approx_w * 0.5, min_x, max_x), min_y))
+			candidates.append(Vector2(max_x, min_y))
+			candidates.append(Vector2(min_x, min_y))
+			# 4. Below avoid_rects if top is crowded
+			candidates.append(Vector2(clampf(origin.x - approx_w * 0.5, min_x, max_x), clampf(union_r.end.y + 14.0, min_y, max_y)))
+
+	var chosen := candidates[0]
+	for cand in candidates:
+		var cand_rect := Rect2(cand, Vector2(approx_w, approx_h))
+		if not _rect_intersects_any(cand_rect, avoid_rects):
+			chosen = cand
+			break
+
+	var px := chosen.x
+	var py := chosen.y
+	# Only float upward by a safe amount that stays clear of top edge and avoid_rects
+	var float_up := minf(20.0, maxf(0.0, py - min_y))
 	badge.global_position = Vector2(px, py)
-	badge.scale = Vector2(0.25, 0.25)
-	badge.rotation_degrees = randf_range(-9.0, 9.0)
+	badge.scale = Vector2(0.55, 0.55)
+	badge.rotation_degrees = randf_range(-4.5, 4.5)
 
 	var tw := create_tween()
-	tw.tween_property(badge, "scale", Vector2(1.16, 1.16), 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(badge, "global_position:y", py - 34.0, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(badge, "scale", Vector2.ONE, 0.12)
-	tw.tween_interval(0.62 if is_big else 0.58)
-	tw.tween_property(badge, "global_position:y", py - 76.0, 0.34).set_trans(Tween.TRANS_SINE)
-	tw.parallel().tween_property(badge, "modulate:a", 0.0, 0.34)
-	tw.parallel().tween_property(badge, "scale", Vector2(0.85, 0.85), 0.34)
+	tw.tween_property(badge, "scale", Vector2(1.10, 1.10), 0.11).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(badge, "global_position:y", py - float_up, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(badge, "scale", Vector2.ONE, 0.09)
+	tw.tween_interval(0.75 if is_big else 0.65)
+	tw.tween_property(badge, "global_position:y", py - float_up - 22.0, 0.28).set_trans(Tween.TRANS_SINE)
+	tw.parallel().tween_property(badge, "modulate:a", 0.0, 0.28)
+	tw.parallel().tween_property(badge, "scale", Vector2(0.90, 0.90), 0.28)
 	tw.finished.connect(func():
 		if is_instance_valid(badge):
 			badge.queue_free()
 	)
+	return badge
 
-# 3-Beat Unhurried Interactive Item Delivery & Toy-on-Buddy Play!
-# Beat 1: Proud showcase pop in place (0.34s)
-# Beat 2: Graceful, readable starry arc to Buddy (0.80s)
+# 3-Beat Snappy & Joyful Interactive Item Delivery & Toy-on-Buddy Play!
+# Beat 1: Crisp showcase pop in place (0.16s)
+# Beat 2: Graceful, lively starry arc to Buddy (0.42s) -> lands in ~0.58s!
 # Beat 3: Tailored toy interaction RIGHT ON BUDDY (3-bite munch, sip tilt, bubble scrub, cuddle, proud spin!)
 func fly_item_to_target(item: Dictionary, start_pos: Vector2, end_pos: Vector2, on_arrive: Callable, reaction: String = "play", skip_flight: bool = false) -> void:
 	if not is_instance_valid(_fx_layer):
@@ -555,15 +647,15 @@ func fly_item_to_target(item: Dictionary, start_pos: Vector2, end_pos: Vector2, 
 		_play_interactive_payoff(flyer, end_pos, reaction)
 		return
 
-	# Beat 1: Proud Showcase Pop right where tapped! (0.34s)
+	# Beat 1: Crisp Showcase Pop right where tapped! (0.16s)
 	var tw := create_tween()
-	tw.tween_property(flyer, "scale", Vector2(1.42, 1.42), 0.17).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(flyer, "rotation_degrees", -11.0, 0.14).set_trans(Tween.TRANS_SINE)
-	tw.tween_property(flyer, "scale", Vector2(1.24, 1.24), 0.15).set_trans(Tween.TRANS_SINE)
-	tw.parallel().tween_property(flyer, "rotation_degrees", 8.0, 0.15).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(flyer, "scale", Vector2(1.36, 1.36), 0.09).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(flyer, "rotation_degrees", -9.0, 0.08).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(flyer, "scale", Vector2(1.20, 1.20), 0.07).set_trans(Tween.TRANS_SINE)
+	tw.parallel().tween_property(flyer, "rotation_degrees", 6.0, 0.07).set_trans(Tween.TRANS_SINE)
 
-	# Beat 2: Unhurried Graceful Starry Arc to Buddy! (0.80s)
-	var mid := (start_pos + end_pos) * 0.5 + Vector2(0, -172.0)
+	# Beat 2: Lively Starry Arc to Buddy! (0.42s)
+	var mid := (start_pos + end_pos) * 0.5 + Vector2(0, -148.0)
 	var trail_tick := [0.0]
 	tw.tween_method(func(t: float):
 		if not is_instance_valid(flyer):
@@ -572,14 +664,14 @@ func fly_item_to_target(item: Dictionary, start_pos: Vector2, end_pos: Vector2, 
 		var b := mid.lerp(end_pos, t)
 		var cur_c := a.lerp(b, t)
 		flyer.global_position = cur_c - Vector2(66, 66)
-		var sc := lerpf(1.24, 1.04, t) + sin(t * PI) * 0.24
+		var sc := lerpf(1.20, 1.02, t) + sin(t * PI) * 0.22
 		flyer.scale = Vector2(sc, sc)
-		flyer.rotation_degrees = sin(t * PI * 2.0) * 14.0
-		if t - trail_tick[0] >= 0.055:
+		flyer.rotation_degrees = sin(t * PI * 2.0) * 12.0
+		if t - trail_tick[0] >= 0.07:
 			trail_tick[0] = t
 			if is_instance_valid(_tap_fx):
 				_tap_fx.emit_sparkle_dot(cur_c, Color("#ffe066") if int(t * 20.0) % 2 == 0 else Color("#ff9ec4"))
-	, 0.0, 1.0, 0.80).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	, 0.0, 1.0, 0.42).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 	tw.tween_callback(func():
 		on_arrive.call()

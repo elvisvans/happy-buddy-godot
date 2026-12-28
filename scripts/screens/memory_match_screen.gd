@@ -384,6 +384,7 @@ func _on_card_tap(idx: int) -> void:
 		c2["flipped"] = false
 		flipped.clear()
 		GameState.memory_matched += 1
+		GameState.record_vocab_attempt(str(c1.get("id", "")), true, "all")
 		_update_hud()
 
 		for matched_card in [c1["node"], c2["node"]]:

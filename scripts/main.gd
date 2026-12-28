@@ -12,12 +12,16 @@ const FIND_ITEM_ANCHORS := PlaySessionScreen.FIND_ITEM_ANCHORS
 var _stage: FeltStage
 var _screen_host: Control
 var _modal_layer: Control
+var _lock_layer: Control
+var _night_warm_rect: ColorRect
 var _outer_margin: MarginContainer
 
 var _hub_screen: VillageHubScreen
 var _play_screen: PlaySessionScreen
 var _memory_screen: MemoryMatchScreen
 var _rewards_screen: RewardsAndSettingsScreen
+var _parent_lock: ParentLockOverlay
+var _play_limit_accum: float = 0.0
 
 var _current_screen: String = "title"
 var _layout_profile: String = "desktop" # desktop | ipad_land | ipad_port | phone_port | phone_land
@@ -41,14 +45,19 @@ func _ready() -> void:
 	_play_screen = PlaySessionScreen.new(self)
 	_memory_screen = MemoryMatchScreen.new(self)
 	_rewards_screen = RewardsAndSettingsScreen.new(self)
+	_parent_lock = ParentLockOverlay.new(self)
 
 	_build_root()
 	_apply_responsive_layout(false)
 	get_viewport().size_changed.connect(_on_viewport_size_changed)
 	GameState.lang_changed.connect(_refresh_current_screen)
 	GameState.state_changed.connect(_on_state_changed)
+	GameState.play_lock_changed.connect(_on_play_lock_changed)
 	AudioMgr.music_state_changed.connect(_on_music_changed)
+	_sync_eye_care_visuals()
 	show_screen("title", false)
+	if GameState.is_play_locked():
+		_parent_lock.show_nap_lock()
 	if OS.has_feature("web"):
 		call_deferred("_check_responsive_after_boot")
 
@@ -77,6 +86,24 @@ func _build_root() -> void:
 	add_child(_modal_layer)
 
 	_stage.create_overlay_layers(self)
+
+	# Dedicated top-most Parent Lock & PIN layer (above modals & particles, cannot be bypassed)
+	_lock_layer = Control.new()
+	_lock_layer.name = "ParentLockLayer"
+	_lock_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_lock_layer.visible = false
+	_lock_layer.z_index = 90
+	add_child(_lock_layer)
+
+	# Non-blocking warm amber eye-care overlay (Night Warm Mode)
+	_night_warm_rect = ColorRect.new()
+	_night_warm_rect.name = "NightWarmOverlay"
+	_night_warm_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_night_warm_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_night_warm_rect.color = Color(1.0, 0.72, 0.34, 0.16)
+	_night_warm_rect.visible = false
+	_night_warm_rect.z_index = 95
+	add_child(_night_warm_rect)
 
 func _is_portrait() -> bool:
 	return _layout_profile in ["phone_port", "ipad_port"]
@@ -231,7 +258,10 @@ func _check_responsive_after_boot() -> void:
 		_apply_responsive_layout(true)
 
 func _process(delta: float) -> void:
-	if _current_screen in ["title", "play"]:
+	if _parent_lock != null:
+		_parent_lock.tick_hold_gate(delta)
+
+	if not GameState.reduce_motion and _current_screen in ["title", "play"]:
 		var vp := get_viewport_rect().size
 		if vp.x > 10.0 and vp.y > 10.0:
 			var mp := get_viewport().get_mouse_position()
@@ -241,10 +271,22 @@ func _process(delta: float) -> void:
 		_stage.set_parallax(Vector2.ZERO)
 
 	_rewards_screen.tick_music_notes(delta)
-	if _current_screen == "play":
-		_play_screen.tick_ambient_cameo(delta)
-	elif _current_screen == "memory":
-		_memory_screen.tick_ambient_cameo(delta)
+	if not GameState.reduce_motion:
+		if _current_screen == "play":
+			_play_screen.tick_ambient_cameo(delta)
+		elif _current_screen == "memory":
+			_memory_screen.tick_ambient_cameo(delta)
+
+	_play_limit_accum += delta
+	if _play_limit_accum >= 1.0:
+		var whole_sec := int(_play_limit_accum)
+		_play_limit_accum -= float(whole_sec)
+		if _parent_lock != null and _parent_lock.is_nap_visible():
+			_parent_lock.refresh_nap_countdown()
+		elif _current_screen != "settings" and not (_parent_lock != null and (_parent_lock.is_pin_visible() or _parent_lock.is_hold_visible())):
+			if GameState.record_active_play_second(whole_sec):
+				if _current_screen != "celebrate" and _parent_lock != null:
+					_parent_lock.show_nap_lock()
 
 func _t(key: String) -> String:
 	return GameData.t(key, GameState.lang, GameState.zh_script)
@@ -272,13 +314,30 @@ func _refresh_current_screen() -> void:
 	else:
 		show_screen(_current_screen, false)
 
+func _sync_eye_care_visuals() -> void:
+	if is_instance_valid(_night_warm_rect):
+		_night_warm_rect.visible = GameState.night_warm_mode
+	if is_instance_valid(_stage) and _stage.has_method("set_reduce_motion"):
+		_stage.set_reduce_motion(GameState.reduce_motion)
+
 func _on_state_changed() -> void:
+	_sync_eye_care_visuals()
 	if _current_screen == "title":
 		_hub_screen.refresh_progress_badges()
 
+func _on_play_lock_changed() -> void:
+	if _parent_lock == null:
+		return
+	if GameState.is_play_locked():
+		if _current_screen != "celebrate" and _current_screen != "settings":
+			_parent_lock.show_nap_lock()
+	else:
+		_parent_lock.close_nap_lock()
+
 func _on_music_changed() -> void:
 	if _current_screen == "title":
-		show_screen("title", false)
+		if not GameState.is_play_locked():
+			show_screen("title", false)
 	elif _current_screen == "music":
 		_rewards_screen.sync_music_party_visuals()
 	elif _current_screen == "play" and is_instance_valid(_play_music_btn):
@@ -289,6 +348,12 @@ func _on_music_changed() -> void:
 		UIFactory.style_button(_memory_music_btn, bg, 28, Color(0, 0, 0, 0), 22, 5, true)
 
 func show_screen(screen_name: String, use_wipe: bool = true, zoom_from: Vector2 = Vector2(-1, -1)) -> void:
+	if GameState.reduce_motion:
+		use_wipe = false
+	if screen_name != "celebrate" and screen_name != "settings" and GameState.is_play_locked():
+		if _parent_lock != null:
+			_parent_lock.show_nap_lock()
+		return
 	if use_wipe and is_instance_valid(_stage) and _stage.is_transitioning():
 		return
 	if not use_wipe and is_instance_valid(_stage) and _stage.is_transitioning():
@@ -348,6 +413,7 @@ func _exit_tree() -> void:
 	_play_screen = null
 	_memory_screen = null
 	_rewards_screen = null
+	_parent_lock = null
 
 func _open_toy_playboard(kind: String, launch_origin: Vector2, animate_open: bool = true) -> void:
 	_hub_screen.open_playboard(kind, launch_origin, animate_open)
@@ -356,7 +422,10 @@ func _begin_session(zoom_from: Vector2 = Vector2(-1, -1), use_wipe: bool = true)
 	_play_screen.begin_session(zoom_from, use_wipe)
 
 func _open_parent_gate(on_pass: Callable) -> void:
-	_rewards_screen.open_parent_gate(on_pass)
+	if _parent_lock != null:
+		_parent_lock.open_hold_then_pin_gate(on_pass)
+	else:
+		_rewards_screen.open_parent_gate(on_pass)
 
 func _on_tap_play_buddy() -> void:
 	_play_screen.on_tap_play_buddy()

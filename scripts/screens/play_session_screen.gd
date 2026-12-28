@@ -754,6 +754,7 @@ func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Con
 		_play_bubble.set_prompt(_app._tp(_current_round["praise_en"], _current_round["praise_zh"]), "praise")
 
 	# Immediate non-overlapping word/praise card (<50ms from tap!) strictly clear of Buddy & bubble!
+	GameState.record_vocab_attempt(str(item.get("id", _current_round.get("correct_id", ""))), true, str(_current_round.get("category", GameState.category_id)))
 	var avoid_now := get_play_avoid_rects()
 	var word_txt: String = _app._tp(item["en"], item["zh"])
 	var sticker_fill := Color("#ffd6ec") if _combo_streak >= 2 else Color("#ffe675")
@@ -878,6 +879,7 @@ func _handle_play_wrong(node: Control, tapped_id: String, is_find: bool) -> void
 		_app._play_buddy.play_confused_tilt()
 	if is_instance_valid(_play_bubble) and not _current_round.is_empty():
 		_play_bubble.set_prompt(_app._tp(_current_round["prompt_en"], _current_round["prompt_zh"]), "oops")
+		GameState.record_vocab_attempt(str(_current_round.get("correct_id", "")), false, str(_current_round.get("category", GameState.category_id)))
 
 	if GameState.mode == "peekaboo":
 		var tapped := GameData.get_item(tapped_id)

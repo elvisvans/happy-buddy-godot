@@ -55,6 +55,7 @@ func _run_all() -> void:
 			save_bytes = rf.get_buffer(rf.get_length())
 			rf.close()
 	var state_snapshot: Dictionary = game_state.to_dict()
+	game_state.unlock_play_limit(true)
 
 	_test_r1_data_and_state(game_data, game_state)
 	_test_r2_find_textures_and_anchors(game_data)
@@ -67,6 +68,7 @@ func _run_all() -> void:
 	await _test_r8_wardrobe_gacha_and_growing_meadow(game_data, game_state)
 	await _test_r9_feature5_and_plush_audit(game_data, game_state)
 	await _test_r10_en_female_voice_pack_and_easy3(game_data, game_state, audio_mgr)
+	await _test_r11_parent_gate_lock_dashboard_eyecare(game_data, game_state)
 
 	# Restore GameState & save file cleanly
 	game_state.apply_dict(state_snapshot)
@@ -1998,6 +2000,137 @@ func _test_r10_en_female_voice_pack_and_easy3(game_data: Node, game_state: Node,
 			stack.append(ch)
 	_check(found_voice_hdr, "Settings screen must display the English Female Voices selector block")
 	_check(dup_voice_pill == "", "Settings voice pill has duplicate name: %s" % dup_voice_pill)
+
+	main.queue_free()
+	await process_frame
+	await process_frame
+
+# ------------------------------------------------------------------------------
+# R11: Parent Gate (Hold 3s + 4-Digit PIN), Play-Limit Lock, 4-Card Progress & Eye Care
+# ------------------------------------------------------------------------------
+func _test_r11_parent_gate_lock_dashboard_eyecare(game_data: Node, game_state: Node) -> void:
+	print("[R11] Checking Hold-3s+PIN Gate, Play-Limit Lock, 4-Card Dashboard & Eye Care...")
+
+	# 1. PIN validation & persistence
+	_check(game_state.is_valid_pin("1234") and not game_state.is_valid_pin("123") and not game_state.is_valid_pin("12ab"),
+		"GameState.is_valid_pin must accept exact 4 digits only")
+	_check(game_state.set_parent_pin("2580") and game_state.verify_parent_pin("2580") and not game_state.verify_parent_pin("1234"),
+		"GameState.set_parent_pin / verify_parent_pin mismatch")
+	var snap_d: Dictionary = game_state.to_dict()
+	game_state.parent_pin = "1234"
+	game_state.apply_dict(snap_d)
+	_check(game_state.parent_pin == "2580", "parent_pin failed to persist through to_dict/apply_dict")
+
+	# 2. Play-Limit Lock: Max Rounds -> Cooldown -> Auto-Unlock
+	game_state.arm_play_limit(2, 0, 15)
+	_check(game_state.limit_enabled and not game_state.is_play_locked(), "Fresh armed play limit must start unlocked")
+	game_state.record_completed_round()
+	_check(not game_state.is_play_locked() and game_state.limit_remaining_rounds() == 1, "After 1/2 rounds, must have 1 round left")
+	game_state.record_completed_round()
+	_check(game_state.is_play_locked(), "After 2/2 rounds, game must enter cooldown lock")
+	var rem_cd: int = game_state.cooldown_remaining_seconds()
+	_check(rem_cd > 600 and rem_cd <= 900, "15-min cooldown remaining seconds out of range: %d" % rem_cd)
+	# Persists locked state across reload!
+	var locked_dict: Dictionary = game_state.to_dict()
+	game_state.limit_locked_until_unix = 0
+	game_state.apply_dict(locked_dict)
+	_check(game_state.is_play_locked(), "Cooldown lock must persist across save/reload")
+	# Auto-unlock when cooldown expires
+	var after_cd: int = game_state.limit_locked_until_unix + 5
+	_check(not game_state.is_play_locked(after_cd), "Game must auto-unlock once cooldown timestamp passes")
+
+	# 3. Play-Limit Lock: Max Minutes & Manual PIN Lock
+	game_state.arm_play_limit(0, 10, 0) # 10 min limit, manual PIN unlock (cooldown=0)
+	_check(not game_state.record_active_play_second(300, 1700000000), "5/10 min must not lock yet")
+	_check(game_state.record_active_play_second(300, 1700000300), "10/10 min must trigger manual PIN lock")
+	_check(game_state.is_play_locked(1700000300) and game_state.cooldown_remaining_seconds(1700000300) == -1,
+		"Manual cooldown=0 must set cooldown_remaining_seconds == -1")
+	game_state.unlock_play_limit(true)
+	_check(not game_state.is_play_locked() and not game_state.limit_enabled, "unlock_play_limit(true) must unlock & disable rule")
+
+	# 4. 4-Card Progress Analytics (Weekly Log, Per-Language Vocab Tiers, 5 Domains, Co-Play)
+	game_state.vocab_mastery = {"zh": {}, "en": {}}
+	game_state.domain_stats = {}
+	game_state.set_lang("zh")
+	game_state.record_vocab_attempt("apple", true, "food")
+	game_state.set_lang("en")
+	for _i in range(2):
+		game_state.record_vocab_attempt("banana", true, "food")
+	for _i in range(4):
+		game_state.record_vocab_attempt("sun", true, "world")
+	var zh_t: Dictionary = game_state.get_vocab_tiers("zh")
+	var en_t: Dictionary = game_state.get_vocab_tiers("en")
+	_check("apple" in zh_t["seen"] and not ("apple" in en_t["seen"]), "ZH vocab 'apple' must be tracked separately from EN")
+	_check("banana" in en_t["practicing"], "EN vocab 'banana' (2 right) must be in practicing tier")
+	_check("sun" in en_t["mastered"], "EN vocab 'sun' (4 right) must be in mastered tier")
+	var wsum: Dictionary = game_state.get_weekly_summary()
+	_check((wsum["daily_bars"] as Array).size() == 7, "Weekly summary must return 7 daily bars")
+	_check(game_state.get_domain_progress().size() == 5, "Domain progress must return all 5 learning domains")
+	_check(game_state.get_coplay_suggestions().size() >= 2, "Co-play suggestions must return at least 2 tips")
+
+	# 5. Eye Care & Safety persistence + TRAD_TO_SIMP
+	game_state.set_night_warm_mode(true)
+	game_state.set_reduce_motion(true)
+	var ec_d: Dictionary = game_state.to_dict()
+	game_state.night_warm_mode = false
+	game_state.reduce_motion = false
+	game_state.apply_dict(ec_d)
+	_check(game_state.night_warm_mode and game_state.reduce_motion, "night_warm_mode & reduce_motion must persist")
+	_check(game_data.fmt_zh("本週詞彙 五領域 密碼 暫時 剩餘 儲存 輸入 預設 建議 動態", "simp") == "本周词汇 五领域 密码 暂时 剩余 储存 输入 预设 建议 动态",
+		"TRAD_TO_SIMP mismatch for R11 Parent Gate & Dashboard strings")
+
+	# 6. Runtime UI: Hold-3s -> PIN Pad -> Cozy Nap Lock -> 4-Card Dashboard -> Eye Care Overlay
+	var main_scene := load("res://scenes/main.tscn") as PackedScene
+	var main := main_scene.instantiate() as Control
+	root.size = Vector2i(1024, 768)
+	root.add_child(main)
+	await process_frame
+	await process_frame
+
+	# Eye-care overlay & reduce_motion synced on main
+	var warm_rect := main.get("_night_warm_rect") as ColorRect
+	_check(is_instance_valid(warm_rect) and warm_rect.visible, "NightWarmOverlay must be visible when night_warm_mode=true")
+	game_state.set_night_warm_mode(false)
+	game_state.set_reduce_motion(false)
+	_check(not warm_rect.visible, "NightWarmOverlay must hide when night_warm_mode=false")
+
+	# Hold-3s + PIN Parent Gate flow
+	var gate_passed := [false]
+	main.call("_open_parent_gate", func(): gate_passed[0] = true)
+	await process_frame
+	var plock = main.get("_parent_lock")
+	_check(plock != null and bool(plock.call("is_hold_visible")), "Parent Gate must open Hold-3s modal first")
+	var hold_btn := main.find_child("BtnHold3Sec", true, false) as Button
+	if _check(is_instance_valid(hold_btn), "Parent Hold Gate missing BtnHold3Sec"):
+		hold_btn.button_down.emit()
+		plock.call("tick_hold_gate", 3.1)
+		await process_frame
+		_check(bool(plock.call("is_pin_visible")), "Holding 3s must transition into 4-digit PIN Pad")
+		for digit in ["2", "5", "8", "0"]:
+			var kb := main.find_child("PinKey_" + digit, true, false) as Button
+			if _check(is_instance_valid(kb), "PIN Pad missing PinKey_%s" % digit):
+				kb.pressed.emit()
+		await process_frame
+		_check(gate_passed[0] == true, "Entering correct 4-digit PIN must pass Parent Gate callback")
+
+	# Cozy Nap Lock UI
+	game_state.arm_play_limit(1, 0, 15)
+	game_state.trigger_cooldown_lock()
+	await process_frame
+	_check(bool(plock.call("is_nap_visible")), "Triggering cooldown lock must display CozyNapLockRoot")
+	game_state.unlock_play_limit(true)
+	await process_frame
+	_check(not bool(plock.call("is_nap_visible")), "Unlocking must close CozyNapLockRoot")
+
+	# 4-Card Progress Dashboard tab inside Settings
+	var rw_mod = main.get("_rewards_screen")
+	rw_mod.set("settings_tab", "progress")
+	main.show_screen("settings", false)
+	await process_frame
+	await process_frame
+	for card_name in ["DashCard1_Weekly", "DashCard2_Vocab", "DashCard3_Domains", "DashCard4_CoPlay"]:
+		_check(main.find_child(card_name, true, false) != null, "Progress Dashboard missing %s" % card_name)
+	rw_mod.set("settings_tab", "settings")
 
 	main.queue_free()
 	await process_frame

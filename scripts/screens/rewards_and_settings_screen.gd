@@ -16,6 +16,8 @@ var party_player: ToyWidgets.FeltRecordPlayer
 var party_note_timer: float = 0.0
 var sticker_tab: String = "canvas"
 var sticker_book_idx: int = 0
+var settings_tab: String = "settings" # "settings" | "progress"
+var vocab_tab: String = "zh" # "zh" | "en"
 
 func _init(app: Control) -> void:
 	_app = app
@@ -693,6 +695,21 @@ func build_settings_screen(host: Control) -> void:
 	sp.custom_minimum_size = Vector2(58, 58)
 	hdr.add_child(sp)
 
+	# 2-Tab Segmented Switch: Settings & Lock | 4-Card Learning Progress Dashboard
+	var tab_row := HBoxContainer.new()
+	tab_row.name = "ParentTabBar"
+	tab_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	tab_row.add_theme_constant_override("separation", 12)
+	vb.add_child(tab_row)
+	var t_set := UIFactory.make_pill_button(_app._t("tab_settings"), UIFactory.COL_YELLOW if settings_tab == "settings" else UIFactory.COL_CREAM, "", 17, 46)
+	t_set.name = "TabSettingsBtn"
+	t_set.pressed.connect(func(): AudioMgr.sfx_click(); settings_tab = "settings"; _app.show_screen("settings", false))
+	tab_row.add_child(t_set)
+	var t_prog := UIFactory.make_pill_button(_app._t("tab_progress"), UIFactory.COL_YELLOW if settings_tab == "progress" else UIFactory.COL_CREAM, "", 17, 46)
+	t_prog.name = "TabProgressBtn"
+	t_prog.pressed.connect(func(): AudioMgr.sfx_click(); settings_tab = "progress"; _app.show_screen("settings", false))
+	tab_row.add_child(t_prog)
+
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -703,6 +720,19 @@ func build_settings_screen(host: Control) -> void:
 	list_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list_vb.add_theme_constant_override("separation", 14)
 	scroll.add_child(list_vb)
+
+	if settings_tab == "progress":
+		_build_progress_dashboard(list_vb)
+		return
+
+	# 1. Parent Play-Time Lock (PIN + Max Rounds + Max Minutes + Rest Cooldown)
+	list_vb.add_child(_build_play_lock_block())
+
+	# 2. Eye Care & Safety (Night Warm Mode + Reduce Motion)
+	list_vb.add_child(_make_setting_block(_app._t("set_eyecare"), [
+		[_app._t("eye_warm_on") if GameState.night_warm_mode else _app._t("eye_warm_off"), GameState.night_warm_mode, func(): GameState.set_night_warm_mode(not GameState.night_warm_mode); _app.show_screen("settings", false)],
+		[_app._t("eye_motion_on") if GameState.reduce_motion else _app._t("eye_motion_off"), GameState.reduce_motion, func(): GameState.set_reduce_motion(not GameState.reduce_motion); _app.show_screen("settings", false)],
+	]))
 
 	list_vb.add_child(_make_setting_block(_app._t("set_lang"), [
 		[GameData.fmt_zh("中文", GameState.zh_script), GameState.lang == "zh", func(): GameState.set_lang("zh")],
@@ -762,6 +792,272 @@ func build_settings_screen(host: Control) -> void:
 		[_app._t("reset_accessories"), false, func(): open_parent_gate(func(): GameState.reset_accessories(); _app.show_screen("settings", false))],
 	]))
 
+func _build_play_lock_block() -> PanelContainer:
+	var p := PanelContainer.new()
+	p.name = "PlayLockSettingsCard"
+	var rim_col := UIFactory.COL_ORANGE if GameState.limit_enabled else Color("#dec4a6")
+	p.add_theme_stylebox_override("panel", UIFactory.make_box(UIFactory.COL_CREAM, 22, 2, rim_col, 4, 18, 14, 4))
+	UIFactory.add_stitch_to_panel(p, UIFactory.COL_CREAM, 22)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	p.add_child(vb)
+
+	vb.add_child(UIFactory.make_label(_app._t("set_play_lock"), 20, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_LEFT, true, true))
+
+	# Live protection status summary
+	var status_txt: String = _app._t("lock_status_off")
+	if GameState.limit_enabled:
+		var parts: Array[String] = []
+		var rem_r: int = GameState.limit_remaining_rounds()
+		if rem_r >= 0:
+			parts.append(_app._fmt_num("lock_rem_rounds", rem_r))
+		var rem_s: int = GameState.limit_remaining_play_seconds()
+		if rem_s >= 0:
+			parts.append(_app._t("lock_rem_time").replace("%s", GameState.format_mm_ss(rem_s)))
+		status_txt = _app._t("lock_status_on").replace("%s", " · ".join(parts) if not parts.is_empty() else "ON")
+	var st_lbl := UIFactory.make_label(status_txt, 15, Color("#2f7a4b") if GameState.limit_enabled else UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_LEFT, true, true)
+	st_lbl.name = "PlayLockStatusLabel"
+	vb.add_child(st_lbl)
+
+	var guard_or_apply := func(apply_cb: Callable) -> void:
+		if GameState.limit_enabled and _app._parent_lock != null:
+			_app._parent_lock.open_pin_modal("verify", _app._t("pin_title_unlock"), apply_cb)
+		else:
+			apply_cb.call()
+
+	# Row 1: Max Rounds
+	vb.add_child(UIFactory.make_label(_app._t("lock_rounds_lbl"), 16, UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_LEFT))
+	var r_flow := HFlowContainer.new()
+	r_flow.add_theme_constant_override("h_separation", 8)
+	r_flow.add_theme_constant_override("v_separation", 8)
+	vb.add_child(r_flow)
+	for rc in GameState.VALID_LIMIT_ROUNDS:
+		var crc: int = rc
+		var lbl: String = _app._t("lock_unlimited") if crc == 0 else _app._fmt_num("lock_rounds_fmt", crc)
+		var b := UIFactory.make_pill_button(lbl, UIFactory.COL_YELLOW if GameState.limit_max_rounds == crc else Color("#fffaf2"), "", 16, 42)
+		b.pressed.connect(func(): AudioMgr.sfx_click(); guard_or_apply.call(func(): GameState.set_limit_config(crc, GameState.limit_max_minutes, GameState.limit_cooldown_minutes); _app.show_screen("settings", false)))
+		r_flow.add_child(b)
+
+	# Row 2: Max Play Time (includes 10 / 15 / 20 min defaults!)
+	vb.add_child(UIFactory.make_label(_app._t("lock_time_lbl"), 16, UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_LEFT))
+	var t_flow := HFlowContainer.new()
+	t_flow.add_theme_constant_override("h_separation", 8)
+	t_flow.add_theme_constant_override("v_separation", 8)
+	vb.add_child(t_flow)
+	for tm in GameState.VALID_LIMIT_MINUTES:
+		var ctm: int = tm
+		var lbl: String = _app._t("lock_unlimited") if ctm == 0 else _app._fmt_num("lock_mins_fmt", ctm)
+		var b := UIFactory.make_pill_button(lbl, UIFactory.COL_YELLOW if GameState.limit_max_minutes == ctm else Color("#fffaf2"), "", 16, 42)
+		b.pressed.connect(func(): AudioMgr.sfx_click(); guard_or_apply.call(func(): GameState.set_limit_config(GameState.limit_max_rounds, ctm, GameState.limit_cooldown_minutes); _app.show_screen("settings", false)))
+		t_flow.add_child(b)
+
+	# Row 3: Lock Rest Cooldown Duration
+	vb.add_child(UIFactory.make_label(_app._t("lock_rest_lbl"), 16, UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_LEFT))
+	var c_flow := HFlowContainer.new()
+	c_flow.add_theme_constant_override("h_separation", 8)
+	c_flow.add_theme_constant_override("v_separation", 8)
+	vb.add_child(c_flow)
+	for cm in GameState.VALID_COOLDOWN_MINUTES:
+		var ccm: int = cm
+		var lbl: String = _app._t("lock_manual") if ccm == 0 else _app._fmt_num("lock_mins_fmt", ccm)
+		var b := UIFactory.make_pill_button(lbl, UIFactory.COL_YELLOW if GameState.limit_cooldown_minutes == ccm else Color("#fffaf2"), "", 16, 42)
+		b.pressed.connect(func(): AudioMgr.sfx_click(); guard_or_apply.call(func(): GameState.set_limit_config(GameState.limit_max_rounds, GameState.limit_max_minutes, ccm); _app.show_screen("settings", false)))
+		c_flow.add_child(b)
+
+	# Row 4: PIN-Protected Action Buttons
+	var act_flow := HFlowContainer.new()
+	act_flow.add_theme_constant_override("h_separation", 10)
+	act_flow.add_theme_constant_override("v_separation", 10)
+	vb.add_child(act_flow)
+
+	if not GameState.limit_enabled:
+		var b_arm := UIFactory.make_pill_button(_app._t("lock_btn_arm"), UIFactory.COL_ORANGE, "", 17, 46)
+		b_arm.name = "BtnEnablePlayLock"
+		b_arm.pressed.connect(func():
+			AudioMgr.sfx_click()
+			if GameState.limit_max_rounds == 0 and GameState.limit_max_minutes == 0:
+				st_lbl.text = _app._t("lock_need_rule")
+				st_lbl.add_theme_color_override("font_color", Color("#c94a38"))
+				AudioMgr.sfx_boing()
+				return
+			_app._parent_lock.open_pin_modal("verify", _app._t("pin_title_arm"), func():
+				GameState.arm_play_limit(GameState.limit_max_rounds, GameState.limit_max_minutes, GameState.limit_cooldown_minutes)
+				_app.show_screen("settings", false)
+			)
+		)
+		act_flow.add_child(b_arm)
+	else:
+		var b_off := UIFactory.make_pill_button(_app._t("lock_btn_disable"), Color("#d6f2df"), "", 17, 46)
+		b_off.name = "BtnDisablePlayLock"
+		b_off.pressed.connect(func():
+			AudioMgr.sfx_click()
+			_app._parent_lock.open_pin_modal("verify", _app._t("pin_title_unlock"), func():
+				GameState.unlock_play_limit(true)
+				_app.show_screen("settings", false)
+			)
+		)
+		act_flow.add_child(b_off)
+
+	var b_now := UIFactory.make_pill_button(_app._t("lock_btn_now"), Color("#ffd9c7"), "", 17, 46)
+	b_now.name = "BtnLockNow"
+	b_now.pressed.connect(func():
+		AudioMgr.sfx_click()
+		_app._parent_lock.open_pin_modal("verify", _app._t("pin_title_arm"), func():
+			GameState.trigger_cooldown_lock()
+			_app._parent_lock.show_nap_lock()
+		)
+	)
+	act_flow.add_child(b_now)
+
+	var b_pin := UIFactory.make_pill_button(_app._t("lock_btn_pin"), Color("#eaf2ff"), "", 17, 46)
+	b_pin.name = "BtnChangePin"
+	b_pin.pressed.connect(func():
+		AudioMgr.sfx_click()
+		_app._parent_lock.open_pin_modal("verify", _app._t("pin_title_unlock"), func():
+			_app._parent_lock.open_pin_modal("set_pin", _app._t("pin_title_new1"), func():
+				_app.show_screen("settings", false)
+			)
+		)
+	)
+	act_flow.add_child(b_pin)
+	return p
+
+func _build_progress_dashboard(list_vb: VBoxContainer) -> void:
+	# Card 1: Weekly Play Days & Duration (7-day bar chart!)
+	var c1 := PanelContainer.new()
+	c1.name = "DashCard1_Weekly"
+	c1.add_theme_stylebox_override("panel", UIFactory.make_box(UIFactory.COL_CREAM, 22, 2, Color("#dec4a6"), 4, 18, 14, 4))
+	UIFactory.add_stitch_to_panel(c1, UIFactory.COL_CREAM, 22)
+	var vb1 := VBoxContainer.new()
+	vb1.add_theme_constant_override("separation", 8)
+	c1.add_child(vb1)
+	vb1.add_child(UIFactory.make_label(_app._t("dash_card1_title"), 20, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_LEFT, true, true))
+
+	var wsum: Dictionary = GameState.get_weekly_summary()
+	vb1.add_child(UIFactory.make_label(_app._fmt_num("dash_days_fmt", int(wsum["days_played"])), 24, Color("#cf601d"), HORIZONTAL_ALIGNMENT_LEFT, true, true))
+	var tot_m: int = int(wsum["total_minutes"])
+	var tot_r: int = int(wsum["total_rounds"])
+	var mins_en: String = str(GameData.UI_STRINGS["dash_mins_fmt"]["en"]) % [tot_m, tot_r]
+	var mins_zh: String = str(GameData.UI_STRINGS["dash_mins_fmt"]["zh"]) % [tot_m, tot_r]
+	vb1.add_child(UIFactory.make_label(_app._tp(mins_en, mins_zh), 16, UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_LEFT, true, true))
+
+	var bars_row := HBoxContainer.new()
+	bars_row.add_theme_constant_override("separation", 8)
+	bars_row.custom_minimum_size = Vector2(0, 74)
+	vb1.add_child(bars_row)
+	var max_sec := 60
+	for b_it in wsum["daily_bars"]:
+		max_sec = maxi(max_sec, int(b_it["seconds"]))
+	for b_it in wsum["daily_bars"]:
+		var col_vb := VBoxContainer.new()
+		col_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col_vb.alignment = BoxContainer.ALIGNMENT_END
+		var sec_v: int = int(b_it["seconds"])
+		var h_px := clampf(float(sec_v) / float(max_sec) * 44.0, 6.0 if sec_v > 0 else 4.0, 44.0)
+		var bar := ColorRect.new()
+		bar.custom_minimum_size = Vector2(0, h_px)
+		bar.color = Color("#f09a52") if sec_v > 0 else Color("#e6d8c5")
+		col_vb.add_child(bar)
+		col_vb.add_child(UIFactory.make_label(str(b_it["label"]), 12, UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER))
+		bars_row.add_child(col_vb)
+	list_vb.add_child(c1)
+
+	# Card 2: Weekly Vocabulary Mastery (Seen / Practicing / Mastered, separated by ZH & EN!)
+	var c2 := PanelContainer.new()
+	c2.name = "DashCard2_Vocab"
+	c2.add_theme_stylebox_override("panel", UIFactory.make_box(UIFactory.COL_CREAM, 22, 2, Color("#dec4a6"), 4, 18, 14, 4))
+	UIFactory.add_stitch_to_panel(c2, UIFactory.COL_CREAM, 22)
+	var vb2 := VBoxContainer.new()
+	vb2.add_theme_constant_override("separation", 8)
+	c2.add_child(vb2)
+	vb2.add_child(UIFactory.make_label(_app._t("dash_card2_title"), 20, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_LEFT, true, true))
+
+	var v_tabs := HBoxContainer.new()
+	v_tabs.add_theme_constant_override("separation", 10)
+	vb2.add_child(v_tabs)
+	var b_zh := UIFactory.make_pill_button(GameData.fmt_zh("中文詞彙", GameState.zh_script), UIFactory.COL_YELLOW if vocab_tab == "zh" else Color("#fffaf2"), "", 15, 38)
+	b_zh.pressed.connect(func(): AudioMgr.sfx_click(); vocab_tab = "zh"; _app.show_screen("settings", false))
+	v_tabs.add_child(b_zh)
+	var b_en := UIFactory.make_pill_button("English Words", UIFactory.COL_YELLOW if vocab_tab == "en" else Color("#fffaf2"), "", 15, 38)
+	b_en.pressed.connect(func(): AudioMgr.sfx_click(); vocab_tab = "en"; _app.show_screen("settings", false))
+	v_tabs.add_child(b_en)
+
+	var tiers: Dictionary = GameState.get_vocab_tiers(vocab_tab)
+	var tier_defs := [
+		["seen", _app._t("dash_tier_seen"), Color("#e8f1fb")],
+		["practicing", _app._t("dash_tier_prac"), Color("#fff0cc")],
+		["mastered", _app._t("dash_tier_mast"), Color("#dff5e4")],
+	]
+	var total_v: int = (tiers["seen"] as Array).size() + (tiers["practicing"] as Array).size() + (tiers["mastered"] as Array).size()
+	if total_v == 0:
+		vb2.add_child(UIFactory.make_label(_app._t("dash_no_words"), 15, UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_LEFT, true, true))
+	else:
+		for td in tier_defs:
+			var arr: Array = tiers[td[0]]
+			var names: Array[String] = []
+			for i in range(mini(6, arr.size())):
+				var it: Dictionary = GameData.get_item(str(arr[i]))
+				names.append(str(it.get("en", arr[i])) if vocab_tab == "en" else GameData.fmt_zh(str(it.get("zh", arr[i])), GameState.zh_script))
+			var sample_str := (" · " + ", ".join(names)) if not names.is_empty() else ""
+			var row_p := PanelContainer.new()
+			row_p.add_theme_stylebox_override("panel", UIFactory.make_box(td[2], 14, 1, Color("#d8c8b6"), 2, 12, 8, 2))
+			row_p.add_child(UIFactory.make_label("%s (%d)%s" % [td[1], arr.size(), sample_str], 15, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_LEFT, true, true))
+			vb2.add_child(row_p)
+	list_vb.add_child(c2)
+
+	# Card 3: 5 Learning Domains Progress
+	var c3 := PanelContainer.new()
+	c3.name = "DashCard3_Domains"
+	c3.add_theme_stylebox_override("panel", UIFactory.make_box(UIFactory.COL_CREAM, 22, 2, Color("#dec4a6"), 4, 18, 14, 4))
+	UIFactory.add_stitch_to_panel(c3, UIFactory.COL_CREAM, 22)
+	var vb3 := VBoxContainer.new()
+	vb3.add_theme_constant_override("separation", 8)
+	c3.add_child(vb3)
+	vb3.add_child(UIFactory.make_label(_app._t("dash_card3_title"), 20, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_LEFT, true, true))
+	for dom in GameState.get_domain_progress():
+		var d_row := VBoxContainer.new()
+		d_row.add_theme_constant_override("separation", 3)
+		var dlbl := "%s  (%d%% · %d)" % [_app._tp(str(dom["en"]), str(dom["zh"])), int(dom["pct"]), int(dom["played"])]
+		d_row.add_child(UIFactory.make_label(dlbl, 15, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_LEFT, true, true))
+		var pb := ProgressBar.new()
+		pb.min_value = 0.0; pb.max_value = 100.0; pb.value = float(dom["pct"])
+		pb.show_percentage = false
+		pb.custom_minimum_size = Vector2(0, 12)
+		var pbg := StyleBoxFlat.new(); pbg.bg_color = Color("#ecdcc8"); pbg.corner_radius_top_left = 6; pbg.corner_radius_top_right = 6; pbg.corner_radius_bottom_left = 6; pbg.corner_radius_bottom_right = 6
+		var pfg := StyleBoxFlat.new(); pfg.bg_color = Color("#64b882"); pfg.corner_radius_top_left = 6; pfg.corner_radius_top_right = 6; pfg.corner_radius_bottom_left = 6; pfg.corner_radius_bottom_right = 6
+		pb.add_theme_stylebox_override("background", pbg)
+		pb.add_theme_stylebox_override("fill", pfg)
+		d_row.add_child(pb)
+		vb3.add_child(d_row)
+	list_vb.add_child(c3)
+
+	# Card 4: Next Co-Play Suggestions
+	var c4 := PanelContainer.new()
+	c4.name = "DashCard4_CoPlay"
+	c4.add_theme_stylebox_override("panel", UIFactory.make_box(UIFactory.COL_CREAM, 22, 2, Color("#dec4a6"), 4, 18, 14, 4))
+	UIFactory.add_stitch_to_panel(c4, UIFactory.COL_CREAM, 22)
+	var vb4 := VBoxContainer.new()
+	vb4.add_theme_constant_override("separation", 10)
+	c4.add_child(vb4)
+	vb4.add_child(UIFactory.make_label(_app._t("dash_card4_title"), 20, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_LEFT, true, true))
+	for sug in GameState.get_coplay_suggestions():
+		var s_row := HBoxContainer.new()
+		s_row.add_theme_constant_override("separation", 10)
+		var sl := UIFactory.make_label(_app._tp(str(sug["en"]), str(sug["zh"])), 15, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_LEFT, true, true)
+		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		s_row.add_child(sl)
+		var cap_cat: String = str(sug["cat"])
+		var go_btn := UIFactory.make_pill_button(_app._t("dash_try_now"), UIFactory.COL_YELLOW, "", 15, 40)
+		go_btn.pressed.connect(func():
+			AudioMgr.sfx_pick()
+			GameState.mode = "practice"
+			GameState.category_id = cap_cat
+			_app._begin_session()
+		)
+		s_row.add_child(go_btn)
+		vb4.add_child(s_row)
+	list_vb.add_child(c4)
+
 func _make_setting_block(title: String, options: Array) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", UIFactory.make_box(UIFactory.COL_CREAM, 22, 2, Color("#dec4a6"), 4, 18, 14, 4))
@@ -785,6 +1081,9 @@ func _make_setting_block(title: String, options: Array) -> PanelContainer:
 	return p
 
 func open_parent_gate(on_pass: Callable) -> void:
+	if _app._parent_lock != null:
+		_app._parent_lock.open_hold_then_pin_gate(on_pass)
+		return
 	_app._clear_modal()
 	_app._active_playboard_kind = ""
 	_app._modal_layer.visible = true

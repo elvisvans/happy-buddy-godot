@@ -2,12 +2,24 @@ extends Node
 
 signal lang_changed
 signal state_changed
+signal play_lock_changed
 
 const SAVE_PATH := "user://happy_buddy_save.json"
 const WEB_SAVE_KEY := "hb-godot-save-v1"
 
 const VALID_LENGTHS := [5, 10, 15, 20]
 const VALID_MEMORY_PAIRS := [2, 3, 6]
+const VALID_LIMIT_ROUNDS := [0, 1, 2, 3, 5]
+const VALID_LIMIT_MINUTES := [0, 5, 10, 15, 20, 30]
+const VALID_COOLDOWN_MINUTES := [5, 10, 15, 30, 60, 0]
+
+const LEARNING_DOMAINS := [
+	{"id": "language", "en": "Language & Reading", "zh": "語言與閱讀", "cats": ["phonics", "words"], "suggest_cat": "phonics"},
+	{"id": "life",     "en": "Daily Life & Food",  "zh": "生活與常識", "cats": ["food", "home", "clothes", "playground"], "suggest_cat": "food"},
+	{"id": "nature",   "en": "Nature & Animals",   "zh": "自然與動物", "cats": ["animals", "treats", "world"], "suggest_cat": "animals"},
+	{"id": "math",     "en": "Numbers & Shapes",   "zh": "數感與形狀", "cats": ["numbers", "shapes", "colors"], "suggest_cat": "numbers"},
+	{"id": "emotion",  "en": "Emotions & Logic",   "zh": "情緒與思考", "cats": ["feelings", "logic"], "suggest_cat": "feelings"},
+]
 const UNLOCK_BY_LENGTH := {
 	5: [5],
 	10: [5, 8],
@@ -25,6 +37,26 @@ var zh_dialect: String = "mandarin" # "mandarin" | "cantonese"
 var speak_style: String = "sentence" # "sentence" | "word"
 var en_voice_mode: String = "buddy" # "buddy" | "random" | animal_id ("bunny".."pig")
 var parent_gate: bool = true
+
+# Parent Play-Limit & Cooldown Lock (persisted across restarts & page reloads!)
+var parent_pin: String = "1234"
+var limit_enabled: bool = false
+var limit_max_rounds: int = 3 # 0 = unlimited
+var limit_max_minutes: int = 15 # 0 = unlimited
+var limit_cooldown_minutes: int = 15 # 0 = manual PIN unlock only
+var limit_rounds_used: int = 0
+var limit_play_seconds: int = 0
+var limit_locked_until_unix: int = 0 # 0 = unlocked, >0 = unix timestamp, -1 = locked until PIN
+var _limit_save_accum: int = 0
+
+# Eye Care & Accessibility (persisted)
+var night_warm_mode: bool = false
+var reduce_motion: bool = false
+
+# 4-Card Parent Dashboard Analytics (persisted)
+var weekly_play_log: Dictionary = {} # "YYYY-MM-DD" -> {"seconds": int, "rounds": int}
+var vocab_mastery: Dictionary = {"zh": {}, "en": {}} # lang -> {item_id -> {"seen": int, "right": int, "last_day": String}}
+var domain_stats: Dictionary = {} # domain_id -> {"played": int, "right": int}
 
 const VALID_EN_VOICE_MODES := ["buddy", "random", "bunny", "cat", "dog", "dino", "shark", "bear", "pig"]
 
@@ -148,8 +180,311 @@ func reset_accessories() -> void:
 
 func record_completed_round() -> void:
 	completed_rounds += 1
+	var tk := today_key()
+	var day_entry: Dictionary = weekly_play_log.get(tk, {"seconds": 0, "rounds": 0})
+	day_entry["rounds"] = int(day_entry.get("rounds", 0)) + 1
+	weekly_play_log[tk] = day_entry
+	_prune_weekly_log()
+	if limit_enabled and not is_play_locked():
+		limit_rounds_used += 1
+		if limit_max_rounds > 0 and limit_rounds_used >= limit_max_rounds:
+			trigger_cooldown_lock()
+			return
 	save_all()
 	state_changed.emit()
+
+func today_key(unix_override: int = -1) -> String:
+	var dt := Time.get_date_dict_from_unix_time(unix_override) if unix_override > 0 else Time.get_date_dict_from_system()
+	return "%04d-%02d-%02d" % [dt["year"], dt["month"], dt["day"]]
+
+func _prune_weekly_log() -> void:
+	var keys: Array = weekly_play_log.keys()
+	keys.sort()
+	while keys.size() > 14:
+		var oldest: String = str(keys.pop_front())
+		weekly_play_log.erase(oldest)
+
+func set_night_warm_mode(v: bool) -> void:
+	night_warm_mode = v
+	save_all()
+	state_changed.emit()
+
+func set_reduce_motion(v: bool) -> void:
+	reduce_motion = v
+	save_all()
+	state_changed.emit()
+
+static func domain_for_category(cat_id: String) -> String:
+	for dom in LEARNING_DOMAINS:
+		if cat_id in dom["cats"]:
+			return str(dom["id"])
+	return "life"
+
+func record_vocab_attempt(item_id: String, is_correct: bool, cat_id: String = "") -> void:
+	if item_id == "":
+		return
+	var tk := today_key()
+	var langs_to_log: Array[String] = []
+	if lang == "zh" or lang == "both":
+		langs_to_log.append("zh")
+	if lang == "en" or lang == "both":
+		langs_to_log.append("en")
+	for lk in langs_to_log:
+		if not vocab_mastery.has(lk) or not (vocab_mastery[lk] is Dictionary):
+			vocab_mastery[lk] = {}
+		var lang_map: Dictionary = vocab_mastery[lk]
+		var rec: Dictionary = lang_map.get(item_id, {"seen": 0, "right": 0, "last_day": tk})
+		rec["seen"] = int(rec.get("seen", 0)) + 1
+		if is_correct:
+			rec["right"] = int(rec.get("right", 0)) + 1
+		rec["last_day"] = tk
+		lang_map[item_id] = rec
+		vocab_mastery[lk] = lang_map
+
+	var dom_id := domain_for_category(cat_id if cat_id != "" else category_id)
+	var drec: Dictionary = domain_stats.get(dom_id, {"played": 0, "right": 0})
+	drec["played"] = int(drec.get("played", 0)) + 1
+	if is_correct:
+		drec["right"] = int(drec.get("right", 0)) + 1
+	domain_stats[dom_id] = drec
+	save_all()
+
+func record_active_play_second(delta_sec: int, now_unix: int = -1) -> bool:
+	if delta_sec <= 0:
+		return false
+	var tk := today_key(now_unix)
+	var day_entry: Dictionary = weekly_play_log.get(tk, {"seconds": 0, "rounds": 0})
+	day_entry["seconds"] = int(day_entry.get("seconds", 0)) + delta_sec
+	weekly_play_log[tk] = day_entry
+	_prune_weekly_log()
+	_limit_save_accum += delta_sec
+	if limit_enabled:
+		if is_play_locked(now_unix):
+			return true
+		limit_play_seconds += delta_sec
+		if limit_max_minutes > 0 and limit_play_seconds >= limit_max_minutes * 60:
+			trigger_cooldown_lock(now_unix)
+			return true
+	if _limit_save_accum >= 15:
+		_limit_save_accum = 0
+		save_all()
+	return false
+
+func get_weekly_summary(now_unix: int = -1) -> Dictionary:
+	var base_unix := now_unix if now_unix > 0 else int(Time.get_unix_time_from_system())
+	var days_played := 0
+	var total_sec := 0
+	var total_rounds := 0
+	var bars: Array = []
+	for offset in range(6, -1, -1):
+		var u := base_unix - offset * 86400
+		var dk := today_key(u)
+		var entry: Dictionary = weekly_play_log.get(dk, {})
+		var sec := int(entry.get("seconds", 0))
+		var rnd := int(entry.get("rounds", 0))
+		if sec > 0 or rnd > 0:
+			days_played += 1
+		total_sec += sec
+		total_rounds += rnd
+		bars.append({"date": dk, "label": dk.substr(5, 5), "seconds": sec, "rounds": rnd})
+	return {
+		"days_played": days_played,
+		"total_seconds": total_sec,
+		"total_minutes": int(roundf(float(total_sec) / 60.0)),
+		"total_rounds": total_rounds,
+		"daily_bars": bars,
+	}
+
+func get_vocab_tiers(lang_key: String) -> Dictionary:
+	var seen_list: Array[String] = []
+	var prac_list: Array[String] = []
+	var mast_list: Array[String] = []
+	var lang_map: Dictionary = vocab_mastery.get(lang_key, {}) if vocab_mastery.get(lang_key, {}) is Dictionary else {}
+	for iid in lang_map:
+		var rec = lang_map[iid]
+		if not (rec is Dictionary):
+			continue
+		var r := int(rec.get("right", 0))
+		var s := int(rec.get("seen", 0))
+		if r >= 4:
+			mast_list.append(str(iid))
+		elif r >= 2:
+			prac_list.append(str(iid))
+		elif s >= 1:
+			seen_list.append(str(iid))
+	seen_list.sort()
+	prac_list.sort()
+	mast_list.sort()
+	return {"seen": seen_list, "practicing": prac_list, "mastered": mast_list}
+
+func get_domain_progress() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for dom in LEARNING_DOMAINS:
+		var did: String = str(dom["id"])
+		var rec: Dictionary = domain_stats.get(did, {"played": 0, "right": 0})
+		var played := int(rec.get("played", 0))
+		var right := int(rec.get("right", 0))
+		var pct := clampi(int(roundf(float(right) / 10.0 * 100.0)), 0, 100) if played > 0 else 0
+		out.append({
+			"id": did,
+			"en": dom["en"],
+			"zh": dom["zh"],
+			"played": played,
+			"right": right,
+			"pct": pct,
+			"suggest_cat": dom["suggest_cat"],
+		})
+	return out
+
+func get_coplay_suggestions() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var doms := get_domain_progress()
+	# 1. Suggest least-explored domain
+	var min_dom: Dictionary = doms[0]
+	for d in doms:
+		if int(d["played"]) < int(min_dom["played"]):
+			min_dom = d
+	out.append({
+		"cat": str(min_dom["suggest_cat"]),
+		"en": "Try '%s' together — talk about 2 items you see at home!" % str(min_dom["en"]),
+		"zh": "今天可以一起探索「%s」，順便在生活中找 2 個一樣的東西喔！" % str(min_dom["zh"]),
+	})
+	# 2. Suggest practicing vocabulary word
+	var prac_zh: Array = get_vocab_tiers("zh")["practicing"]
+	var prac_en: Array = get_vocab_tiers("en")["practicing"]
+	var pick_id := str(prac_zh[0]) if not prac_zh.is_empty() else (str(prac_en[0]) if not prac_en.is_empty() else "apple")
+	var it: Dictionary = GameData.get_item(pick_id)
+	out.append({
+		"cat": "all",
+		"en": "Practice word: Say '%s' aloud together and let your child point to it!" % str(it.get("en", "Apple")),
+		"zh": "生活共玩詞彙：吃飯或散步時一起大聲唸出「%s / %s」並指給彼此看！" % [str(it.get("zh", "蘋果")), str(it.get("en", "Apple"))],
+	})
+	return out
+
+# ------------------------------------------------------------------------------
+# Parent Play-Limit & Cooldown Lock (PIN-protected)
+# ------------------------------------------------------------------------------
+static func is_valid_pin(pin: String) -> bool:
+	if pin.length() != 4:
+		return false
+	for i in range(4):
+		var c := pin.unicode_at(i)
+		if c < 48 or c > 57:
+			return false
+	return true
+
+func verify_parent_pin(pin: String) -> bool:
+	return pin == parent_pin
+
+func set_parent_pin(new_pin: String) -> bool:
+	if not is_valid_pin(new_pin):
+		return false
+	parent_pin = new_pin
+	save_all()
+	state_changed.emit()
+	return true
+
+func set_limit_config(max_rounds: int, max_minutes: int, cooldown_minutes: int) -> void:
+	limit_max_rounds = max_rounds if max_rounds in VALID_LIMIT_ROUNDS else 3
+	limit_max_minutes = max_minutes if max_minutes in VALID_LIMIT_MINUTES else 15
+	limit_cooldown_minutes = cooldown_minutes if cooldown_minutes in VALID_COOLDOWN_MINUTES else 15
+	save_all()
+	state_changed.emit()
+
+func arm_play_limit(max_rounds: int = -1, max_minutes: int = -1, cooldown_minutes: int = -1) -> void:
+	if max_rounds >= 0:
+		limit_max_rounds = max_rounds if max_rounds in VALID_LIMIT_ROUNDS else 3
+	if max_minutes >= 0:
+		limit_max_minutes = max_minutes if max_minutes in VALID_LIMIT_MINUTES else 15
+	if cooldown_minutes >= 0:
+		limit_cooldown_minutes = cooldown_minutes if cooldown_minutes in VALID_COOLDOWN_MINUTES else 15
+	if limit_max_rounds == 0 and limit_max_minutes == 0:
+		limit_max_rounds = 3
+	limit_enabled = true
+	limit_rounds_used = 0
+	limit_play_seconds = 0
+	limit_locked_until_unix = 0
+	_limit_save_accum = 0
+	save_all()
+	play_lock_changed.emit()
+	state_changed.emit()
+
+func trigger_cooldown_lock(now_unix: int = -1) -> void:
+	var now := now_unix if now_unix > 0 else int(Time.get_unix_time_from_system())
+	if limit_cooldown_minutes <= 0:
+		limit_locked_until_unix = -1
+	else:
+		limit_locked_until_unix = now + limit_cooldown_minutes * 60
+	save_all()
+	play_lock_changed.emit()
+	state_changed.emit()
+
+func unlock_play_limit(disable_rule: bool = false) -> void:
+	limit_locked_until_unix = 0
+	limit_rounds_used = 0
+	limit_play_seconds = 0
+	_limit_save_accum = 0
+	if disable_rule:
+		limit_enabled = false
+	save_all()
+	play_lock_changed.emit()
+	state_changed.emit()
+
+func is_play_locked(now_unix: int = -1) -> bool:
+	if limit_locked_until_unix == -1:
+		return true
+	if limit_locked_until_unix > 0:
+		var now := now_unix if now_unix > 0 else int(Time.get_unix_time_from_system())
+		if now < limit_locked_until_unix:
+			return true
+		# Cooldown expired naturally -> auto-unlock for a fresh play session!
+		limit_locked_until_unix = 0
+		limit_rounds_used = 0
+		limit_play_seconds = 0
+		_limit_save_accum = 0
+		save_all()
+		play_lock_changed.emit()
+		state_changed.emit()
+	return false
+
+func cooldown_remaining_seconds(now_unix: int = -1) -> int:
+	if limit_locked_until_unix == -1:
+		return -1
+	if limit_locked_until_unix <= 0:
+		return 0
+	var now := now_unix if now_unix > 0 else int(Time.get_unix_time_from_system())
+	return maxi(0, limit_locked_until_unix - now)
+
+func limit_remaining_rounds() -> int:
+	if not limit_enabled or limit_max_rounds <= 0:
+		return -1
+	return maxi(0, limit_max_rounds - limit_rounds_used)
+
+func limit_remaining_play_seconds() -> int:
+	if not limit_enabled or limit_max_minutes <= 0:
+		return -1
+	return maxi(0, limit_max_minutes * 60 - limit_play_seconds)
+
+func tick_play_limit(delta_sec: int, now_unix: int = -1) -> bool:
+	if not limit_enabled or delta_sec <= 0:
+		return false
+	if is_play_locked(now_unix):
+		return true
+	limit_play_seconds += delta_sec
+	_limit_save_accum += delta_sec
+	if limit_max_minutes > 0 and limit_play_seconds >= limit_max_minutes * 60:
+		trigger_cooldown_lock(now_unix)
+		return true
+	if _limit_save_accum >= 15:
+		_limit_save_accum = 0
+		save_all()
+	return false
+
+static func format_mm_ss(total_sec: int) -> String:
+	var s := maxi(0, total_sec)
+	var mins := s / 60
+	var secs := s % 60
+	return "%02d:%02d" % [mins, secs]
 
 func set_play_questions(q: int) -> void:
 	if q in VALID_LENGTHS:
@@ -383,6 +718,19 @@ func to_dict() -> Dictionary:
 		"speak_style": speak_style,
 		"en_voice_mode": en_voice_mode,
 		"parent_gate": parent_gate,
+		"parent_pin": parent_pin,
+		"limit_enabled": limit_enabled,
+		"limit_max_rounds": limit_max_rounds,
+		"limit_max_minutes": limit_max_minutes,
+		"limit_cooldown_minutes": limit_cooldown_minutes,
+		"limit_rounds_used": limit_rounds_used,
+		"limit_play_seconds": limit_play_seconds,
+		"limit_locked_until_unix": limit_locked_until_unix,
+		"night_warm_mode": night_warm_mode,
+		"reduce_motion": reduce_motion,
+		"weekly_play_log": weekly_play_log,
+		"vocab_mastery": vocab_mastery,
+		"domain_stats": domain_stats,
 		"unlocked_stickers": unlocked_stickers,
 		"unlocked_music": unlocked_music,
 		"unlocked_accessories": unlocked_accessories,
@@ -412,6 +760,32 @@ func apply_dict(d: Dictionary) -> void:
 	var evm := str(d.get("en_voice_mode", "buddy"))
 	en_voice_mode = evm if evm in VALID_EN_VOICE_MODES else "buddy"
 	parent_gate = bool(d.get("parent_gate", true))
+	var pp := str(d.get("parent_pin", "1234"))
+	parent_pin = pp if is_valid_pin(pp) else "1234"
+	limit_enabled = bool(d.get("limit_enabled", false))
+	var lmr := int(d.get("limit_max_rounds", 3))
+	limit_max_rounds = lmr if lmr in VALID_LIMIT_ROUNDS else 3
+	var lmm := int(d.get("limit_max_minutes", 15))
+	limit_max_minutes = lmm if lmm in VALID_LIMIT_MINUTES else 15
+	var lcm := int(d.get("limit_cooldown_minutes", 15))
+	limit_cooldown_minutes = lcm if lcm in VALID_COOLDOWN_MINUTES else 15
+	limit_rounds_used = maxi(0, int(d.get("limit_rounds_used", 0)))
+	limit_play_seconds = maxi(0, int(d.get("limit_play_seconds", 0)))
+	limit_locked_until_unix = int(d.get("limit_locked_until_unix", 0))
+	night_warm_mode = bool(d.get("night_warm_mode", false))
+	reduce_motion = bool(d.get("reduce_motion", false))
+	var wpl = d.get("weekly_play_log", {})
+	weekly_play_log = wpl.duplicate(true) if wpl is Dictionary else {}
+	var vm = d.get("vocab_mastery", {})
+	if vm is Dictionary:
+		vocab_mastery = {
+			"zh": (vm.get("zh", {}) as Dictionary).duplicate(true) if vm.get("zh", {}) is Dictionary else {},
+			"en": (vm.get("en", {}) as Dictionary).duplicate(true) if vm.get("en", {}) is Dictionary else {},
+		}
+	else:
+		vocab_mastery = {"zh": {}, "en": {}}
+	var ds = d.get("domain_stats", {})
+	domain_stats = ds.duplicate(true) if ds is Dictionary else {}
 	var st = d.get("unlocked_stickers", [])
 	unlocked_stickers = st.duplicate() if st is Array else []
 	var mu = d.get("unlocked_music", [])

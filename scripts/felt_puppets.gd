@@ -409,7 +409,7 @@ class FeltBuddy extends Control:
 		_time += delta
 		var pt := _time + _phase
 		# Natural blinking rhythm only needed for procedural puppets
-		if _procedural_node.visible:
+		if is_instance_valid(_procedural_node) and _procedural_node.visible:
 			_blink_timer -= delta
 			if _blink_timer <= 0.0:
 				_blink_timer = randf_range(2.4, 4.6)

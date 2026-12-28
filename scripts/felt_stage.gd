@@ -30,6 +30,7 @@ var _cam_zoom: float = 1.0
 var _cam_pivot := Vector2(0.5, 0.5)
 var _parallax_target := Vector2.ZERO
 var _parallax_cur := Vector2.ZERO
+var _reduce_motion: bool = false
 var _shake_offset := Vector2.ZERO
 var _transition_tween: Tween
 var _bg_fade_tween: Tween
@@ -409,15 +410,31 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenTouch and event.pressed:
 		_tap_fx.add_ripple(event.position)
 
+func set_reduce_motion(v: bool) -> void:
+	_reduce_motion = v
+	if is_instance_valid(_chapter_atmo):
+		_chapter_atmo.visible = not v
+		_chapter_atmo.set_process(not v)
+	if v:
+		_parallax_target = Vector2.ZERO
+		_parallax_cur = Vector2.ZERO
+
 func set_parallax(norm_offset: Vector2) -> void:
+	if _reduce_motion:
+		_parallax_target = Vector2.ZERO
+		return
 	_parallax_target = norm_offset.clamp(Vector2(-1, -1), Vector2(1, 1)) * 18.0
 
 func punch_zoom(strength: float = 0.055) -> void:
+	if _reduce_motion:
+		return
 	var tw := create_tween()
 	tw.tween_property(self, "_cam_zoom", 1.0 + strength, 0.11).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(self, "_cam_zoom", 1.0, 0.32).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 
 func micro_shake(strength: float = 7.0) -> void:
+	if _reduce_motion:
+		return
 	var tw := create_tween()
 	tw.tween_property(self, "_shake_offset", Vector2(-strength, strength * 0.35), 0.045)
 	tw.tween_property(self, "_shake_offset", Vector2(strength * 0.85, -strength * 0.25), 0.05)

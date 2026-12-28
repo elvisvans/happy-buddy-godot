@@ -4,6 +4,16 @@ signal music_state_changed
 
 const BUDDY_ORDER := ["bunny", "cat", "dog", "dino", "shark", "bear", "pig"]
 
+const EN_STUDIO_VOICES := [
+	{"id": "bunny", "voice_id": "af_heart", "name": "Heart", "label_en": "Heart (Sweet)", "label_zh": "甜美小兔"},
+	{"id": "cat", "voice_id": "bf_emma", "name": "Emma", "label_en": "Emma (Gentle UK)", "label_zh": "溫柔小貓"},
+	{"id": "dog", "voice_id": "af_bella", "name": "Bella", "label_en": "Bella (Cheerful)", "label_zh": "陽光小狗"},
+	{"id": "dino", "voice_id": "af_sky", "name": "Sky", "label_en": "Sky (Bubbly)", "label_zh": "泡泡小龍"},
+	{"id": "shark", "voice_id": "bf_isabella", "name": "Isabella", "label_en": "Isabella (Playful UK)", "label_zh": "俏皮小鯊"},
+	{"id": "bear", "voice_id": "af_sarah", "name": "Sarah", "label_en": "Sarah (Warm)", "label_zh": "溫暖小熊"},
+	{"id": "pig", "voice_id": "af_nova", "name": "Nova", "label_en": "Nova (Sunny)", "label_zh": "元氣小豬"},
+]
+
 const BUDDY_VOICE_PROFILES := {
 	"bunny": {
 		"id": "bunny",
@@ -66,7 +76,9 @@ const BUDDY_VOICE_PROFILES := {
 const EN_FEMALE_HINTS := [
 	"zira", "aria", "jenny", "samantha", "karen", "moira", "tessa",
 	"victoria", "sara", "hazel", "susan", "libby", "sonia", "clara",
-	"natasha", "eva", "allison", "ava", "nicky", "kathy", "female",
+	"natasha", "eva", "allison", "ava", "nicky", "kathy",
+	"shelley", "sandy", "flo", "emma", "michelle", "ana", "maisie",
+	"lily", "alice", "heart", "bella", "sky", "nova", "sarah", "female",
 ]
 const ZH_MANDARIN_FEMALE_HINTS := [
 	"hanhan", "yating", "huihui", "yaoyao", "xiaoxiao", "xiaoyi",
@@ -85,6 +97,13 @@ var current_track_id: String = ""
 var _sfx_players: Array[AudioStreamPlayer] = []
 var _sfx_idx: int = 0
 var _music_player: AudioStreamPlayer
+var _voice_player: AudioStreamPlayer
+var _voice_wait_timer: Timer
+var _voice_manifest: Dictionary = {}
+var _voice_base_dir: String = ""
+var _voice_mp3_queue: Array[String] = []
+var _voice_seq: int = 0
+var _voice_random_idx: int = 0
 var _last_hover_ms: int = 0
 var _web_audio_unlocked: bool = false
 
@@ -116,6 +135,16 @@ func _ready() -> void:
 	_music_player = AudioStreamPlayer.new()
 	_music_player.volume_db = -8.0
 	add_child(_music_player)
+	_voice_player = AudioStreamPlayer.new()
+	_voice_player.volume_db = -1.0
+	_voice_player.finished.connect(_on_voice_clip_finished)
+	add_child(_voice_player)
+	_voice_wait_timer = Timer.new()
+	_voice_wait_timer.wait_time = 0.06
+	_voice_wait_timer.one_shot = false
+	_voice_wait_timer.timeout.connect(_poll_zh_tts_before_en_voice)
+	add_child(_voice_wait_timer)
+	_load_en_voice_manifest()
 
 	# Synthesize cheerful toddler-friendly wooden toybox & marimba chimes cleanly in memory
 	_wav_click = _synth_notes([[587.3, 0.055, 0.24]])
@@ -369,10 +398,183 @@ func stop_music() -> void:
 	music_state_changed.emit()
 
 func stop_speech() -> void:
+	_voice_seq += 1
+	_voice_mp3_queue.clear()
+	if _voice_wait_timer:
+		_voice_wait_timer.stop()
+	if _voice_player:
+		_voice_player.stop()
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval("window.hbSpeech && window.hbSpeech.cancel()")
 	else:
 		DisplayServer.tts_stop()
+
+func _load_en_voice_manifest() -> void:
+	if OS.has_feature("web"):
+		return
+	var candidates: Array[String] = [
+		OS.get_executable_path().get_base_dir().path_join("assets/voices/en"),
+		ProjectSettings.globalize_path("res://docs/assets/voices/en"),
+		ProjectSettings.globalize_path("res://assets/voices/en"),
+	]
+	for dir_path in candidates:
+		var m_path := dir_path.path_join("manifest.json")
+		if FileAccess.file_exists(m_path):
+			var f := FileAccess.open(m_path, FileAccess.READ)
+			if f:
+				var parsed = JSON.parse_string(f.get_as_text())
+				f.close()
+				if parsed is Dictionary and parsed.has("shared"):
+					_voice_manifest = parsed
+					_voice_base_dir = dir_path
+					return
+
+func has_en_voice_pack() -> bool:
+	return not _voice_manifest.is_empty() and _voice_base_dir != ""
+
+func get_en_voice_manifest() -> Dictionary:
+	return _voice_manifest
+
+func get_en_voice_base_dir() -> String:
+	return _voice_base_dir
+
+static func _norm_voice_key(s: String) -> String:
+	var t := s.strip_edges().to_lower()
+	while "  " in t:
+		t = t.replace("  ", " ")
+	return t
+
+func _lookup_en_voice_rel(text: String, effective_buddy: String, actual_buddy: String) -> String:
+	if _voice_manifest.is_empty():
+		return ""
+	var key := _norm_voice_key(text)
+	if key == "":
+		return ""
+	var by_buddy: Dictionary = _voice_manifest.get("by_buddy", {})
+	var shared: Dictionary = _voice_manifest.get("shared", {})
+
+	var try_keys: Array[String] = [key]
+	var stripped := key.rstrip("!?.").strip_edges()
+	if stripped != "" and stripped != key:
+		try_keys.append(stripped)
+
+	for k in try_keys:
+		if effective_buddy != "" and by_buddy.has(effective_buddy):
+			var bdict: Dictionary = by_buddy[effective_buddy]
+			if bdict.has(k):
+				return str(bdict[k])
+		if actual_buddy != "" and actual_buddy != effective_buddy and by_buddy.has(actual_buddy):
+			var adict: Dictionary = by_buddy[actual_buddy]
+			if adict.has(k):
+				return str(adict[k])
+		if shared.has(k):
+			return str(shared[k])
+	return ""
+
+func resolve_en_voice_paths(en_text: String, buddy_id: String = "", voice_mode: String = "") -> Array[String]:
+	var out: Array[String] = []
+	if not has_en_voice_pack():
+		return out
+	var actual_buddy := buddy_id.to_lower()
+	if not BUDDY_VOICE_PROFILES.has(actual_buddy):
+		actual_buddy = GameState.animal_id if BUDDY_VOICE_PROFILES.has(GameState.animal_id) else "bunny"
+	var mode := voice_mode.to_lower() if voice_mode != "" else GameState.en_voice_mode
+	var effective_buddy := actual_buddy
+	if BUDDY_VOICE_PROFILES.has(mode):
+		effective_buddy = mode
+	elif mode == "random":
+		effective_buddy = BUDDY_ORDER[_voice_random_idx % BUDDY_ORDER.size()]
+		_voice_random_idx += 1
+
+	var single := _lookup_en_voice_rel(en_text, effective_buddy, actual_buddy)
+	if single != "":
+		var full := _voice_base_dir.path_join(single)
+		if FileAccess.file_exists(full):
+			out.append(full)
+			return out
+
+	# Support composite 2-sentence feedback lines (e.g. "That's the Apple. Find the Banana!")
+	var re := RegEx.new()
+	re.compile("[^.!?]+[.!?]?")
+	var matches := re.search_all(en_text.strip_edges())
+	if matches.size() > 1:
+		var parts_paths: Array[String] = []
+		for m in matches:
+			var part := m.get_string().strip_edges()
+			if part == "":
+				continue
+			var rel := _lookup_en_voice_rel(part, effective_buddy, actual_buddy)
+			if rel == "":
+				return []
+			var full_p := _voice_base_dir.path_join(rel)
+			if not FileAccess.file_exists(full_p):
+				return []
+			parts_paths.append(full_p)
+		if not parts_paths.is_empty():
+			return parts_paths
+	return out
+
+func _play_next_voice_mp3() -> void:
+	if _voice_mp3_queue.is_empty():
+		return
+	var path: String = _voice_mp3_queue.pop_front()
+	if not FileAccess.file_exists(path):
+		_play_next_voice_mp3()
+		return
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.size() < 200:
+		_play_next_voice_mp3()
+		return
+	var stream := AudioStreamMP3.new()
+	stream.data = bytes
+	stream.loop = false
+	_voice_player.stream = stream
+	_voice_player.play()
+
+func _on_voice_clip_finished() -> void:
+	if not _voice_mp3_queue.is_empty():
+		_play_next_voice_mp3()
+
+func _poll_zh_tts_before_en_voice() -> void:
+	if _voice_mp3_queue.is_empty():
+		_voice_wait_timer.stop()
+		return
+	if not DisplayServer.tts_is_speaking():
+		_voice_wait_timer.stop()
+		_play_next_voice_mp3()
+
+func preview_en_voice(voice_key: String, fallback_buddy_id: String = "bunny") -> void:
+	stop_speech()
+	var k := voice_key.to_lower()
+	var chosen := fallback_buddy_id.to_lower()
+	if BUDDY_VOICE_PROFILES.has(k):
+		chosen = k
+	elif k == "random":
+		chosen = BUDDY_ORDER[_voice_random_idx % BUDDY_ORDER.size()]
+		_voice_random_idx += 1
+	elif not BUDDY_VOICE_PROFILES.has(chosen):
+		chosen = "bunny"
+
+	if OS.has_feature("web"):
+		var js := "window.hbSpeech && window.hbSpeech.previewVoice(%s, %s)" % [
+			JSON.stringify(k),
+			JSON.stringify(chosen)
+		]
+		JavaScriptBridge.eval(js)
+		return
+
+	if has_en_voice_pack():
+		var p := _voice_base_dir.path_join("%s/preview.mp3" % chosen)
+		if FileAccess.file_exists(p):
+			_voice_mp3_queue = [p]
+			_play_next_voice_mp3()
+			return
+	# Fallback to desktop female TTS
+	var all_voices: Array = DisplayServer.tts_get_voices()
+	var profile := get_buddy_voice_profile(chosen)
+	var vid_en := select_female_voice_from_list(all_voices, false, GameState.zh_dialect, chosen)
+	if vid_en != "":
+		DisplayServer.tts_speak("Hi! Let's play and learn together!", vid_en, 85, float(profile["en_pitch"]), float(profile["en_rate"]), 0, false)
 
 static func is_male_voice_name(voice_name: String) -> bool:
 	if voice_name == "":
@@ -518,22 +720,37 @@ func speak_bilingual(en_text: String, zh_text: String, word_en: String = "", wor
 
 	if OS.has_feature("web"):
 		var seg_json := JSON.stringify(segments)
-		var js := "window.hbSpeech && window.hbSpeech.speak(%s, %s, %s)" % [
+		var js := "window.hbSpeech && window.hbSpeech.speak(%s, %s, %s, %s)" % [
 			JSON.stringify(seg_json),
 			JSON.stringify(GameState.zh_dialect),
-			JSON.stringify(GameState.animal_id)
+			JSON.stringify(GameState.animal_id),
+			JSON.stringify(GameState.en_voice_mode)
 		]
 		JavaScriptBridge.eval(js)
 	else:
-		DisplayServer.tts_stop()
+		stop_speech()
 		var all_voices: Array = DisplayServer.tts_get_voices()
 		var profile := get_buddy_voice_profile(GameState.animal_id)
 		var vid_zh := select_female_voice_from_list(all_voices, true, GameState.zh_dialect, GameState.animal_id)
 		var vid_en := select_female_voice_from_list(all_voices, false, GameState.zh_dialect, GameState.animal_id)
+		var has_zh_tts := false
 		for seg in segments:
 			var is_zh := bool(seg.get("zh", false))
+			var txt := str(seg["text"])
+			if not is_zh and has_en_voice_pack():
+				var clips := resolve_en_voice_paths(txt, GameState.animal_id, GameState.en_voice_mode)
+				if not clips.is_empty():
+					_voice_mp3_queue.append_array(clips)
+					continue
 			var vid := vid_zh if is_zh else vid_en
 			if vid != "":
 				var pitch := float(profile["zh_pitch"] if is_zh else profile["en_pitch"])
 				var rate := float(profile["zh_rate"] if is_zh else profile["en_rate"])
-				DisplayServer.tts_speak(str(seg["text"]), vid, 85, pitch, rate, 0, false)
+				DisplayServer.tts_speak(txt, vid, 85, pitch, rate, 0, false)
+				if is_zh:
+					has_zh_tts = true
+		if not _voice_mp3_queue.is_empty():
+			if has_zh_tts:
+				_voice_wait_timer.start()
+			else:
+				_play_next_voice_mp3()

@@ -70,6 +70,13 @@ if (Test-Path -LiteralPath $docsDir) {
     $unlockCount = if (Test-Path -LiteralPath $unlockMusicDir) { (Get-ChildItem -LiteralPath $unlockMusicDir -File -Filter "*.mp3").Count } else { 0 }
     Assert-True ($musicCount -eq 6) "Expected 6 MP3s in docs/assets/music, found $musicCount" | Out-Null
     Assert-True ($unlockCount -eq 8) "Expected 8 MP3s in docs/assets/unlock-music, found $unlockCount" | Out-Null
+
+    $voicesEnDir = Join-Path $docsDir "assets\voices\en"
+    $voicesManifest = Join-Path $voicesEnDir "manifest.json"
+    Assert-True (Test-Path -LiteralPath $voicesManifest) "Missing studio voice pack manifest: $voicesManifest" | Out-Null
+    $voiceMp3Count = if (Test-Path -LiteralPath $voicesEnDir) { (Get-ChildItem -LiteralPath $voicesEnDir -Recurse -File -Filter "*.mp3").Count } else { 0 }
+    Write-Host "  docs/assets/voices/en MP3 clips: $voiceMp3Count"
+    Assert-True ($voiceMp3Count -ge 1800) "Expected >= 1800 studio English female MP3 clips in docs/assets/voices/en, found $voiceMp3Count" | Out-Null
 }
 
 Write-Host "=== 2. Checking reference repo cleanliness ==="
@@ -365,9 +372,12 @@ try {
     chk(sp.pickFemaleVoice(true, "mandarin", "bunny", maleOnly) === null, "Male-only ZH list must return null");
   }
 
-  // R6 iPad Safari Audio, TTS, Safe-Area & localStorage bridge checks
+  // R6 & R10 iPad Safari Audio, TTS, Studio English Voice Pack, Safe-Area & localStorage bridge checks
   chk(typeof sp.isReady === "function", "hbSpeech.isReady missing");
   chk(typeof sp.warmUp === "function", "hbSpeech.warmUp missing");
+  chk(typeof sp.hasVoicePack === "function", "hbSpeech.hasVoicePack missing");
+  chk(typeof sp.previewVoice === "function", "hbSpeech.previewVoice missing");
+  chk(sp.hasVoicePack() === true, "hbSpeech.hasVoicePack() must be true after manifest preload");
   chk(window.hbAudio && typeof window.hbAudio.unlock === "function" && typeof window.hbAudio.isUnlocked === "function", "hbAudio unlock API missing");
   try { window.hbAudio.unlock(); sp.warmUp(); } catch (e) { chk(false, "Audio/TTS unlock threw: " + e); }
 

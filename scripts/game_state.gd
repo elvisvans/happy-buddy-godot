@@ -23,7 +23,10 @@ var lang: String = "zh" # "zh" | "en" | "both"
 var zh_script: String = "trad" # "trad" | "simp"
 var zh_dialect: String = "mandarin" # "mandarin" | "cantonese"
 var speak_style: String = "sentence" # "sentence" | "word"
+var en_voice_mode: String = "buddy" # "buddy" | "random" | animal_id ("bunny".."pig")
 var parent_gate: bool = true
+
+const VALID_EN_VOICE_MODES := ["buddy", "random", "bunny", "cat", "dog", "dino", "shark", "bear", "pig"]
 
 # Collections & Streak (persisted)
 var unlocked_stickers: Array = []
@@ -59,7 +62,7 @@ func _ready() -> void:
 
 func choice_count() -> int:
 	match level:
-		1: return 2
+		1: return 3
 		2: return 3
 		_: return 4
 
@@ -203,6 +206,11 @@ func set_zh_dialect(d: String) -> void:
 
 func set_speak_style(st: String) -> void:
 	speak_style = "word" if st == "word" else "sentence"
+	save_all()
+	state_changed.emit()
+
+func set_en_voice_mode(m: String) -> void:
+	en_voice_mode = m if m in VALID_EN_VOICE_MODES else "buddy"
 	save_all()
 	state_changed.emit()
 
@@ -373,6 +381,7 @@ func to_dict() -> Dictionary:
 		"zh_script": zh_script,
 		"zh_dialect": zh_dialect,
 		"speak_style": speak_style,
+		"en_voice_mode": en_voice_mode,
 		"parent_gate": parent_gate,
 		"unlocked_stickers": unlocked_stickers,
 		"unlocked_music": unlocked_music,
@@ -400,6 +409,8 @@ func apply_dict(d: Dictionary) -> void:
 	zh_script = "simp" if str(d.get("zh_script", "trad")) == "simp" else "trad"
 	zh_dialect = "cantonese" if str(d.get("zh_dialect", "mandarin")) == "cantonese" else "mandarin"
 	speak_style = "word" if str(d.get("speak_style", "sentence")) == "word" else "sentence"
+	var evm := str(d.get("en_voice_mode", "buddy"))
+	en_voice_mode = evm if evm in VALID_EN_VOICE_MODES else "buddy"
 	parent_gate = bool(d.get("parent_gate", true))
 	var st = d.get("unlocked_stickers", [])
 	unlocked_stickers = st.duplicate() if st is Array else []

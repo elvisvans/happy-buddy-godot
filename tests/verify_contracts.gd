@@ -66,6 +66,7 @@ func _run_all() -> void:
 	await _test_r7_micro_toys_and_buddy_magic(game_data, game_state)
 	await _test_r8_wardrobe_gacha_and_growing_meadow(game_data, game_state)
 	await _test_r9_feature5_and_plush_audit(game_data, game_state)
+	await _test_r10_en_female_voice_pack_and_easy3(game_data, game_state, audio_mgr)
 
 	# Restore GameState & save file cleanly
 	game_state.apply_dict(state_snapshot)
@@ -1405,7 +1406,7 @@ func _test_r9_feature5_and_plush_audit(game_data: Node, game_state: Node) -> voi
 		var st := str(fp_script.call("cover_style_for_room", sid))
 		_check(st in ["curtain", "bush", "blanket", "tent"], "Invalid cover style '%s' for room '%s'" % [st, sid])
 
-	_check(int(fp_script.call("peek_count_for_level", 1)) == 2, "peek_count_for_level(1) must be 2")
+	_check(int(fp_script.call("peek_count_for_level", 1)) == 3, "peek_count_for_level(1) must be 3")
 	_check(int(fp_script.call("peek_count_for_level", 2)) == 3, "peek_count_for_level(2) must be 3")
 	_check(int(fp_script.call("peek_count_for_level", 3)) == 4, "peek_count_for_level(3) must be 4")
 	if micro_toys != null:
@@ -1841,6 +1842,161 @@ func _test_r9_feature5_and_plush_audit(game_data: Node, game_state: Node) -> voi
 	# Restore clean defaults for snapshot
 	game_state.find_flashlight = false
 	game_state.mode = "play"
+	main.queue_free()
+	await process_frame
+	await process_frame
+
+# ------------------------------------------------------------------------------
+# R10: Easy Mode 3 Choices + 10-Voice Studio English Female Pack Contracts
+# ------------------------------------------------------------------------------
+func _test_r10_en_female_voice_pack_and_easy3(game_data: Node, game_state: Node, audio_mgr: Node) -> void:
+	print("[R10] Checking Easy=3 choices, Settings English Female Voice selector, & 10-voice studio pack...")
+
+	# 1. Easy mode = 3 choices (state + UI description + Peek-a-Boo + live Playroom!)
+	game_state.level = 1
+	_check(game_state.choice_count() == 3, "Easy (level 1) choice_count() must be 3, got %d" % game_state.choice_count())
+	game_state.level = 2
+	_check(game_state.choice_count() == 3, "Medium (level 2) choice_count() must be 3, got %d" % game_state.choice_count())
+	game_state.level = 3
+	_check(game_state.choice_count() == 4, "Advanced (level 3) choice_count() must be 4, got %d" % game_state.choice_count())
+
+	_check("3 choices" in str(game_data.UI_STRINGS.get("lvl1_desc", {}).get("en", "")),
+		"UI_STRINGS.lvl1_desc.en must describe 3 choices")
+	_check("3選項" in str(game_data.UI_STRINGS.get("lvl1_desc", {}).get("zh", "")),
+		"UI_STRINGS.lvl1_desc.zh must describe 3選項")
+	for k in ["set_en_voice", "voice_mode_buddy", "voice_mode_random"]:
+		_check(game_data.UI_STRINGS.has(k), "UI_STRINGS missing voice key: %s" % k)
+	_check(game_data.fmt_zh("7 隻夥伴專屬女聲 溫柔小貓 隨機輪播", "simp") == "7 只伙伴专属女声 温柔小猫 随机轮播",
+		"TRAD_TO_SIMP mismatch for English female voice labels")
+
+	# 2. GameState.en_voice_mode persistence
+	for m in ["buddy", "random", "bunny", "cat", "dog", "dino", "shark", "bear", "pig"]:
+		game_state.set_en_voice_mode(m)
+		var d: Dictionary = game_state.to_dict()
+		_check(str(d.get("en_voice_mode", "")) == m, "GameState.to_dict() must persist en_voice_mode='%s'" % m)
+		game_state.en_voice_mode = "buddy"
+		game_state.apply_dict(d)
+		_check(game_state.en_voice_mode == m, "GameState.apply_dict() must restore en_voice_mode='%s'" % m)
+	game_state.set_en_voice_mode("invalid_mode")
+	_check(game_state.en_voice_mode == "buddy", "Invalid en_voice_mode must safely default to 'buddy'")
+
+	# 3. Studio English Female Voice Pack manifest & 100% file integrity
+	_check(audio_mgr.has_en_voice_pack(), "AudioMgr must load docs/assets/voices/en/manifest.json")
+	var manifest: Dictionary = audio_mgr.get_en_voice_manifest()
+	var base_dir: String = audio_mgr.get_en_voice_base_dir()
+	var voices_meta: Dictionary = manifest.get("voices", {})
+	_check(voices_meta.size() == 7, "Manifest must define 7 buddy signature female voices, got %d" % voices_meta.size())
+	var female_re := RegEx.new()
+	female_re.compile("^[ab]f_")
+	for ani in game_data.ANIMALS:
+		var aid := str(ani["id"])
+		if _check(voices_meta.has(aid), "Manifest voices missing buddy '%s'" % aid):
+			var vinfo: Dictionary = voices_meta[aid]
+			var vid := str(vinfo.get("id", ""))
+			_check(female_re.search(vid) != null, "Voice '%s' for buddy '%s' must be female Kokoro (af_/bf_)" % [vid, aid])
+			var prev_rel := str(vinfo.get("preview", ""))
+			var prev_abs := base_dir.path_join(prev_rel)
+			_check(FileAccess.file_exists(prev_abs), "Missing preview MP3 for buddy '%s': %s" % [aid, prev_abs])
+
+	# Verify EVERY referenced MP3 file in manifest exists & is > 400 bytes
+	var checked_rels := {}
+	var missing_files := 0
+	var tiny_files := 0
+	var by_buddy: Dictionary = manifest.get("by_buddy", {})
+	for aid in by_buddy:
+		var bdict: Dictionary = by_buddy[aid]
+		for phrase in bdict:
+			var rel := str(bdict[phrase])
+			if checked_rels.has(rel):
+				continue
+			checked_rels[rel] = true
+			var full := base_dir.path_join(rel)
+			if not FileAccess.file_exists(full):
+				missing_files += 1
+			elif FileAccess.get_file_as_bytes(full).size() <= 400:
+				tiny_files += 1
+	var shared_dict: Dictionary = manifest.get("shared", {})
+	for phrase in shared_dict:
+		var rel := str(shared_dict[phrase])
+		if checked_rels.has(rel):
+			continue
+		checked_rels[rel] = true
+		var full := base_dir.path_join(rel)
+		if not FileAccess.file_exists(full):
+			missing_files += 1
+		elif FileAccess.get_file_as_bytes(full).size() <= 400:
+			tiny_files += 1
+	_check(checked_rels.size() >= 1800, "Expected >=1800 unique studio English MP3 clips, got %d" % checked_rels.size())
+	_check(missing_files == 0, "Missing %d MP3 files referenced by manifest.json" % missing_files)
+	_check(tiny_files == 0, "Found %d corrupt/tiny (<=400B) MP3 files in voice pack" % tiny_files)
+
+	# 4. AudioMgr.resolve_en_voice_paths resolution checks (buddy-specific, shared, composite!)
+	var p_bunny: Array[String] = audio_mgr.resolve_en_voice_paths("Hi! I'm Bunny!", "bunny", "buddy")
+	var p_cat: Array[String] = audio_mgr.resolve_en_voice_paths("Hi! I'm Cat!", "cat", "buddy")
+	_check(p_bunny.size() == 1 and ("/bunny/" in p_bunny[0].replace("\\", "/")), "Bunny greeting must resolve to bunny voice clip")
+	_check(p_cat.size() == 1 and ("/cat/" in p_cat[0].replace("\\", "/")), "Cat greeting must resolve to cat voice clip")
+	var p_locked: Array[String] = audio_mgr.resolve_en_voice_paths("Try again!", "bunny", "shark")
+	_check(p_locked.size() == 1 and ("/shark/" in p_locked[0].replace("\\", "/")), "Locked voice_mode='shark' must play shark's voice")
+	var p_word: Array[String] = audio_mgr.resolve_en_voice_paths("Apple", "bunny", "buddy")
+	_check(p_word.size() == 1, "Shared item word 'Apple' must resolve to a studio MP3")
+	var p_comp: Array[String] = audio_mgr.resolve_en_voice_paths("That's the Apple. Find the Banana!", "bunny", "buddy")
+	_check(p_comp.size() == 2, "Composite Find-It mismatch sentence must resolve to 2 chained studio MP3s, got %d" % p_comp.size())
+	var p_peek_comp: Array[String] = audio_mgr.resolve_en_voice_paths("That's Apple! Keep looking for Banana!", "bunny", "buddy")
+	_check(p_peek_comp.size() == 2, "Composite Peek-a-Boo mismatch sentence must resolve to 2 chained studio MP3s, got %d" % p_peek_comp.size())
+
+	# 5. Runtime check: Easy Playroom spawns 3 plush toys + Settings shows English Female Voices block cleanly!
+	var main_scene := load("res://scenes/main.tscn") as PackedScene
+	if not _check(main_scene != null, "Failed to load main.tscn for R10"):
+		return
+	var main := main_scene.instantiate() as Control
+	root.size = Vector2i(1024, 768)
+	root.add_child(main)
+	await process_frame
+	await process_frame
+
+	game_state.set_lang("both")
+	game_state.mode = "play"
+	game_state.category_id = "food"
+	game_state.animal_id = "bunny"
+	game_state.level = 1
+	main.call("_begin_session", Vector2(-1, -1), false)
+	await process_frame
+	await process_frame
+	var play_mod = main.get("_play_screen")
+	var tray_row := play_mod.get("_play_tray_row") as Control if play_mod != null else null
+	if _check(is_instance_valid(tray_row), "Easy Playroom missing _play_tray_row"):
+		_check(tray_row.get_child_count() == 3, "Easy Playroom must spawn 3 choice toys, got %d" % tray_row.get_child_count())
+
+	# Easy Peek-a-Boo spawns 3 covers
+	game_state.mode = "peekaboo"
+	game_state.scene_id = "kitchen"
+	game_state.level = 1
+	main.call("_begin_session", Vector2(-1, -1), false)
+	await process_frame
+	await process_frame
+	var p_stage := play_mod.get("_play_find_stage") as Control if play_mod != null else null
+	if _check(is_instance_valid(p_stage), "Easy Peek-a-Boo missing _play_find_stage"):
+		var covers := _find_nodes_by_prefix(p_stage, "PeekCover_")
+		_check(covers.size() == 3, "Easy Peek-a-Boo must spawn 3 felt covers, got %d" % covers.size())
+
+	# Settings screen renders English Female Voices pills cleanly (no duplicate voice names!)
+	main.show_screen("settings", false)
+	await process_frame
+	await process_frame
+	var found_voice_hdr := false
+	var dup_voice_pill := ""
+	var stack: Array[Node] = [main]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is Label and ("English Female Voices" in (cur as Label).text or "英文女聲配音" in (cur as Label).text):
+			found_voice_hdr = true
+		elif cur is Button and ("Heart · Heart" in (cur as Button).text or "Emma · Emma" in (cur as Button).text):
+			dup_voice_pill = (cur as Button).text
+		for ch in cur.get_children():
+			stack.append(ch)
+	_check(found_voice_hdr, "Settings screen must display the English Female Voices selector block")
+	_check(dup_voice_pill == "", "Settings voice pill has duplicate name: %s" % dup_voice_pill)
+
 	main.queue_free()
 	await process_frame
 	await process_frame

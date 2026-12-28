@@ -235,6 +235,7 @@ const TRAD_TO_SIMP := {
 	"兒": "儿", "員": "员", "嚇": "吓", "嚕": "噜", "帥": "帅", "揮": "挥",
 	"撿": "捡", "狀": "状", "疊": "叠", "蓋": "盖", "見": "见", "計": "计",
 	"許": "许", "軌": "轨", "軟": "软", "蔭": "荫", "著": "着",
+	"屬": "属",
 }
 
 const MEMORY_ITEM_POOL: Array[String] = [
@@ -280,7 +281,7 @@ const UI_STRINGS := {
 	"how_many_choices": {"en": "How many choices?", "zh": "選想要幾個選項"},
 	"how_many_items": {"en": "How many items in room?", "zh": "選房間裡放幾個東西"},
 	"lvl1_name": {"en": "Easy", "zh": "簡單"},
-	"lvl1_desc": {"en": "2 choices · Direct", "zh": "2選項 · 直覺認識"},
+	"lvl1_desc": {"en": "3 choices · Direct", "zh": "3選項 · 直覺認識"},
 	"lvl1_find_desc": {"en": "4 items · Easy", "zh": "4個物件 · 輕鬆找"},
 	"lvl2_name": {"en": "Medium", "zh": "中等"},
 	"lvl2_desc": {"en": "3 choices · Everyday", "zh": "3選項 · 生活聯想"},
@@ -377,6 +378,9 @@ const UI_STRINGS := {
 	"show_words": {"en": "Show words", "zh": "顯示文字"},
 	"set_lang": {"en": "Language", "zh": "語言模式"},
 	"set_zh_script": {"en": "Chinese Script & Voice", "zh": "中文繁簡與語音"},
+	"set_en_voice": {"en": "English Female Voices", "zh": "英文女聲配音"},
+	"voice_mode_buddy": {"en": "7 Buddy Voices", "zh": "7 隻夥伴專屬女聲"},
+	"voice_mode_random": {"en": "Surprise Mix", "zh": "隨機女聲輪播"},
 	"set_speak_style": {"en": "Speak Style", "zh": "語音朗讀方式"},
 	"speak_sentence": {"en": "Full sentence", "zh": "完整句子"},
 	"speak_word": {"en": "Word only", "zh": "只唸單字"},

@@ -24,7 +24,7 @@ static func cover_style_for_room(scene_id: String) -> String:
 
 static func peek_count_for_level(level: int) -> int:
 	match level:
-		1: return 2
+		1: return 3
 		2: return 3
 		_: return 4
 

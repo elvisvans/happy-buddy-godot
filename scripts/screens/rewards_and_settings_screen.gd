@@ -717,6 +717,17 @@ func build_settings_screen(host: Control) -> void:
 		[GameData.fmt_zh("廣東話", GameState.zh_script), GameState.zh_dialect == "cantonese", func(): GameState.set_zh_dialect("cantonese")],
 	]))
 
+	var voice_opts: Array = [
+		[_app._t("voice_mode_buddy"), GameState.en_voice_mode == "buddy", func(): GameState.set_en_voice_mode("buddy"); _app.show_screen("settings", false); AudioMgr.preview_en_voice("buddy", GameState.animal_id)],
+		[_app._t("voice_mode_random"), GameState.en_voice_mode == "random", func(): GameState.set_en_voice_mode("random"); _app.show_screen("settings", false); AudioMgr.preview_en_voice("random", GameState.animal_id)],
+	]
+	for sv in AudioMgr.EN_STUDIO_VOICES:
+		var sv_id: String = str(sv["id"])
+		var sv_zh: String = GameData.fmt_zh(str(sv["label_zh"]), GameState.zh_script)
+		var sv_lbl: String = str(sv["label_en"]) if GameState.lang == "en" else (sv_zh + " · " + str(sv["label_en"]) if GameState.lang == "both" else sv_zh + " " + str(sv["name"]))
+		voice_opts.append([sv_lbl, GameState.en_voice_mode == sv_id, func(): GameState.set_en_voice_mode(sv_id); _app.show_screen("settings", false); AudioMgr.preview_en_voice(sv_id, sv_id)])
+	list_vb.add_child(_make_setting_block(_app._t("set_en_voice"), voice_opts))
+
 	var len_opts: Array = []
 	for q in GameState.VALID_LENGTHS:
 		var cq: int = q

@@ -10,6 +10,12 @@
   var SILENT_WAV = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
 
   var audioEl = null;
+  var voiceEl = null;
+  var voiceUnlocked = false;
+  var voiceManifest = null;
+  var voiceManifestPromise = null;
+  var voiceBaseUrl = "assets/voices/en/";
+  var voiceRandomIdx = 0;
   var currentSrc = "";
   var currentLoop = true;
   var currentVol = 0.42;
@@ -42,6 +48,44 @@
     }
     return audioEl;
   }
+
+  function ensureVoiceAudio() {
+    if (!voiceEl) {
+      voiceEl = document.createElement("audio");
+      voiceEl.setAttribute("playsinline", "");
+      voiceEl.setAttribute("webkit-playsinline", "");
+      voiceEl.preload = "auto";
+      voiceEl.loop = false;
+      voiceEl.volume = 1.0;
+      voiceEl.style.display = "none";
+      if (document.body) {
+        document.body.appendChild(voiceEl);
+      } else {
+        window.addEventListener("DOMContentLoaded", function () {
+          if (voiceEl && !voiceEl.parentNode) document.body.appendChild(voiceEl);
+        });
+      }
+    }
+    return voiceEl;
+  }
+
+  function preloadVoiceManifest() {
+    if (voiceManifest) return Promise.resolve(voiceManifest);
+    if (voiceManifestPromise) return voiceManifestPromise;
+    if (typeof window.fetch !== "function") return Promise.resolve(null);
+    voiceManifestPromise = window.fetch(voiceBaseUrl + "manifest.json", { cache: "default" })
+      .then(function (resp) { return resp && resp.ok ? resp.json() : null; })
+      .then(function (data) {
+        if (data && typeof data === "object" && data.shared) {
+          voiceManifest = data;
+        }
+        return voiceManifest;
+      })
+      .catch(function () { return null; });
+    return voiceManifestPromise;
+  }
+
+  preloadVoiceManifest();
 
   function refreshVoices() {
     try {
@@ -157,13 +201,39 @@
       }
     } catch (_) {}
 
+    try {
+      var vel = ensureVoiceAudio();
+      if (!voiceUnlocked && vel.paused) {
+        var prevVSrc = vel.getAttribute("src") || "";
+        vel.loop = false;
+        vel.volume = 0;
+        vel.src = SILENT_WAV;
+        var vp = vel.play();
+        if (vp && typeof vp.then === "function") {
+          vp.then(function () {
+            voiceUnlocked = true;
+            try { vel.pause(); } catch (_) {}
+            vel.volume = 1.0;
+            if (prevVSrc) vel.src = prevVSrc;
+            else { vel.removeAttribute("src"); vel.load(); }
+          }).catch(function () {
+            vel.volume = 1.0;
+          });
+        } else {
+          voiceUnlocked = true;
+          try { vel.pause(); } catch (_) {}
+          vel.volume = 1.0;
+        }
+      }
+    } catch (_) {}
+
     warmUpSpeech();
   }
 
   // Capture-phase listeners without { once: true } so iPad Safari always recovers if first event wasn't activation-eligible
   ["touchstart", "touchend", "pointerdown", "click", "keydown"].forEach(function (ev) {
     window.addEventListener(ev, function () {
-      if (!audioUnlocked || !ttsWarmed || pendingPlay || (userWantsMusic && audioEl && audioEl.paused)) {
+      if (!audioUnlocked || !voiceUnlocked || !ttsWarmed || pendingPlay || (userWantsMusic && audioEl && audioEl.paused)) {
         unlockFromGesture();
       }
     }, { passive: true, capture: true });
@@ -336,7 +406,9 @@
   var EN_FEMALE_HINTS = [
     "zira", "aria", "jenny", "samantha", "karen", "moira", "tessa",
     "victoria", "sara", "hazel", "susan", "libby", "sonia", "clara",
-    "natasha", "eva", "allison", "ava", "nicky", "kathy", "female"
+    "natasha", "eva", "allison", "ava", "nicky", "kathy",
+    "shelley", "sandy", "flo", "emma", "michelle", "ana", "maisie",
+    "lily", "alice", "heart", "bella", "sky", "nova", "sarah", "female"
   ];
   var ZH_MANDARIN_FEMALE_HINTS = [
     "hanhan", "yating", "huihui", "yaoyao", "xiaoxiao", "xiaoyi",
@@ -493,6 +565,67 @@
     }, 3500);
   }
 
+  function normVoiceKey(str) {
+    return String(str || "").trim().toLowerCase().replace(/\s+/g, " ");
+  }
+
+  function lookupVoiceRel(text, effectiveBuddy, actualBuddy) {
+    if (!voiceManifest) return "";
+    var key = normVoiceKey(text);
+    if (!key) return "";
+    var byBuddy = voiceManifest.by_buddy || {};
+    var shared = voiceManifest.shared || {};
+
+    var tryKey = function (k) {
+      if (effectiveBuddy && byBuddy[effectiveBuddy] && byBuddy[effectiveBuddy][k]) {
+        return byBuddy[effectiveBuddy][k];
+      }
+      if (actualBuddy && actualBuddy !== effectiveBuddy && byBuddy[actualBuddy] && byBuddy[actualBuddy][k]) {
+        return byBuddy[actualBuddy][k];
+      }
+      if (shared[k]) return shared[k];
+      return "";
+    };
+
+    var rel = tryKey(key);
+    if (rel) return rel;
+    var stripped = key.replace(/[!?.]+$/, "").trim();
+    if (stripped && stripped !== key) {
+      rel = tryKey(stripped);
+      if (rel) return rel;
+    }
+    return "";
+  }
+
+  function resolveVoiceUrls(text, buddyId, enVoiceMode) {
+    if (!voiceManifest) return [];
+    var mode = String(enVoiceMode || "buddy").toLowerCase();
+    var actualBuddy = BUDDY_PROFILES[String(buddyId || "").toLowerCase()] ? String(buddyId).toLowerCase() : "bunny";
+    var effectiveBuddy = actualBuddy;
+    if (BUDDY_PROFILES[mode]) {
+      effectiveBuddy = mode;
+    } else if (mode === "random") {
+      effectiveBuddy = BUDDY_ORDER[voiceRandomIdx % BUDDY_ORDER.length];
+      voiceRandomIdx++;
+    }
+
+    var single = lookupVoiceRel(text, effectiveBuddy, actualBuddy);
+    if (single) return [voiceBaseUrl + single];
+
+    // Support composite 2-sentence feedback lines (e.g. "That's the Apple. Find the Banana!")
+    var parts = String(text || "").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
+    if (parts.length > 1) {
+      var urls = [];
+      for (var i = 0; i < parts.length; i++) {
+        var r = lookupVoiceRel(parts[i], effectiveBuddy, actualBuddy);
+        if (!r) return [];
+        urls.push(voiceBaseUrl + r);
+      }
+      return urls;
+    }
+    return [];
+  }
+
   function cancelSpeechInternal() {
     speakSeq++;
     if (speakTimer) {
@@ -501,6 +634,16 @@
     }
     stopKeepAlive();
     activeUtterances = [];
+    try {
+      if (voiceEl) {
+        voiceEl.onended = null;
+        voiceEl.onerror = null;
+        if (!voiceEl.paused) {
+          voiceEl.pause();
+        }
+        voiceEl.currentTime = 0;
+      }
+    } catch (_) {}
     var didCancel = false;
     try {
       if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending || window.speechSynthesis.paused)) {
@@ -511,39 +654,108 @@
     return didCancel;
   }
 
+  function playVoiceUrlQueue(urls, mySeq, onDone, onFail) {
+    var idx = 0;
+    var playNext = function () {
+      if (mySeq !== speakSeq) return;
+      if (idx >= urls.length) {
+        if (onDone) onDone();
+        return;
+      }
+      var el = ensureVoiceAudio();
+      var url = encodeURI(urls[idx++]);
+      var settled = false;
+      var finishOk = function () {
+        if (settled) return;
+        settled = true;
+        el.onended = null;
+        el.onerror = null;
+        playNext();
+      };
+      var finishErr = function () {
+        if (settled) return;
+        settled = true;
+        el.onended = null;
+        el.onerror = null;
+        if (mySeq === speakSeq && onFail) onFail();
+      };
+      el.onended = finishOk;
+      el.onerror = finishErr;
+      el.loop = false;
+      el.volume = 1.0;
+      try {
+        el.src = url;
+        var p = el.play();
+        if (p && typeof p.then === "function") {
+          p.then(function () {
+            voiceUnlocked = true;
+          }).catch(finishErr);
+        } else {
+          voiceUnlocked = true;
+        }
+      } catch (_) {
+        finishErr();
+      }
+    };
+    playNext();
+  }
+
   window.hbSpeech = {
     BUDDY_PROFILES: BUDDY_PROFILES,
     isMaleVoice: isMaleVoice,
     getBuddyProfile: getBuddyProfile,
     pickFemaleVoice: pickFemaleVoice,
+    hasVoicePack: function () {
+      return Boolean(voiceManifest && voiceManifest.voices);
+    },
+    previewVoice: function (voiceKey, fallbackBuddyId) {
+      try {
+        cancelSpeechInternal();
+        var mySeq = speakSeq;
+        var k = String(voiceKey || "").toLowerCase();
+        var chosen = BUDDY_PROFILES[k]
+          ? k
+          : (k === "random"
+              ? BUDDY_ORDER[(voiceRandomIdx++) % BUDDY_ORDER.length]
+              : (BUDDY_PROFILES[String(fallbackBuddyId || "").toLowerCase()] ? String(fallbackBuddyId).toLowerCase() : "bunny"));
+        var url = voiceBaseUrl + chosen + "/preview.mp3";
+        playVoiceUrlQueue([url], mySeq, null, function () {
+          // Graceful fallback to female SpeechSynthesis if preview MP3 fails
+          if (mySeq !== speakSeq) return;
+          window.hbSpeech.speak(JSON.stringify([{ text: "Hi! Let's play and learn together!", zh: false }]), "mandarin", chosen, chosen);
+        });
+      } catch (_) {}
+    },
     isReady: function () {
-      return Boolean(window.speechSynthesis);
+      return Boolean(window.speechSynthesis || voiceManifest);
     },
     warmUp: function () {
       warmUpSpeech();
+      preloadVoiceManifest();
       return ttsWarmed;
     },
     cancel: function () {
       cancelSpeechInternal();
     },
-    speak: function (segmentsJson, dialect, voicePresetOrBuddyId) {
+    speak: function (segmentsJson, dialect, voicePresetOrBuddyId, enVoiceMode) {
       try {
-        if (!window.speechSynthesis) return;
         var segments = JSON.parse(segmentsJson || "[]");
         if (!Array.isArray(segments) || !segments.length) return;
 
         var hadActive = cancelSpeechInternal();
         var mySeq = speakSeq;
+        preloadVoiceManifest();
 
         var key = String(voicePresetOrBuddyId || "").toLowerCase();
         var profile = BUDDY_PROFILES[key] || LEGACY_PRESETS[key] || BUDDY_PROFILES.bunny;
         var buddyId = profile.id || "bunny";
+        var vMode = String(enVoiceMode || "buddy").toLowerCase();
 
         var enqueueAll = function () {
-          if (mySeq !== speakSeq || !window.speechSynthesis) return;
+          if (mySeq !== speakSeq) return;
           refreshVoices();
           try {
-            if (window.speechSynthesis.paused) {
+            if (window.speechSynthesis && window.speechSynthesis.paused) {
               window.speechSynthesis.resume();
             }
           } catch (_) {}
@@ -551,12 +763,11 @@
           var cleanSegs = segments.filter(function (s) { return s && String(s.text || "").trim().length > 0; });
           if (!cleanSegs.length) return;
 
-          var speakAt = function (idx) {
-            if (mySeq !== speakSeq || idx >= cleanSegs.length || !window.speechSynthesis) {
-              if (mySeq === speakSeq) stopKeepAlive();
+          var speakUtterance = function (seg, onDone) {
+            if (mySeq !== speakSeq || !window.speechSynthesis) {
+              if (onDone) onDone();
               return;
             }
-            var seg = cleanSegs[idx];
             var u = new SpeechSynthesisUtterance(String(seg.text));
             var isZh = Boolean(seg.zh);
             u.lang = isZh ? (dialect === "cantonese" ? "zh-HK" : "zh-TW") : "en-US";
@@ -574,16 +785,36 @@
               var pos = activeUtterances.indexOf(u);
               if (pos >= 0) activeUtterances.splice(pos, 1);
               if (mySeq !== speakSeq) return;
-              if (idx + 1 < cleanSegs.length) {
-                speakAt(idx + 1);
-              } else {
-                stopKeepAlive();
-              }
+              if (onDone) onDone();
             };
             u.onend = advance;
             u.onerror = advance;
             startKeepAlive();
             window.speechSynthesis.speak(u);
+          };
+
+          var speakAt = function (idx) {
+            if (mySeq !== speakSeq || idx >= cleanSegs.length) {
+              if (mySeq === speakSeq) stopKeepAlive();
+              return;
+            }
+            var seg = cleanSegs[idx];
+            var nextStep = function () {
+              if (mySeq !== speakSeq) return;
+              if (idx + 1 < cleanSegs.length) speakAt(idx + 1);
+              else stopKeepAlive();
+            };
+
+            if (!seg.zh) {
+              var clipUrls = resolveVoiceUrls(String(seg.text), buddyId, vMode);
+              if (clipUrls.length) {
+                playVoiceUrlQueue(clipUrls, mySeq, nextStep, function () {
+                  speakUtterance(seg, nextStep);
+                });
+                return;
+              }
+            }
+            speakUtterance(seg, nextStep);
           };
 
           speakAt(0);

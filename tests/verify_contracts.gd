@@ -1866,8 +1866,8 @@ func _test_r10_en_female_voice_pack_and_easy3(game_data: Node, game_state: Node,
 		"UI_STRINGS.lvl1_desc.zh must describe 3選項")
 	for k in ["set_en_voice", "voice_mode_buddy", "voice_mode_random"]:
 		_check(game_data.UI_STRINGS.has(k), "UI_STRINGS missing voice key: %s" % k)
-	_check(game_data.fmt_zh("7 隻夥伴專屬女聲 溫柔小貓 隨機輪播", "simp") == "7 只伙伴专属女声 温柔小猫 随机轮播",
-		"TRAD_TO_SIMP mismatch for English female voice labels")
+	_check(game_data.fmt_zh("7 隻夥伴專屬小女孩 軟萌小兔 隨機小女孩輪播", "simp") == "7 只伙伴专属小女孩 软萌小兔 随机小女孩轮播",
+		"TRAD_TO_SIMP mismatch for English cute-girl voice labels")
 
 	# 2. GameState.en_voice_mode persistence
 	for m in ["buddy", "random", "bunny", "cat", "dog", "dino", "shark", "bear", "pig"]:
@@ -1988,9 +1988,9 @@ func _test_r10_en_female_voice_pack_and_easy3(game_data: Node, game_state: Node,
 	var stack: Array[Node] = [main]
 	while not stack.is_empty():
 		var cur: Node = stack.pop_back()
-		if cur is Label and ("English Female Voices" in (cur as Label).text or "英文女聲配音" in (cur as Label).text):
+		if cur is Label and ("Cute Girl English Voices" in (cur as Label).text or "可愛小女孩英文配音" in (cur as Label).text):
 			found_voice_hdr = true
-		elif cur is Button and ("Heart · Heart" in (cur as Button).text or "Emma · Emma" in (cur as Button).text):
+		elif cur is Button and ("Mimi · Mimi" in (cur as Button).text or "Mochi · Mochi" in (cur as Button).text):
 			dup_voice_pill = (cur as Button).text
 		for ch in cur.get_children():
 			stack.append(ch)

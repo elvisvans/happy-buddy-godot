@@ -5,13 +5,13 @@ signal music_state_changed
 const BUDDY_ORDER := ["bunny", "cat", "dog", "dino", "shark", "bear", "pig"]
 
 const EN_STUDIO_VOICES := [
-	{"id": "bunny", "voice_id": "af_heart", "name": "Heart", "label_en": "Heart (Sweet)", "label_zh": "甜美小兔"},
-	{"id": "cat", "voice_id": "bf_emma", "name": "Emma", "label_en": "Emma (Gentle UK)", "label_zh": "溫柔小貓"},
-	{"id": "dog", "voice_id": "af_bella", "name": "Bella", "label_en": "Bella (Cheerful)", "label_zh": "陽光小狗"},
-	{"id": "dino", "voice_id": "af_sky", "name": "Sky", "label_en": "Sky (Bubbly)", "label_zh": "泡泡小龍"},
-	{"id": "shark", "voice_id": "bf_isabella", "name": "Isabella", "label_en": "Isabella (Playful UK)", "label_zh": "俏皮小鯊"},
-	{"id": "bear", "voice_id": "af_sarah", "name": "Sarah", "label_en": "Sarah (Warm)", "label_zh": "溫暖小熊"},
-	{"id": "pig", "voice_id": "af_nova", "name": "Nova", "label_en": "Nova (Sunny)", "label_zh": "元氣小豬"},
+	{"id": "bunny", "voice_id": "af_girl_mimi",  "name": "Mimi",  "label_en": "Mimi (Sweet 5yo)",     "label_zh": "軟萌小兔"},
+	{"id": "cat",   "voice_id": "af_girl_mochi", "name": "Mochi", "label_en": "Mochi (Gentle Girl)",  "label_zh": "溫柔小貓"},
+	{"id": "dog",   "voice_id": "af_girl_sunny", "name": "Sunny", "label_en": "Sunny (Bubbly Girl)",  "label_zh": "元氣小狗"},
+	{"id": "dino",  "voice_id": "af_girl_lulu",  "name": "Lulu",  "label_en": "Lulu (Cute 5yo)",      "label_zh": "泡泡小龍"},
+	{"id": "shark", "voice_id": "af_girl_pippa", "name": "Pippa", "label_en": "Pippa (Playful Girl)", "label_zh": "俏皮小鯊"},
+	{"id": "bear",  "voice_id": "af_girl_honey", "name": "Honey", "label_en": "Honey (Cozy Girl)",    "label_zh": "暖甜小熊"},
+	{"id": "pig",   "voice_id": "af_girl_bibi",  "name": "Bibi",  "label_en": "Bibi (Giggly Girl)",   "label_zh": "糖果小豬"},
 ]
 
 const BUDDY_VOICE_PROFILES := {

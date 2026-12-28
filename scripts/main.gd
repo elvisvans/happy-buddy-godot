@@ -27,13 +27,22 @@ var _current_round: Dictionary = {}
 var _play_buddy: FeltPuppets.FeltBuddy
 var _play_bubble: ToyWidgets.FeltSpeechBubble
 var _play_visual_holder: CenterContainer
-var _play_tray_row: HBoxContainer
+var _play_tray_row: Container
+var _play_tray_wrap: Control
+var _play_wood_tray: ToyWidgets.WoodenToyTray
 var _play_find_stage: Control
 var _play_garland: ToyWidgets.StarGarland
 var _play_practice_lbl: Label
 var _play_music_btn: Button
 var _hint_tween: Tween
 var _find_bob_tweens: Array = []
+
+# Responsive Web layout state (Windows Desktop stays locked to "desktop" 1024x768)
+var _layout_profile: String = "desktop" # desktop | ipad_land | ipad_port | phone_port | phone_land
+var _in_responsive_update: bool = false
+var _outer_margin: MarginContainer
+var _active_playboard_kind: String = ""
+var _active_playboard_origin: Vector2 = Vector2(-1, -1)
 
 # Music party live refs
 var _party_buddies: Array = []
@@ -177,28 +186,32 @@ const DISC_COLORS := [
 func _ready() -> void:
 	randomize()
 	_build_root()
+	_apply_responsive_layout(false)
+	get_viewport().size_changed.connect(_on_viewport_size_changed)
 	GameState.lang_changed.connect(_refresh_current_screen)
 	AudioMgr.music_state_changed.connect(_on_music_changed)
 	show_screen("title", false)
+	if OS.has_feature("web"):
+		call_deferred("_check_responsive_after_boot")
 
 func _build_root() -> void:
 	_stage = FeltStage.new()
 	add_child(_stage)
 
-	var outer := MarginContainer.new()
-	outer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	outer.add_theme_constant_override("margin_left", 16)
-	outer.add_theme_constant_override("margin_right", 16)
-	outer.add_theme_constant_override("margin_top", 12)
-	outer.add_theme_constant_override("margin_bottom", 12)
-	outer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(outer)
+	_outer_margin = MarginContainer.new()
+	_outer_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_outer_margin.add_theme_constant_override("margin_left", 16)
+	_outer_margin.add_theme_constant_override("margin_right", 16)
+	_outer_margin.add_theme_constant_override("margin_top", 12)
+	_outer_margin.add_theme_constant_override("margin_bottom", 12)
+	_outer_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_outer_margin)
 
 	_screen_host = Control.new()
 	_screen_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_screen_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_screen_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	outer.add_child(_screen_host)
+	_outer_margin.add_child(_screen_host)
 
 	_modal_layer = Control.new()
 	_modal_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -206,6 +219,118 @@ func _build_root() -> void:
 	add_child(_modal_layer)
 
 	_stage.create_overlay_layers(self)
+
+func _is_portrait() -> bool:
+	return _layout_profile in ["phone_port", "ipad_port"]
+
+func _is_phone() -> bool:
+	return _layout_profile in ["phone_port", "phone_land"]
+
+func _is_phone_port() -> bool:
+	return _layout_profile == "phone_port"
+
+func _get_web_viewport_info() -> Dictionary:
+	if not OS.has_feature("web"):
+		return {}
+	var raw: Variant = JavaScriptBridge.eval("window.hbViewport ? window.hbViewport.info() : ''", true)
+	if raw is String and raw != "":
+		var parsed: Variant = JSON.parse_string(raw)
+		if parsed is Dictionary:
+			return parsed
+	return {}
+
+func _detect_layout_profile() -> String:
+	if not OS.has_feature("web"):
+		return "desktop"
+	var info := _get_web_viewport_info()
+	var w := float(info.get("w", 0))
+	var h := float(info.get("h", 0))
+	var is_touch := bool(info.get("touch", false))
+	if w <= 0.0 or h <= 0.0:
+		var win_sz := DisplayServer.window_get_size()
+		w = float(win_sz.x)
+		h = float(win_sz.y)
+	if h > w:
+		return "phone_port" if w < 620.0 else "ipad_port"
+	if h < 520.0:
+		return "phone_land"
+	if is_touch or w < 1024.0 or h < 680.0:
+		return "ipad_land"
+	return "desktop"
+
+func _target_scale_size_for_profile(prof: String) -> Vector2i:
+	match prof:
+		"phone_port":
+			return Vector2i(500, 860)
+		"phone_land":
+			return Vector2i(820, 520)
+		"ipad_port":
+			return Vector2i(680, 920)
+		"ipad_land":
+			return Vector2i(880, 660)
+		_:
+			return Vector2i(1024, 768)
+
+func _apply_outer_margins() -> void:
+	if not is_instance_valid(_outer_margin):
+		return
+	match _layout_profile:
+		"phone_port":
+			_outer_margin.add_theme_constant_override("margin_left", 10)
+			_outer_margin.add_theme_constant_override("margin_right", 10)
+			_outer_margin.add_theme_constant_override("margin_top", 18)
+			_outer_margin.add_theme_constant_override("margin_bottom", 14)
+		"phone_land":
+			_outer_margin.add_theme_constant_override("margin_left", 14)
+			_outer_margin.add_theme_constant_override("margin_right", 14)
+			_outer_margin.add_theme_constant_override("margin_top", 8)
+			_outer_margin.add_theme_constant_override("margin_bottom", 8)
+		"ipad_port":
+			_outer_margin.add_theme_constant_override("margin_left", 14)
+			_outer_margin.add_theme_constant_override("margin_right", 14)
+			_outer_margin.add_theme_constant_override("margin_top", 14)
+			_outer_margin.add_theme_constant_override("margin_bottom", 14)
+		"ipad_land":
+			_outer_margin.add_theme_constant_override("margin_left", 14)
+			_outer_margin.add_theme_constant_override("margin_right", 14)
+			_outer_margin.add_theme_constant_override("margin_top", 10)
+			_outer_margin.add_theme_constant_override("margin_bottom", 10)
+		_:
+			_outer_margin.add_theme_constant_override("margin_left", 16)
+			_outer_margin.add_theme_constant_override("margin_right", 16)
+			_outer_margin.add_theme_constant_override("margin_top", 12)
+			_outer_margin.add_theme_constant_override("margin_bottom", 12)
+
+func _apply_responsive_layout(allow_rebuild: bool) -> void:
+	if _in_responsive_update:
+		return
+	_in_responsive_update = true
+	var new_prof := _detect_layout_profile()
+	var changed := (new_prof != _layout_profile)
+	_layout_profile = new_prof
+	if OS.has_feature("web") and is_inside_tree():
+		var root_win := get_tree().root
+		var target_sz := _target_scale_size_for_profile(_layout_profile)
+		if root_win.content_scale_size != target_sz:
+			root_win.content_scale_size = target_sz
+	_apply_outer_margins()
+	_in_responsive_update = false
+
+	if allow_rebuild and changed and is_inside_tree():
+		var reopen_kind := _active_playboard_kind
+		var reopen_origin := _active_playboard_origin
+		show_screen(_current_screen, false)
+		if reopen_kind != "" and _current_screen == "title":
+			call_deferred("_open_toy_playboard", reopen_kind, reopen_origin)
+
+func _on_viewport_size_changed() -> void:
+	if not OS.has_feature("web"):
+		return
+	_apply_responsive_layout(true)
+
+func _check_responsive_after_boot() -> void:
+	if is_inside_tree():
+		_apply_responsive_layout(true)
 
 func _process(delta: float) -> void:
 	# Gentle micro-parallax in Find rooms & Village Hub following pointer/touch!
@@ -324,49 +449,69 @@ func show_screen(screen_name: String, use_wipe: bool = true, zoom_from: Vector2 
 # 1. LIVING WOOL-FELT VILLAGE HUB (No 4-page funnel, No webpage boxes!)
 # ==============================================================================
 func _build_village_hub() -> void:
+	var is_port := _is_portrait()
+	var is_ph_port := _is_phone_port()
+	var is_ph_land := (_layout_profile == "phone_land")
+	var is_ipad_land := (_layout_profile == "ipad_land")
+
 	var root_vb := VBoxContainer.new()
 	root_vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root_vb.add_theme_constant_override("separation", 6)
+	root_vb.add_theme_constant_override("separation", 4 if is_ph_land else 6)
 	root_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_screen_host.add_child(root_vb)
 
 	# --- MINIMAL CORNER TOY BUTTONS ---
 	var top_bar := HBoxContainer.new()
-	top_bar.add_theme_constant_override("separation", 10)
+	top_bar.add_theme_constant_override("separation", 6 if is_ph_port else (8 if is_ph_land else 10))
 	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_vb.add_child(top_bar)
 
 	# Cute hanging wooden streak charm on top-left
 	var streak_pill := PanelContainer.new()
-	streak_pill.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fff4d2"), 22, 2, UIFactory.COL_ORANGE, 4, 14, 6, 4))
+	var streak_pad_x := 10 if is_ph_port else 14
+	var streak_pad_y := 5 if (is_ph_port or is_ph_land) else 6
+	streak_pill.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fff4d2"), 22, 2, UIFactory.COL_ORANGE, 4, streak_pad_x, streak_pad_y, 4))
 	UIFactory.add_stitch_to_panel(streak_pill, Color("#fff4d2"), 22)
 	var shb := HBoxContainer.new()
-	shb.add_theme_constant_override("separation", 6)
+	shb.add_theme_constant_override("separation", 5 if is_ph_port else 6)
 	var s_ic := "res://assets/ui/fire.svg" if GameState.streak_days > 0 else "res://assets/ui/star.svg"
-	shb.add_child(UIFactory.make_tex_rect(s_ic, Vector2(22, 22), true, 1.8))
+	var s_ic_sz := 18 if is_ph_port else 22
+	shb.add_child(UIFactory.make_tex_rect(s_ic, Vector2(s_ic_sz, s_ic_sz), true, 1.8))
 	var s_txt := _fmt_num("streak_fmt", GameState.streak_days) if GameState.streak_days > 0 else _t("first_play_today")
-	shb.add_child(UIFactory.make_label(s_txt, 16, UIFactory.COL_INK))
+	shb.add_child(UIFactory.make_label(s_txt, 14 if is_ph_port else (15 if is_ph_land else 16), UIFactory.COL_INK))
 	streak_pill.add_child(shb)
 	top_bar.add_child(streak_pill)
 
-	# Center storybook title floating cleanly in the felt sky!
-	var title_mid := CenterContainer.new()
-	title_mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_mid.add_child(UIFactory.make_label(_t("app_title"), 38, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, true))
-	top_bar.add_child(title_mid)
+	var title_txt := _t("app_title")
+	if is_port:
+		var top_spacer := Control.new()
+		top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		top_bar.add_child(top_spacer)
+	else:
+		# Center storybook title floating cleanly in the felt sky!
+		var title_mid := CenterContainer.new()
+		title_mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title_mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var t_sz := 26 if is_ph_land else (32 if is_ipad_land else 38)
+		if GameState.lang == "both" and _layout_profile != "desktop":
+			t_sz = 20 if is_ph_land else 24
+		title_mid.add_child(UIFactory.make_label(title_txt, t_sz, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, true))
+		top_bar.add_child(title_mid)
 
 	# Compact round utility buttons on top-right
-	var btn_music := UIFactory.make_icon_circle_button("res://assets/ui/music.svg", "M", UIFactory.COL_YELLOW if AudioMgr.music_on else UIFactory.COL_CREAM, 54)
+	var util_sz := 48 if is_ph_port else (46 if is_ph_land else (52 if is_ipad_land else 54))
+	var lang_w := 68 if (is_ph_port or is_ph_land) else (74 if is_ipad_land else 78)
+	var btn_music := UIFactory.make_icon_circle_button("res://assets/ui/music.svg", "M", UIFactory.COL_YELLOW if AudioMgr.music_on else UIFactory.COL_CREAM, util_sz)
 	btn_music.pressed.connect(func(): AudioMgr.sfx_click(); AudioMgr.toggle_music())
 	top_bar.add_child(btn_music)
 
-	var btn_lang := UIFactory.make_pill_button(GameState.lang_badge_text(), Color("#ffefc2"), "", 16, 54)
-	btn_lang.custom_minimum_size = Vector2(78, 54)
+	var btn_lang := UIFactory.make_pill_button(GameState.lang_badge_text(), Color("#ffefc2"), "", 14 if is_ph_port else 16, util_sz)
+	btn_lang.custom_minimum_size = Vector2(lang_w, util_sz)
 	btn_lang.pressed.connect(func(): AudioMgr.sfx_click(); GameState.cycle_lang())
 	top_bar.add_child(btn_lang)
 
-	var btn_set := UIFactory.make_icon_circle_button("res://assets/ui/gear.svg", "G", UIFactory.COL_CREAM, 54)
+	var btn_set := UIFactory.make_icon_circle_button("res://assets/ui/gear.svg", "G", UIFactory.COL_CREAM, util_sz)
 	btn_set.pressed.connect(func():
 		AudioMgr.sfx_click()
 		if GameState.parent_gate:
@@ -376,126 +521,145 @@ func _build_village_hub() -> void:
 	)
 	top_bar.add_child(btn_set)
 
-	# --- 6 HANDCRAFTED WOOL-FELT VILLAGE LANDMARKS! ---
-	var village_stage := Control.new()
+	if is_port:
+		var port_title_sz := 32 if is_ph_port else 38
+		if GameState.lang == "both":
+			port_title_sz = 22 if is_ph_port else 28
+		var title_lbl := UIFactory.make_label(title_txt, port_title_sz, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, true, true)
+		title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root_vb.add_child(title_lbl)
+
+	# --- 6 HANDCRAFTED WOOL-FELT VILLAGE LANDMARKS IN 2 ROWS x 3 COLUMNS! ---
+	var village_stage := VBoxContainer.new()
 	village_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	village_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	village_stage.add_theme_constant_override("separation", 4 if is_ph_land else 6)
 	village_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_vb.add_child(village_stage)
 
-	var lm_row := HBoxContainer.new()
-	lm_row.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	lm_row.offset_top = 8
-	lm_row.offset_bottom = 268
-	lm_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	lm_row.add_theme_constant_override("separation", 10)
-	lm_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	village_stage.add_child(lm_row)
+	var lm_center := CenterContainer.new()
+	lm_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lm_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lm_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	village_stage.add_child(lm_center)
 
-	# 1. Quiet Book (Stickers)
-	var lm_stickers := ToyWidgets.VillageLandmark.new()
-	lm_stickers.kind = "quietbook"
-	lm_stickers.label_text = _t("btn_stickers")
-	lm_stickers.badge_text = GameState.sticker_progress()
-	lm_stickers.custom_minimum_size = Vector2(140, 198)
-	lm_stickers.size_flags_vertical = Control.SIZE_SHRINK_END
-	lm_stickers.activated.connect(func(pt: Vector2):
-		AudioMgr.sfx_pick()
-		show_screen("stickers", true, pt)
-	)
-	lm_row.add_child(lm_stickers)
+	var lm_grid := GridContainer.new()
+	lm_grid.columns = 3
+	var lm_sz := Vector2(210, 196)
+	var lm_hsep := 28
+	var lm_vsep := 12
+	var lm_lbl_sz := 18
+	var lm_badge_sz := 15
+	match _layout_profile:
+		"phone_port":
+			lm_sz = Vector2(150, 168)
+			lm_hsep = 12
+			lm_vsep = 12
+			lm_lbl_sz = 15
+			lm_badge_sz = 13
+		"ipad_port":
+			lm_sz = Vector2(204, 198)
+			lm_hsep = 14
+			lm_vsep = 14
+			lm_lbl_sz = 18
+			lm_badge_sz = 15
+		"ipad_land":
+			lm_sz = Vector2(208, 174)
+			lm_hsep = 22
+			lm_vsep = 10
+			lm_lbl_sz = 17
+			lm_badge_sz = 14
+		"phone_land":
+			lm_sz = Vector2(172, 134)
+			lm_hsep = 18
+			lm_vsep = 8
+			lm_lbl_sz = 15
+			lm_badge_sz = 12
+	lm_grid.add_theme_constant_override("h_separation", lm_hsep)
+	lm_grid.add_theme_constant_override("v_separation", lm_vsep)
+	lm_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lm_center.add_child(lm_grid)
 
-	# 2. Daily Play Cottage
-	var lm_daily := ToyWidgets.VillageLandmark.new()
-	lm_daily.kind = "cottage"
-	lm_daily.label_text = _t("mode_daily")
-	lm_daily.custom_minimum_size = Vector2(168, 232)
-	lm_daily.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	lm_daily.activated.connect(func(pt: Vector2):
-		AudioMgr.sfx_pick()
-		GameState.mode = "play"
-		_open_toy_playboard("topic", pt)
-	)
-	lm_row.add_child(lm_daily)
-
-	# 3. Practice Rainbow Balloon (floats slightly higher!)
-	var lm_prac := ToyWidgets.VillageLandmark.new()
-	lm_prac.kind = "balloon"
-	lm_prac.label_text = _t("mode_practice")
-	lm_prac.custom_minimum_size = Vector2(162, 232)
-	lm_prac.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	lm_prac.activated.connect(func(pt: Vector2):
-		AudioMgr.sfx_pick()
-		GameState.mode = "practice"
-		_open_toy_playboard("topic", pt)
-	)
-	lm_row.add_child(lm_prac)
-
-	# 4. Find-It Adventure Treehouse
-	var lm_find := ToyWidgets.VillageLandmark.new()
-	lm_find.kind = "treehouse"
-	lm_find.label_text = _t("mode_find")
-	lm_find.custom_minimum_size = Vector2(168, 232)
-	lm_find.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	lm_find.activated.connect(func(pt: Vector2):
-		AudioMgr.sfx_pick()
-		GameState.mode = "find"
-		_open_toy_playboard("room", pt)
-	)
-	lm_row.add_child(lm_find)
-
-	# 5. Match Pair (Memory Match)
-	var lm_memory := ToyWidgets.VillageLandmark.new()
-	lm_memory.kind = "memory"
-	lm_memory.label_text = _t("mode_memory")
-	lm_memory.custom_minimum_size = Vector2(140, 198)
-	lm_memory.size_flags_vertical = Control.SIZE_SHRINK_END
-	lm_memory.activated.connect(func(pt: Vector2):
-		AudioMgr.sfx_pick()
-		GameState.mode = "memory"
-		show_screen("memory", true, pt)
-	)
-	lm_row.add_child(lm_memory)
-
-	# 6. Music Party Spinning Record Player
-	var lm_songs := ToyWidgets.VillageLandmark.new()
-	lm_songs.kind = "jukebox"
-	lm_songs.label_text = _t("btn_songs")
-	lm_songs.badge_text = GameState.music_progress()
-	lm_songs.custom_minimum_size = Vector2(140, 198)
-	lm_songs.size_flags_vertical = Control.SIZE_SHRINK_END
-	lm_songs.activated.connect(func(pt: Vector2):
-		AudioMgr.sfx_pick()
-		show_screen("music", true, pt)
-	)
-	lm_row.add_child(lm_songs)
+	var lm_specs := [
+		{
+			"kind": "cottage",
+			"label": _t("mode_daily"),
+			"badge": "",
+			"cb": func(pt: Vector2):
+				AudioMgr.sfx_pick()
+				GameState.mode = "play"
+				_open_toy_playboard("topic", pt),
+		},
+		{
+			"kind": "balloon",
+			"label": _t("mode_practice"),
+			"badge": "",
+			"cb": func(pt: Vector2):
+				AudioMgr.sfx_pick()
+				GameState.mode = "practice"
+				_open_toy_playboard("topic", pt),
+		},
+		{
+			"kind": "treehouse",
+			"label": _t("mode_find"),
+			"badge": "",
+			"cb": func(pt: Vector2):
+				AudioMgr.sfx_pick()
+				GameState.mode = "find"
+				_open_toy_playboard("room", pt),
+		},
+		{
+			"kind": "memory",
+			"label": _t("mode_memory"),
+			"badge": "",
+			"cb": func(pt: Vector2):
+				AudioMgr.sfx_pick()
+				GameState.mode = "memory"
+				show_screen("memory", true, pt),
+		},
+		{
+			"kind": "jukebox",
+			"label": _t("btn_songs"),
+			"badge": GameState.music_progress(),
+			"cb": func(pt: Vector2):
+				AudioMgr.sfx_pick()
+				show_screen("music", true, pt),
+		},
+		{
+			"kind": "quietbook",
+			"label": _t("btn_stickers"),
+			"badge": GameState.sticker_progress(),
+			"cb": func(pt: Vector2):
+				AudioMgr.sfx_pick()
+				show_screen("stickers", true, pt),
+		},
+	]
+	for spec in lm_specs:
+		var lm := ToyWidgets.VillageLandmark.new()
+		lm.kind = spec["kind"]
+		lm.label_text = spec["label"]
+		lm.badge_text = spec["badge"]
+		lm.label_font_size = lm_lbl_sz
+		lm.badge_font_size = lm_badge_sz
+		lm.custom_minimum_size = lm_sz
+		var cb: Callable = spec["cb"]
+		lm.activated.connect(cb)
+		lm_grid.add_child(lm)
 
 	# --- ALL 7 LIVING WOOL-FELT BUDDIES SITTING RIGHT IN THE MEADOW GRASS! ---
-	var hint_lbl := UIFactory.make_label(_t("village_hint"), 18, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, true)
-	hint_lbl.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	hint_lbl.offset_top = -224
-	hint_lbl.offset_bottom = -194
+	var hint_sz := 16 if (is_ph_port or is_ph_land) else 18
+	var hint_lbl := UIFactory.make_label(_t("village_hint"), hint_sz, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, true, true)
 	hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	village_stage.add_child(hint_lbl)
 
-	var buddy_row := HBoxContainer.new()
-	buddy_row.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	buddy_row.offset_top = -192
-	buddy_row.offset_bottom = -2
-	buddy_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	buddy_row.add_theme_constant_override("separation", 6)
-	buddy_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	village_stage.add_child(buddy_row)
-
-	for a in GameData.ANIMALS:
+	var make_buddy_slot := func(a: Dictionary, active_sz: int, other_sz: int, active_font: int, other_font: int) -> VBoxContainer:
 		var is_active: bool = (a["id"] == GameState.animal_id)
 		var slot := VBoxContainer.new()
 		slot.alignment = BoxContainer.ALIGNMENT_END
 		slot.add_theme_constant_override("separation", 0)
 		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		buddy_row.add_child(slot)
 
-		var sz := 162 if is_active else 124
+		var sz := active_sz if is_active else other_sz
 		var holder := Control.new()
 		holder.custom_minimum_size = Vector2(sz, sz)
 		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -524,16 +688,60 @@ func _build_village_hub() -> void:
 		)
 		holder.add_child(pup)
 
-		var nl := UIFactory.make_label(_tp(a["en"], a["zh"]), 16 if is_active else 14, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, true)
+		var nl := UIFactory.make_label(_tp(a["en"], a["zh"]), active_font if is_active else other_font, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, true)
 		nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		slot.add_child(nl)
+		return slot
+
+	if is_port:
+		# Portrait: 2 cozy meadow rows (4 + 3) so every plush buddy stays big & finger-friendly!
+		var buddies_vb := VBoxContainer.new()
+		buddies_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+		buddies_vb.add_theme_constant_override("separation", 2 if is_ph_port else 4)
+		buddies_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		village_stage.add_child(buddies_vb)
+
+		var b_act := 114 if is_ph_port else 148
+		var b_oth := 98 if is_ph_port else 130
+		var f_act := 14 if is_ph_port else 16
+		var f_oth := 13 if is_ph_port else 15
+		var row_sep := 10 if is_ph_port else 14
+
+		for slice_range in [[0, 4], [4, GameData.ANIMALS.size()]]:
+			var brow := HBoxContainer.new()
+			brow.alignment = BoxContainer.ALIGNMENT_CENTER
+			brow.add_theme_constant_override("separation", row_sep)
+			brow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			buddies_vb.add_child(brow)
+			for idx in range(slice_range[0], mini(slice_range[1], GameData.ANIMALS.size())):
+				brow.add_child(make_buddy_slot.call(GameData.ANIMALS[idx], b_act, b_oth, f_act, f_oth))
+	else:
+		var buddy_row := HBoxContainer.new()
+		buddy_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		buddy_row.add_theme_constant_override("separation", 6)
+		buddy_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		village_stage.add_child(buddy_row)
+
+		var b_act := 104 if is_ph_land else (138 if is_ipad_land else 162)
+		var b_oth := 84 if is_ph_land else (108 if is_ipad_land else 124)
+		var f_act := 13 if is_ph_land else (15 if is_ipad_land else 16)
+		var f_oth := 12 if is_ph_land else (13 if is_ipad_land else 14)
+		for a in GameData.ANIMALS:
+			buddy_row.add_child(make_buddy_slot.call(a, b_act, b_oth, f_act, f_oth))
 
 # ==============================================================================
 # QUICK FLOATING VISUAL TOY PLAYBOARD (Replaces 3 separate webpage menus!)
 # ==============================================================================
 func _open_toy_playboard(kind: String, launch_origin: Vector2) -> void:
 	_clear_modal()
+	_active_playboard_kind = kind
+	_active_playboard_origin = launch_origin
 	_modal_layer.visible = true
+
+	var is_port := _is_portrait()
+	var is_ph_port := _is_phone_port()
+	var is_ph_land := (_layout_profile == "phone_land")
+	var vp := get_viewport_rect().size
 
 	var dim := ColorRect.new()
 	dim.color = Color(0.20, 0.14, 0.11, 0.54)
@@ -544,41 +752,59 @@ func _open_toy_playboard(kind: String, launch_origin: Vector2) -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_modal_layer.add_child(center)
 
+	var board_w := minf(880.0, vp.x - (20.0 if is_ph_port else 40.0))
+	var max_port_h := (790.0 if kind == "topic" else 740.0) if is_ph_port else 840.0
+	var board_h := minf(max_port_h, vp.y - (44.0 if is_ph_port else 64.0)) if is_port else minf(620.0, vp.y - (32.0 if is_ph_land else 50.0))
 	var board := PanelContainer.new()
-	board.custom_minimum_size = Vector2(minf(880.0, get_viewport_rect().size.x - 40.0), minf(620.0, get_viewport_rect().size.y - 50.0))
-	board.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fcf4e6"), 34, 4, Color("#cf9e6e"), 10, 22, 18, 8))
+	board.custom_minimum_size = Vector2(board_w, board_h)
+	var b_pad_x := 14 if is_ph_port else 22
+	var b_pad_y := 14 if is_ph_port else 18
+	board.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fcf4e6"), 34, 4, Color("#cf9e6e"), 10, b_pad_x, b_pad_y, 8))
 	UIFactory.add_stitch_to_panel(board, Color("#fcf4e6"), 34)
 	center.add_child(board)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 12)
+	vb.add_theme_constant_override("separation", 10 if is_ph_port else 12)
 	board.add_child(vb)
 
 	# Header: Close + Title + Wool-Star Difficulty Selector right on the SAME board!
 	var hdr := HBoxContainer.new()
-	hdr.add_theme_constant_override("separation", 12)
+	hdr.add_theme_constant_override("separation", 10 if is_ph_port else 12)
 	vb.add_child(hdr)
 
-	var close_b := UIFactory.make_icon_circle_button("", "", Color("#f5e8d6"), 52)
-	UIFactory.set_button_felt_icon(close_b, "close", 24)
+	var close_sz := 48 if (is_ph_port or is_ph_land) else 52
+	var close_b := UIFactory.make_icon_circle_button("", "", Color("#f5e8d6"), close_sz)
+	UIFactory.set_button_felt_icon(close_b, "close", 22 if is_ph_port else 24)
 	close_b.pressed.connect(func(): AudioMgr.sfx_click(); _close_modal())
 	hdr.add_child(close_b)
 
 	var h_title := _t("where_look") if kind == "room" else _t("pick_topic")
-	var tl := UIFactory.make_label(h_title, 24, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_LEFT, true)
+	var tl := UIFactory.make_label(h_title, 22 if is_ph_port else 24, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER if is_port else HORIZONTAL_ALIGNMENT_LEFT, true)
 	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr.add_child(tl)
 
+	if is_port:
+		var sym_sp := Control.new()
+		sym_sp.custom_minimum_size = Vector2(close_sz, close_sz)
+		hdr.add_child(sym_sp)
+
 	# 3 Chunky Wool-Star Difficulty Pills
 	var lvl_box := HBoxContainer.new()
-	lvl_box.add_theme_constant_override("separation", 8)
-	hdr.add_child(lvl_box)
+	lvl_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	lvl_box.add_theme_constant_override("separation", 6 if is_ph_port else 8)
+	if is_port:
+		vb.add_child(lvl_box)
+	else:
+		hdr.add_child(lvl_box)
 
 	var lvl_defs := [
 		[1, _t("lvl1_name"), Color("#bdf0c6")],
 		[2, _t("lvl2_name"), Color("#fce18f")],
 		[3, _t("lvl3_name"), Color("#fcc4d5")],
 	]
+	var lv_font_sz := 14 if is_ph_port else 16
+	var lv_star_sz := 17 if is_ph_port else 20
+	var lv_h := 44.0 if is_ph_port else 48.0
 	for ld in lvl_defs:
 		var lv_num: int = ld[0]
 		var lv_name: String = ld[1]
@@ -586,28 +812,29 @@ func _open_toy_playboard(kind: String, launch_origin: Vector2) -> void:
 		var bg_col: Color = ld[2] if is_sel else Color("#f2e8da")
 		var rim_col: Color = UIFactory.COL_ORANGE if is_sel else Color(0, 0, 0, 0)
 		var lb := Button.new()
-		UIFactory.style_button(lb, bg_col, 24, rim_col, 16, 5, true)
+		UIFactory.style_button(lb, bg_col, 24, rim_col, lv_font_sz, 5, true)
 		var lv_font := lb.get_theme_font("font")
-		var txt_w := lv_font.get_string_size(lv_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x if lv_font else float(lv_name.length()) * 16.0
-		var stars_w := float(lv_num) * 20.0 + float(maxi(0, lv_num - 1)) * 3.0
-		lb.custom_minimum_size = Vector2(maxf(98.0, ceilf(stars_w + 6.0 + txt_w + 30.0)), 48.0)
+		var txt_w := lv_font.get_string_size(lv_name, HORIZONTAL_ALIGNMENT_LEFT, -1, lv_font_sz).x if lv_font else float(lv_name.length()) * float(lv_font_sz)
+		var stars_w := float(lv_num) * float(lv_star_sz) + float(maxi(0, lv_num - 1)) * 3.0
+		var min_pill_w := 82.0 if is_ph_port else 98.0
+		lb.custom_minimum_size = Vector2(maxf(min_pill_w, ceilf(stars_w + 6.0 + txt_w + (22.0 if is_ph_port else 30.0))), lv_h)
 
 		var lhb := HBoxContainer.new()
 		lhb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		lhb.offset_left = 10
-		lhb.offset_right = -10
+		lhb.offset_left = 8 if is_ph_port else 10
+		lhb.offset_right = -8 if is_ph_port else -10
 		lhb.offset_top = 0
 		lhb.offset_bottom = -3
 		lhb.alignment = BoxContainer.ALIGNMENT_CENTER
-		lhb.add_theme_constant_override("separation", 6)
+		lhb.add_theme_constant_override("separation", 4 if is_ph_port else 6)
 		lhb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		lb.add_child(lhb)
 
-		var stars := UIFactory.make_star_cluster(lv_num, 20)
+		var stars := UIFactory.make_star_cluster(lv_num, lv_star_sz)
 		stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		lhb.add_child(stars)
 
-		var llbl := UIFactory.make_label(lv_name, 16, UIFactory.COL_INK)
+		var llbl := UIFactory.make_label(lv_name, lv_font_sz, UIFactory.COL_INK)
 		llbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		lhb.add_child(llbl)
 
@@ -630,14 +857,40 @@ func _open_toy_playboard(kind: String, launch_origin: Vector2) -> void:
 	scroll.add_child(gcenter)
 
 	var grid := GridContainer.new()
-	grid.columns = 3 if kind == "room" else 5
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
+	var g_sep := 10 if is_ph_port else 12
+	var cols := 3 if kind == "room" else 5
+	var tile_sz := Vector2(236, 134) if kind == "room" else Vector2(150, 126)
+	var tile_ic := 58
+	var tile_font := 16
+	match _layout_profile:
+		"phone_port":
+			cols = 2 if kind == "room" else 3
+			tile_sz = Vector2(204, 126) if kind == "room" else Vector2(134, 118)
+			tile_ic = 54
+			tile_font = 15
+		"ipad_port":
+			cols = 3
+			tile_sz = Vector2(184, 138) if kind == "room" else Vector2(184, 132)
+			tile_ic = 62
+			tile_font = 17
+		"ipad_land":
+			cols = 3 if kind == "room" else 5
+			tile_sz = Vector2(226, 128) if kind == "room" else Vector2(142, 122)
+			tile_ic = 56
+			tile_font = 15
+		"phone_land":
+			cols = 3 if kind == "room" else 5
+			tile_sz = Vector2(206, 112) if kind == "room" else Vector2(132, 106)
+			tile_ic = 48
+			tile_font = 14
+	grid.columns = cols
+	grid.add_theme_constant_override("h_separation", g_sep)
+	grid.add_theme_constant_override("v_separation", g_sep)
 	gcenter.add_child(grid)
 
 	if kind == "room":
 		for s in GameData.FIND_SCENES:
-			var card := _make_playboard_tile(s["icon"], _tp(s["en"], s["zh"]), s["color"], Vector2(236, 134))
+			var card := _make_playboard_tile(s["icon"], _tp(s["en"], s["zh"]), s["color"], tile_sz, tile_ic, tile_font)
 			var sid: String = s["id"]
 			card.pressed.connect(func():
 				AudioMgr.sfx_pick()
@@ -648,7 +901,7 @@ func _open_toy_playboard(kind: String, launch_origin: Vector2) -> void:
 			grid.add_child(card)
 	else:
 		for c in GameData.CATEGORIES:
-			var card := _make_playboard_tile(c["icon"], _tp(c["en"], c["zh"]), c["color"], Vector2(150, 126))
+			var card := _make_playboard_tile(c["icon"], _tp(c["en"], c["zh"]), c["color"], tile_sz, tile_ic, tile_font)
 			var cid: String = c["id"]
 			card.pressed.connect(func():
 				AudioMgr.sfx_pick()
@@ -663,10 +916,10 @@ func _open_toy_playboard(kind: String, launch_origin: Vector2) -> void:
 	board.pivot_offset = board.custom_minimum_size * 0.5
 	board.create_tween().tween_property(board, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
-func _make_playboard_tile(icon_path: String, text_str: String, bg: Color, sz: Vector2) -> Button:
+func _make_playboard_tile(icon_path: String, text_str: String, bg: Color, sz: Vector2, ic_sz: int = 58, font_sz: int = 16) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = sz
-	UIFactory.style_button(b, bg, 24, Color(0, 0, 0, 0), 17, 6, true)
+	UIFactory.style_button(b, bg, 24, Color(0, 0, 0, 0), font_sz + 1, 6, true)
 	var cv := VBoxContainer.new()
 	cv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	cv.offset_left = 6
@@ -679,9 +932,9 @@ func _make_playboard_tile(icon_path: String, text_str: String, bg: Color, sz: Ve
 	b.add_child(cv)
 	var ic := CenterContainer.new()
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ic.add_child(UIFactory.make_tex_rect(icon_path, Vector2(58, 58), true, 3.4))
+	ic.add_child(UIFactory.make_tex_rect(icon_path, Vector2(ic_sz, ic_sz), true, 3.4))
 	cv.add_child(ic)
-	var nl := UIFactory.make_label(text_str, 16, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, true)
+	var nl := UIFactory.make_label(text_str, font_sz, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, true)
 	nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cv.add_child(nl)
 	return b
@@ -714,19 +967,26 @@ func _begin_session(zoom_from: Vector2 = Vector2(-1, -1)) -> void:
 	show_screen("play", true, zoom_from)
 
 func _build_play_screen() -> void:
+	var is_port := _is_portrait()
+	var is_ph_port := _is_phone_port()
+	var is_ph_land := (_layout_profile == "phone_land")
+	var is_ipad_land := (_layout_profile == "ipad_land")
+	var vp := get_viewport_rect().size
+
 	var vb := VBoxContainer.new()
 	vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	vb.add_theme_constant_override("separation", 6)
+	vb.add_theme_constant_override("separation", 4 if is_ph_land else 6)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_screen_host.add_child(vb)
 
 	# --- MINIMAL TOP BAR + HANGING STAR GARLAND ---
 	var hud := HBoxContainer.new()
-	hud.add_theme_constant_override("separation", 10)
+	hud.add_theme_constant_override("separation", 6 if is_ph_port else 10)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(hud)
 
-	var btn_home := UIFactory.make_icon_circle_button("res://assets/ui/home.svg", "H", UIFactory.COL_CREAM, 56)
+	var hud_btn_sz := 48 if (is_ph_port or is_ph_land) else 56
+	var btn_home := UIFactory.make_icon_circle_button("res://assets/ui/home.svg", "H", UIFactory.COL_CREAM, hud_btn_sz)
 	btn_home.pressed.connect(func():
 		AudioMgr.sfx_click()
 		AudioMgr.stop_speech()
@@ -737,7 +997,7 @@ func _build_play_screen() -> void:
 	if GameState.mode in ["play", "find"]:
 		_play_garland = ToyWidgets.StarGarland.new()
 		_play_garland.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_play_garland.custom_minimum_size = Vector2(0, 56)
+		_play_garland.custom_minimum_size = Vector2(0, 48 if is_ph_land else 56)
 		_play_garland.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hud.add_child(_play_garland)
 		_play_garland.set_results(GameState.results)
@@ -746,42 +1006,43 @@ func _build_play_screen() -> void:
 		var prac_hb := HBoxContainer.new()
 		prac_hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		prac_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-		prac_hb.add_theme_constant_override("separation", 10)
+		prac_hb.add_theme_constant_override("separation", 8 if is_ph_port else 10)
 		hud.add_child(prac_hb)
 
 		var star_jar := PanelContainer.new()
-		star_jar.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fff4cf"), 20, 2, UIFactory.COL_ORANGE, 3, 14, 5, 3))
+		star_jar.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fff4cf"), 20, 2, UIFactory.COL_ORANGE, 3, 12 if is_ph_port else 14, 5, 3))
 		var sj_hb := HBoxContainer.new()
 		sj_hb.add_theme_constant_override("separation", 6)
-		sj_hb.add_child(UIFactory.make_tex_rect("res://assets/ui/star.svg", Vector2(22, 22), true, 1.8))
-		_play_practice_lbl = UIFactory.make_label("0", 19, UIFactory.COL_INK)
+		sj_hb.add_child(UIFactory.make_tex_rect("res://assets/ui/star.svg", Vector2(20 if is_ph_port else 22, 20 if is_ph_port else 22), true, 1.8))
+		_play_practice_lbl = UIFactory.make_label(str(GameState.practice_correct), 17 if is_ph_port else 19, UIFactory.COL_INK)
 		sj_hb.add_child(_play_practice_lbl)
 		star_jar.add_child(sj_hb)
 		prac_hb.add_child(star_jar)
 
 		var b_top := Button.new()
-		UIFactory.style_button(b_top, UIFactory.COL_CREAM, 22, Color(0, 0, 0, 0), 16, 5, true)
+		var top_fsz := 14 if is_ph_port else 16
+		UIFactory.style_button(b_top, UIFactory.COL_CREAM, 22, Color(0, 0, 0, 0), top_fsz, 5, true)
 		var top_txt := _t("prac_topic")
 		var top_font := b_top.get_theme_font("font")
-		var top_w := top_font.get_string_size(top_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x if top_font else float(top_txt.length()) * 16.0
-		b_top.custom_minimum_size = Vector2(maxf(112.0, ceilf(top_w + 22.0 + 7.0 + 34.0)), 44.0)
+		var top_w := top_font.get_string_size(top_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, top_fsz).x if top_font else float(top_txt.length()) * float(top_fsz)
+		b_top.custom_minimum_size = Vector2(maxf(96.0 if is_ph_port else 112.0, ceilf(top_w + 20.0 + 7.0 + (26.0 if is_ph_port else 34.0))), 44.0)
 
 		var top_hb := HBoxContainer.new()
 		top_hb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		top_hb.offset_left = 10
-		top_hb.offset_right = -10
+		top_hb.offset_left = 8 if is_ph_port else 10
+		top_hb.offset_right = -8 if is_ph_port else -10
 		top_hb.offset_top = 0
 		top_hb.offset_bottom = -3
 		top_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-		top_hb.add_theme_constant_override("separation", 7)
+		top_hb.add_theme_constant_override("separation", 6 if is_ph_port else 7)
 		top_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b_top.add_child(top_hb)
 
-		var top_star := UIFactory.make_tex_rect("res://assets/felt/ui/star.png", Vector2(22, 22))
+		var top_star := UIFactory.make_tex_rect("res://assets/felt/ui/star.png", Vector2(20 if is_ph_port else 22, 20 if is_ph_port else 22))
 		top_star.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		top_hb.add_child(top_star)
 
-		var top_lbl := UIFactory.make_label(top_txt, 16, UIFactory.COL_INK)
+		var top_lbl := UIFactory.make_label(top_txt, top_fsz, UIFactory.COL_INK)
 		top_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		top_hb.add_child(top_lbl)
 
@@ -792,8 +1053,9 @@ func _build_play_screen() -> void:
 		)
 		prac_hb.add_child(b_top)
 
-	var btn_lang_sm := UIFactory.make_pill_button(GameState.lang_badge_text(), Color("#ffefc2"), "", 15, 52)
-	btn_lang_sm.custom_minimum_size = Vector2(72, 52)
+	var lang_h := 46 if (is_ph_port or is_ph_land) else 52
+	var btn_lang_sm := UIFactory.make_pill_button(GameState.lang_badge_text(), Color("#ffefc2"), "", 14 if is_ph_port else 15, lang_h)
+	btn_lang_sm.custom_minimum_size = Vector2(62 if is_ph_port else 72, lang_h)
 	btn_lang_sm.pressed.connect(func():
 		AudioMgr.sfx_click()
 		GameState.cycle_lang()
@@ -801,7 +1063,7 @@ func _build_play_screen() -> void:
 	)
 	hud.add_child(btn_lang_sm)
 
-	_play_music_btn = UIFactory.make_icon_circle_button("res://assets/ui/music.svg", "M", UIFactory.COL_YELLOW if AudioMgr.music_on else UIFactory.COL_CREAM, 56)
+	_play_music_btn = UIFactory.make_icon_circle_button("res://assets/ui/music.svg", "M", UIFactory.COL_YELLOW if AudioMgr.music_on else UIFactory.COL_CREAM, hud_btn_sz)
 	_play_music_btn.pressed.connect(func(): AudioMgr.sfx_click(); AudioMgr.toggle_music())
 	hud.add_child(_play_music_btn)
 
@@ -813,12 +1075,13 @@ func _build_play_screen() -> void:
 		_play_find_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		vb.add_child(_play_find_stage)
 
+		var find_buddy_sz := 92 if is_ph_port else (96 if is_ph_land else 114)
 		_play_buddy = FeltPuppets.FeltBuddy.new()
 		_play_buddy.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		_play_buddy.offset_left = 4
 		_play_buddy.offset_top = 4
-		_play_buddy.offset_right = 118
-		_play_buddy.offset_bottom = 118
+		_play_buddy.offset_right = 4 + find_buddy_sz
+		_play_buddy.offset_bottom = 4 + find_buddy_sz
 		_play_buddy.setup(GameState.animal_id, "happy", true, true, _stage.get_surface_tone_for_scene("room_" + GameState.scene_id))
 		_play_buddy.tapped.connect(_on_tap_play_buddy)
 		_play_find_stage.add_child(_play_buddy)
@@ -827,21 +1090,36 @@ func _build_play_screen() -> void:
 		bub_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		vb.add_child(bub_center)
 		_play_bubble = ToyWidgets.FeltSpeechBubble.new()
+		_play_bubble.font_size = 20 if (is_ph_port or is_ph_land) else 23
+		_play_bubble.speaker_size = 48 if (is_ph_port or is_ph_land) else 54
+		_play_bubble.max_bubble_width = vp.x - 28.0 if is_port else 0.0
 		_play_bubble.speaker_tapped.connect(_speak_current_prompt)
 		bub_center.add_child(_play_bubble)
 
 		call_deferred("_build_find_round")
 	else:
-		# PLAY / PRACTICE: Big Plush Buddy + Cloud Speech Bubble right beside Buddy + Carved Wooden Toy Tray below!
-		var mid_stage := HBoxContainer.new()
+		# PLAY / PRACTICE: Big Plush Buddy + Cloud Speech Bubble + Carved Wooden Toy Tray!
+		var buddy_sz := Vector2(256, 250)
+		match _layout_profile:
+			"phone_port":
+				buddy_sz = Vector2(184, 178)
+			"ipad_port":
+				buddy_sz = Vector2(236, 230)
+			"ipad_land":
+				buddy_sz = Vector2(220, 214)
+			"phone_land":
+				buddy_sz = Vector2(166, 162)
+
+		var mid_stage: BoxContainer = VBoxContainer.new() if is_port else HBoxContainer.new()
 		mid_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		mid_stage.alignment = BoxContainer.ALIGNMENT_CENTER
-		mid_stage.add_theme_constant_override("separation", 22)
+		mid_stage.add_theme_constant_override("separation", 10 if is_port else (16 if is_ph_land else 22))
 		mid_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		vb.add_child(mid_stage)
 
 		var buddy_holder := Control.new()
-		buddy_holder.custom_minimum_size = Vector2(256, 250)
+		buddy_holder.custom_minimum_size = buddy_sz
+		buddy_holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		buddy_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		buddy_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		mid_stage.add_child(buddy_holder)
@@ -858,15 +1136,21 @@ func _build_play_screen() -> void:
 		_play_buddy.tapped.connect(_on_tap_play_buddy)
 		buddy_holder.add_child(_play_buddy)
 
-		# Right side of Buddy: Floating Cloud Speech Bubble + Optional Math/Clock/Pattern Easel!
+		# Right (landscape) or Below (portrait) of Buddy: Cloud Speech Bubble + Optional Math/Clock/Pattern Easel!
 		var right_col := VBoxContainer.new()
 		right_col.alignment = BoxContainer.ALIGNMENT_CENTER
-		right_col.add_theme_constant_override("separation", 12)
+		right_col.add_theme_constant_override("separation", 8 if is_ph_port else 12)
 		right_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		mid_stage.add_child(right_col)
 
 		_play_bubble = ToyWidgets.FeltSpeechBubble.new()
-		_play_bubble.show_left_tail = true
+		_play_bubble.show_left_tail = not is_port
+		_play_bubble.font_size = 20 if (is_ph_port or is_ph_land) else 23
+		_play_bubble.speaker_size = 48 if (is_ph_port or is_ph_land) else 54
+		if is_port:
+			_play_bubble.max_bubble_width = vp.x - 24.0
+		elif _layout_profile != "desktop":
+			_play_bubble.max_bubble_width = maxf(300.0, vp.x - buddy_sz.x - 72.0)
 		_play_bubble.speaker_tapped.connect(_speak_current_prompt)
 		right_col.add_child(_play_bubble)
 
@@ -876,27 +1160,56 @@ func _build_play_screen() -> void:
 		right_col.add_child(_play_visual_holder)
 
 		# Bottom: Carved Honey-Wood Tabletop Play Tray holding free-standing Draggable Felt Toys!
-		var tray_wrap := Control.new()
-		tray_wrap.custom_minimum_size = Vector2(0, 215)
-		tray_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tray_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		vb.add_child(tray_wrap)
+		_play_tray_wrap = Control.new()
+		var base_tray_h := 215
+		if _layout_profile == "ipad_land":
+			base_tray_h = 196
+		elif _layout_profile == "phone_land":
+			base_tray_h = 166
+		elif _layout_profile == "phone_port":
+			base_tray_h = 200
+		elif _layout_profile == "ipad_port":
+			base_tray_h = 226
+		_play_tray_wrap.custom_minimum_size = Vector2(0, base_tray_h)
+		_play_tray_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_play_tray_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_child(_play_tray_wrap)
 
-		var wood_tray := ToyWidgets.WoodenToyTray.new()
-		wood_tray.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		wood_tray.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tray_wrap.add_child(wood_tray)
+		_play_wood_tray = ToyWidgets.WoodenToyTray.new()
+		_play_wood_tray.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_play_wood_tray.side_margin = 10.0 if is_ph_port else (16.0 if is_port else 26.0)
+		_play_wood_tray.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_play_tray_wrap.add_child(_play_wood_tray)
 
-		_play_tray_row = HBoxContainer.new()
-		_play_tray_row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		_play_tray_row.offset_left = 48
-		_play_tray_row.offset_right = -48
-		_play_tray_row.offset_top = 4
-		_play_tray_row.offset_bottom = -16
-		_play_tray_row.alignment = BoxContainer.ALIGNMENT_CENTER
-		_play_tray_row.add_theme_constant_override("separation", 36)
-		_play_tray_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tray_wrap.add_child(_play_tray_row)
+		if is_port:
+			var tray_center := CenterContainer.new()
+			tray_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			tray_center.offset_left = 18
+			tray_center.offset_right = -18
+			tray_center.offset_top = 8
+			tray_center.offset_bottom = -16
+			tray_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_play_tray_wrap.add_child(tray_center)
+
+			var grid := GridContainer.new()
+			grid.columns = 2
+			grid.add_theme_constant_override("h_separation", 14 if is_ph_port else 22)
+			grid.add_theme_constant_override("v_separation", 8 if is_ph_port else 12)
+			grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			tray_center.add_child(grid)
+			_play_tray_row = grid
+		else:
+			var row := HBoxContainer.new()
+			row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			row.offset_left = 36 if is_ph_land else 48
+			row.offset_right = -36 if is_ph_land else -48
+			row.offset_top = 4
+			row.offset_bottom = -16
+			row.alignment = BoxContainer.ALIGNMENT_CENTER
+			row.add_theme_constant_override("separation", 18 if is_ph_land else (24 if is_ipad_land else 36))
+			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_play_tray_wrap.add_child(row)
+			_play_tray_row = row
 
 		_build_choice_round()
 
@@ -984,7 +1297,47 @@ func _build_choice_round() -> void:
 		ch.queue_free()
 	var n_opts := options.size()
 	var toy_w := 196 if n_opts == 2 else (172 if n_opts == 3 else 154)
+	var toy_h := 178
 	var art_sz := 142 if n_opts == 2 else (126 if n_opts == 3 else 112)
+	match _layout_profile:
+		"phone_port":
+			if _play_tray_row is GridContainer:
+				(_play_tray_row as GridContainer).columns = 2 if n_opts != 3 else 3
+				(_play_tray_row as GridContainer).add_theme_constant_override("h_separation", 8 if n_opts == 3 else 16)
+			if is_instance_valid(_play_tray_wrap) and is_instance_valid(_play_wood_tray):
+				var two_rows := (n_opts >= 4)
+				_play_tray_wrap.custom_minimum_size.y = 330 if two_rows else 198
+				_play_wood_tray.top_lip_ratio = 0.08 if two_rows else 0.24
+				_play_wood_tray.queue_redraw()
+			if n_opts == 2:
+				toy_w = 196; toy_h = 172; art_sz = 136
+			elif n_opts == 3:
+				toy_w = 134; toy_h = 166; art_sz = 104
+			else:
+				toy_w = 194; toy_h = 148; art_sz = 114
+		"ipad_port":
+			if _play_tray_row is GridContainer:
+				(_play_tray_row as GridContainer).columns = 2 if n_opts != 3 else 3
+				(_play_tray_row as GridContainer).add_theme_constant_override("h_separation", 16 if n_opts == 3 else 24)
+			if is_instance_valid(_play_tray_wrap) and is_instance_valid(_play_wood_tray):
+				var two_rows := (n_opts >= 4)
+				_play_tray_wrap.custom_minimum_size.y = 376 if two_rows else 224
+				_play_wood_tray.top_lip_ratio = 0.08 if two_rows else 0.24
+				_play_wood_tray.queue_redraw()
+			if n_opts == 2:
+				toy_w = 248; toy_h = 194; art_sz = 156
+			elif n_opts == 3:
+				toy_w = 184; toy_h = 188; art_sz = 134
+			else:
+				toy_w = 244; toy_h = 170; art_sz = 132
+		"ipad_land":
+			toy_w = 186 if n_opts == 2 else (162 if n_opts == 3 else 146)
+			toy_h = 166
+			art_sz = 132 if n_opts == 2 else (118 if n_opts == 3 else 104)
+		"phone_land":
+			toy_w = 164 if n_opts == 2 else (146 if n_opts == 3 else 132)
+			toy_h = 146
+			art_sz = 114 if n_opts == 2 else (102 if n_opts == 3 else 90)
 
 	for idx in range(options.size()):
 		var oid: String = options[idx]
@@ -996,7 +1349,7 @@ func _build_choice_round() -> void:
 		toy.art_size = art_sz
 		toy.show_label = GameState.show_choice_labels
 		toy.label_text = _tp(item["en"], item["zh"])
-		toy.custom_minimum_size = Vector2(toy_w, 178)
+		toy.custom_minimum_size = Vector2(toy_w, toy_h)
 
 		toy.toy_hovered.connect(func(_tid: String, gpos: Vector2):
 			if _locked:
@@ -1334,12 +1687,24 @@ func _build_find_round() -> void:
 
 	var n_props := _find_active_props.size()
 	var prop_px := 134 if n_props <= 4 else (118 if n_props <= 6 else 104)
+	match _layout_profile:
+		"phone_port":
+			prop_px = 122 if n_props <= 4 else (108 if n_props <= 6 else 96)
+		"ipad_port":
+			prop_px = 138 if n_props <= 4 else (122 if n_props <= 6 else 110)
+		"phone_land":
+			prop_px = 114 if n_props <= 4 else (102 if n_props <= 6 else 90)
 
 	for i in range(n_props):
 		var pid: String = _find_active_props[i]
 		var pit := GameData.get_item(pid)
 		var norm_pt: Vector2 = scene_anchors.get(pid, Vector2(0.5, 0.6))
 		var pos := Vector2(norm_pt.x * stage_sz.x - prop_px * 0.5, norm_pt.y * stage_sz.y - prop_px * 0.5)
+		if _layout_profile != "desktop":
+			pos.x = clampf(pos.x, 4.0, maxf(4.0, stage_sz.x - float(prop_px) - 4.0))
+			pos.y = clampf(pos.y, 6.0, maxf(6.0, stage_sz.y - float(prop_px) - 6.0))
+			if _is_phone_port() and pos.x < 98.0 and pos.y < 98.0:
+				pos.x = minf(maxf(4.0, stage_sz.x - float(prop_px) - 4.0), 98.0)
 
 		var btn := Button.new()
 		btn.name = "Prop_" + pid
@@ -1465,6 +1830,10 @@ func _finish_session() -> void:
 # ==============================================================================
 func _build_memory_screen() -> void:
 	GameState.mode = "memory"
+	var is_port := _is_portrait()
+	var is_ph_port := _is_phone_port()
+	var is_ph_land := (_layout_profile == "phone_land")
+	var is_ipad_land := (_layout_profile == "ipad_land")
 
 	var mem_root := Control.new()
 	mem_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1473,17 +1842,18 @@ func _build_memory_screen() -> void:
 
 	var vb := VBoxContainer.new()
 	vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	vb.add_theme_constant_override("separation", 8)
+	vb.add_theme_constant_override("separation", 6 if (is_ph_port or is_ph_land) else 8)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mem_root.add_child(vb)
 
 	# --- TOP HUD ---
 	var hud := HBoxContainer.new()
-	hud.add_theme_constant_override("separation", 10)
+	hud.add_theme_constant_override("separation", 6 if is_ph_port else (8 if is_ph_land else 10))
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(hud)
 
-	var btn_home := UIFactory.make_icon_circle_button("res://assets/ui/home.svg", "H", UIFactory.COL_CREAM, 56)
+	var btn_sz := 46 if (is_ph_port or is_ph_land) else (52 if is_ipad_land else 56)
+	var btn_home := UIFactory.make_icon_circle_button("res://assets/ui/home.svg", "H", UIFactory.COL_CREAM, btn_sz)
 	btn_home.pressed.connect(func():
 		AudioMgr.sfx_click()
 		AudioMgr.stop_speech()
@@ -1497,20 +1867,29 @@ func _build_memory_screen() -> void:
 	mid_h.alignment = BoxContainer.ALIGNMENT_CENTER
 	mid_h.add_theme_constant_override("separation", 1)
 	mid_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_memory_title_lbl = UIFactory.make_label(_t("memory_title"), 28, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, true)
+	var title_fsz := 24 if is_ph_port else (22 if is_ph_land else (26 if is_ipad_land else 28))
+	var sub_fsz := 14 if (is_ph_port or is_ph_land) else 16
+	_memory_title_lbl = UIFactory.make_label(_t("memory_title"), title_fsz, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, is_port, true)
 	mid_h.add_child(_memory_title_lbl)
-	_memory_sub_lbl = UIFactory.make_label(_format_memory_sub(0, GameState.memory_pairs), 16, UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER, false, true)
+	_memory_sub_lbl = UIFactory.make_label(_format_memory_sub(0, GameState.memory_pairs), sub_fsz, UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER, is_port, true)
 	mid_h.add_child(_memory_sub_lbl)
-	hud.add_child(mid_h)
+
+	if is_port:
+		var hud_sp := Control.new()
+		hud_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hud_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hud.add_child(hud_sp)
+	else:
+		hud.add_child(mid_h)
 
 	var prog_pill := PanelContainer.new()
-	prog_pill.add_theme_stylebox_override("panel", UIFactory.make_box(UIFactory.COL_YELLOW, 20, 2, UIFactory.COL_ORANGE, 4, 14, 6, 4))
+	prog_pill.add_theme_stylebox_override("panel", UIFactory.make_box(UIFactory.COL_YELLOW, 20, 2, UIFactory.COL_ORANGE, 4, 10 if is_ph_port else 14, 5 if is_ph_port else 6, 4))
 	UIFactory.add_stitch_to_panel(prog_pill, UIFactory.COL_YELLOW, 20)
-	_memory_prog_lbl = UIFactory.make_label("%d/%d" % [0, GameState.memory_pairs], 18, UIFactory.COL_INK)
+	_memory_prog_lbl = UIFactory.make_label("%d/%d" % [0, GameState.memory_pairs], 16 if is_ph_port else 18, UIFactory.COL_INK)
 	prog_pill.add_child(_memory_prog_lbl)
 	hud.add_child(prog_pill)
 
-	_memory_restart_btn = UIFactory.make_pill_button(_t("memory_restart"), UIFactory.COL_CREAM, "res://assets/ui/sparkles.svg", 16, 48)
+	_memory_restart_btn = UIFactory.make_pill_button(_t("memory_restart"), UIFactory.COL_CREAM, "res://assets/ui/sparkles.svg", 14 if is_ph_port else 16, 44 if (is_ph_port or is_ph_land) else 48)
 	_memory_restart_btn.pressed.connect(func():
 		AudioMgr.sfx_pick()
 		AudioMgr.stop_speech()
@@ -1518,30 +1897,36 @@ func _build_memory_screen() -> void:
 	)
 	hud.add_child(_memory_restart_btn)
 
-	_memory_lang_btn = UIFactory.make_pill_button(GameState.lang_badge_text(), Color("#ffefc2"), "", 15, 52)
-	_memory_lang_btn.custom_minimum_size = Vector2(72, 52)
+	var lang_h := 44 if (is_ph_port or is_ph_land) else 52
+	_memory_lang_btn = UIFactory.make_pill_button(GameState.lang_badge_text(), Color("#ffefc2"), "", 14 if is_ph_port else 15, lang_h)
+	_memory_lang_btn.custom_minimum_size = Vector2(60 if is_ph_port else 72, lang_h)
 	_memory_lang_btn.pressed.connect(func():
 		AudioMgr.sfx_click()
 		GameState.cycle_lang()
 	)
 	hud.add_child(_memory_lang_btn)
 
-	_memory_music_btn = UIFactory.make_icon_circle_button("res://assets/ui/music.svg", "M", UIFactory.COL_YELLOW if AudioMgr.music_on else UIFactory.COL_CREAM, 56)
+	_memory_music_btn = UIFactory.make_icon_circle_button("res://assets/ui/music.svg", "M", UIFactory.COL_YELLOW if AudioMgr.music_on else UIFactory.COL_CREAM, btn_sz)
 	_memory_music_btn.pressed.connect(func(): AudioMgr.sfx_click(); AudioMgr.toggle_music())
 	hud.add_child(_memory_music_btn)
+
+	if is_port:
+		vb.add_child(mid_h)
 
 	# --- SIZE BAR (2 / 3 / 6 PAIRS) ---
 	var size_bar := HBoxContainer.new()
 	size_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	size_bar.add_theme_constant_override("separation", 12)
+	size_bar.add_theme_constant_override("separation", 10 if is_ph_port else 12)
 	size_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(size_bar)
 
 	_memory_size_btns.clear()
+	var sz_h := 42 if (is_ph_port or is_ph_land) else 46
+	var sz_w := 100 if is_ph_port else 116
 	for psz in GameState.VALID_MEMORY_PAIRS:
 		var p_val: int = psz
-		var btn := UIFactory.make_pill_button(_t("memory_size_%d" % p_val), UIFactory.COL_CREAM, "", 17, 46)
-		btn.custom_minimum_size = Vector2(116, 46)
+		var btn := UIFactory.make_pill_button(_t("memory_size_%d" % p_val), UIFactory.COL_CREAM, "", 15 if is_ph_port else 17, sz_h)
+		btn.custom_minimum_size = Vector2(sz_w, sz_h)
 		btn.pressed.connect(func():
 			AudioMgr.sfx_pick()
 			AudioMgr.stop_speech()
@@ -1563,16 +1948,25 @@ func _build_memory_screen() -> void:
 	_memory_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	board_center.add_child(_memory_grid)
 
-	# --- BUDDY COMPANION IN BOTTOM-LEFT CORNER (Clear of centered 4x3 grid!) ---
+	# --- BUDDY COMPANION (Clear of centered grid on EVERY device!) ---
 	var surface_tone := _stage.get_surface_tone_for_scene(FeltStage.get_buddy_scene_key(GameState.animal_id))
 	var buddy_holder := Control.new()
-	buddy_holder.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	buddy_holder.offset_left = 8
-	buddy_holder.offset_right = 140
-	buddy_holder.offset_bottom = -8
-	buddy_holder.offset_top = -140
 	buddy_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mem_root.add_child(buddy_holder)
+	if is_port:
+		var b_dim := 92 if is_ph_port else 112
+		buddy_holder.custom_minimum_size = Vector2(b_dim, b_dim)
+		var b_center := CenterContainer.new()
+		b_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b_center.add_child(buddy_holder)
+		vb.add_child(b_center)
+	else:
+		var b_dim := 92 if is_ph_land else (110 if is_ipad_land else 132)
+		buddy_holder.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		buddy_holder.offset_left = 4 if (is_ph_land or is_ipad_land) else 8
+		buddy_holder.offset_right = buddy_holder.offset_left + b_dim
+		buddy_holder.offset_bottom = -6 if (is_ph_land or is_ipad_land) else -8
+		buddy_holder.offset_top = buddy_holder.offset_bottom - b_dim
+		mem_root.add_child(buddy_holder)
 
 	var seat_mat := FeltSeatMat.new()
 	seat_mat.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1586,6 +1980,40 @@ func _build_memory_screen() -> void:
 	buddy_holder.add_child(_play_buddy)
 
 	_start_memory_board(GameState.memory_pairs)
+
+func _memory_card_layout_for(p: int) -> Dictionary:
+	match _layout_profile:
+		"phone_port":
+			if p == 2:
+				return {"cols": 2, "size": Vector2(204, 188), "hsep": 14, "vsep": 14}
+			if p == 3:
+				return {"cols": 2, "size": Vector2(188, 154), "hsep": 14, "vsep": 12}
+			return {"cols": 3, "size": Vector2(144, 124), "hsep": 10, "vsep": 10}
+		"ipad_port":
+			if p == 2:
+				return {"cols": 2, "size": Vector2(228, 210), "hsep": 20, "vsep": 18}
+			if p == 3:
+				return {"cols": 2, "size": Vector2(204, 176), "hsep": 18, "vsep": 14}
+			return {"cols": 3, "size": Vector2(176, 136), "hsep": 14, "vsep": 12}
+		"ipad_land":
+			if p == 2:
+				return {"cols": 2, "size": Vector2(168, 156), "hsep": 18, "vsep": 14}
+			if p == 3:
+				return {"cols": 3, "size": Vector2(156, 146), "hsep": 16, "vsep": 14}
+			return {"cols": 4, "size": Vector2(140, 120), "hsep": 12, "vsep": 10}
+		"phone_land":
+			if p == 2:
+				return {"cols": 2, "size": Vector2(148, 138), "hsep": 14, "vsep": 10}
+			if p == 3:
+				return {"cols": 3, "size": Vector2(140, 128), "hsep": 12, "vsep": 10}
+			return {"cols": 4, "size": Vector2(126, 102), "hsep": 10, "vsep": 8}
+		_:
+			return {
+				"cols": 2 if p == 2 else (3 if p == 3 else 4),
+				"size": ToyWidgets.FeltMemoryCard.size_for_pairs(p),
+				"hsep": 20 if p == 2 else (18 if p == 3 else 16),
+				"vsep": 16 if p <= 3 else 12,
+			}
 
 func _start_memory_board(pairs: int = -1) -> void:
 	_memory_board_gen += 1
@@ -1608,9 +2036,10 @@ func _start_memory_board(pairs: int = -1) -> void:
 		_memory_grid.remove_child(ch)
 		ch.queue_free()
 
-	_memory_grid.columns = 2 if p == 2 else (3 if p == 3 else 4)
-	_memory_grid.add_theme_constant_override("h_separation", 20 if p == 2 else (18 if p == 3 else 16))
-	_memory_grid.add_theme_constant_override("v_separation", 16 if p <= 3 else 12)
+	var mlay := _memory_card_layout_for(p)
+	_memory_grid.columns = int(mlay["cols"])
+	_memory_grid.add_theme_constant_override("h_separation", int(mlay["hsep"]))
+	_memory_grid.add_theme_constant_override("v_separation", int(mlay["vsep"]))
 
 	var pool := GameData.MEMORY_ITEM_POOL.duplicate()
 	pool.shuffle()
@@ -1621,13 +2050,13 @@ func _start_memory_board(pairs: int = -1) -> void:
 		deck_ids.append(str(cid))
 	deck_ids.shuffle()
 
+	var card_sz: Vector2 = mlay["size"]
 	var surface_tone := _stage.get_surface_tone_for_scene(FeltStage.get_buddy_scene_key(GameState.animal_id))
 	for idx in range(deck_ids.size()):
 		var cid: String = deck_ids[idx]
 		var item := GameData.get_item(cid)
 		var card := ToyWidgets.FeltMemoryCard.new()
-		card.custom_minimum_size = ToyWidgets.FeltMemoryCard.size_for_pairs(p)
-		card.setup(idx, item, _tp(item["en"], item["zh"]), p, surface_tone)
+		card.setup(idx, item, _tp(item["en"], item["zh"]), p, surface_tone, card_sz)
 		card.card_tapped.connect(_on_memory_card_tap)
 		_memory_grid.add_child(card)
 		_memory_cards.append({
@@ -1768,42 +2197,40 @@ func _win_memory_session() -> void:
 # ==============================================================================
 func _build_music_party_screen() -> void:
 	_party_buddies.clear()
+	var is_port := _is_portrait()
+	var is_ph_port := _is_phone_port()
+	var is_ph_land := (_layout_profile == "phone_land")
+	var is_ipad_land := (_layout_profile == "ipad_land")
+
 	var vb := VBoxContainer.new()
 	vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	vb.add_theme_constant_override("separation", 10)
+	vb.add_theme_constant_override("separation", 6 if is_ph_land else 10)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_screen_host.add_child(vb)
 
 	# Minimal top header
 	var hdr := HBoxContainer.new()
-	hdr.add_theme_constant_override("separation", 12)
+	hdr.add_theme_constant_override("separation", 8 if is_ph_port else 12)
 	vb.add_child(hdr)
-	var b_back := UIFactory.make_icon_circle_button("res://assets/ui/home.svg", "H", UIFactory.COL_CREAM, 58)
+	var b_back := UIFactory.make_icon_circle_button("res://assets/ui/home.svg", "H", UIFactory.COL_CREAM, 48 if (is_ph_port or is_ph_land) else 58)
 	b_back.pressed.connect(func(): AudioMgr.sfx_click(); show_screen("title"))
 	hdr.add_child(b_back)
 
 	var mid_h := VBoxContainer.new()
 	mid_h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mid_h.add_child(UIFactory.make_label(_t("dance_party_title"), 30, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, true))
-	mid_h.add_child(UIFactory.make_label(_t("dance_party_hint"), 16, UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER, false, true))
+	mid_h.add_child(UIFactory.make_label(_t("dance_party_title"), 22 if is_ph_port else (24 if is_ph_land else 30), UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, true, true))
+	mid_h.add_child(UIFactory.make_label(_t("dance_party_hint"), 14 if (is_ph_port or is_ph_land) else 16, UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER, true, true))
 	hdr.add_child(mid_h)
 
 	var prog := PanelContainer.new()
-	prog.add_theme_stylebox_override("panel", UIFactory.make_box(UIFactory.COL_YELLOW, 20, 2, UIFactory.COL_ORANGE, 3, 14, 6, 3))
-	prog.add_child(UIFactory.make_label(GameState.music_progress(), 18, UIFactory.COL_INK))
+	prog.add_theme_stylebox_override("panel", UIFactory.make_box(UIFactory.COL_YELLOW, 20, 2, UIFactory.COL_ORANGE, 3, 12 if is_ph_port else 14, 6, 3))
+	prog.add_child(UIFactory.make_label(GameState.music_progress(), 16 if is_ph_port else 18, UIFactory.COL_INK))
 	hdr.add_child(prog)
 
 	# --- 7 WOOL-FELT BUDDIES DANCING TOGETHER ON THE PLAYROOM STAGE! ---
-	var stage_hb := HBoxContainer.new()
-	stage_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	stage_hb.add_theme_constant_override("separation", 4)
-	stage_hb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stage_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vb.add_child(stage_hb)
-
-	for a in GameData.ANIMALS:
+	var make_party_pup := func(a: Dictionary, psz: Vector2) -> FeltPuppets.FeltBuddy:
 		var pup := FeltPuppets.FeltBuddy.new()
-		pup.custom_minimum_size = Vector2(130, 148)
+		pup.custom_minimum_size = psz
 		pup.size_flags_vertical = Control.SIZE_SHRINK_END
 		pup.setup(a["id"], "happy", true, true, "wood")
 		pup.set_dance_mode(AudioMgr.music_on)
@@ -1813,15 +2240,54 @@ func _build_music_party_screen() -> void:
 			_stage.burst_hearts(bpos, 8)
 			_stage.burst_stars(bpos, 12, Color("#ffe066"))
 		)
-		stage_hb.add_child(pup)
 		_party_buddies.append(pup)
+		return pup
+
+	if is_port:
+		var stage_vb := VBoxContainer.new()
+		stage_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+		stage_vb.add_theme_constant_override("separation", 4)
+		stage_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		stage_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_child(stage_vb)
+
+		var psz := Vector2(104, 114) if is_ph_port else Vector2(138, 146)
+		for slice_range in [[0, 4], [4, GameData.ANIMALS.size()]]:
+			var row := HBoxContainer.new()
+			row.alignment = BoxContainer.ALIGNMENT_CENTER
+			row.add_theme_constant_override("separation", 8 if is_ph_port else 12)
+			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			stage_vb.add_child(row)
+			for idx in range(slice_range[0], mini(slice_range[1], GameData.ANIMALS.size())):
+				row.add_child(make_party_pup.call(GameData.ANIMALS[idx], psz))
+	else:
+		var stage_hb := HBoxContainer.new()
+		stage_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+		stage_hb.add_theme_constant_override("separation", 4)
+		stage_hb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		stage_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_child(stage_hb)
+
+		var psz := Vector2(96, 102) if is_ph_land else (Vector2(114, 128) if is_ipad_land else Vector2(130, 148))
+		for a in GameData.ANIMALS:
+			stage_hb.add_child(make_party_pup.call(a, psz))
 
 	# --- CENTER SPINNING RECORD PLAYER ---
 	var rec_center := CenterContainer.new()
 	vb.add_child(rec_center)
 
+	var rec_sz := Vector2(360, 210)
+	match _layout_profile:
+		"phone_port":
+			rec_sz = Vector2(352, 198)
+		"ipad_port":
+			rec_sz = Vector2(380, 218)
+		"ipad_land":
+			rec_sz = Vector2(336, 190)
+		"phone_land":
+			rec_sz = Vector2(296, 152)
 	_party_player = ToyWidgets.FeltRecordPlayer.new()
-	_party_player.custom_minimum_size = Vector2(360, 210)
+	_party_player.custom_minimum_size = rec_sz
 	_party_player.toggle_play_pressed.connect(func():
 		AudioMgr.sfx_click()
 		AudioMgr.toggle_music()
@@ -1830,7 +2296,7 @@ func _build_music_party_screen() -> void:
 
 	# --- BOTTOM HORIZONTAL CRATE OF COLORFUL YARN VINYL DISCS! ---
 	var crate := PanelContainer.new()
-	crate.custom_minimum_size = Vector2(0, 188)
+	crate.custom_minimum_size = Vector2(0, 158 if is_ph_land else 188)
 	crate.add_theme_stylebox_override("panel", UIFactory.make_box(Color(1.0, 0.97, 0.91, 0.88), 26, 3, Color("#d8b690"), 5, 16, 10, 5))
 	UIFactory.add_stitch_to_panel(crate, Color("#fcf4e6"), 26)
 	vb.add_child(crate)
@@ -1891,38 +2357,52 @@ func _sync_music_party_visuals() -> void:
 # 4. INTERACTIVE QUIET-BOOK STICKER CANVAS + 3-BOOK FLIP ALBUM!
 # ==============================================================================
 func _build_quiet_book_screen() -> void:
+	var is_ph_port := _is_phone_port()
+	var is_ph_land := (_layout_profile == "phone_land")
+
 	var vb := VBoxContainer.new()
 	vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	vb.add_theme_constant_override("separation", 10)
+	vb.add_theme_constant_override("separation", 8 if (is_ph_port or is_ph_land) else 10)
 	_screen_host.add_child(vb)
 
 	# Top bar: Home + Mode Tabs (Free-Stick Canvas | 3-Book Flip Album) + Progress
 	var hdr := HBoxContainer.new()
-	hdr.add_theme_constant_override("separation", 12)
+	hdr.add_theme_constant_override("separation", 10 if is_ph_port else 12)
 	vb.add_child(hdr)
 
-	var b_home := UIFactory.make_icon_circle_button("res://assets/ui/home.svg", "H", UIFactory.COL_CREAM, 58)
+	var b_home := UIFactory.make_icon_circle_button("res://assets/ui/home.svg", "H", UIFactory.COL_CREAM, 48 if (is_ph_port or is_ph_land) else 58)
 	b_home.pressed.connect(func(): AudioMgr.sfx_click(); show_screen("title"))
 	hdr.add_child(b_home)
 
 	var tabs := HBoxContainer.new()
 	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
-	tabs.add_theme_constant_override("separation", 12)
-	hdr.add_child(tabs)
+	tabs.add_theme_constant_override("separation", 10 if is_ph_port else 12)
 
-	var t_canvas := UIFactory.make_pill_button(_t("quiet_book_play"), UIFactory.COL_YELLOW if _sticker_tab == "canvas" else UIFactory.COL_CREAM, "res://assets/ui/sparkles.svg", 19, 52)
+	var tab_fsz := 16 if is_ph_port else 19
+	var tab_h := 46 if (is_ph_port or is_ph_land) else 52
+	var t_canvas := UIFactory.make_pill_button(_t("quiet_book_play"), UIFactory.COL_YELLOW if _sticker_tab == "canvas" else UIFactory.COL_CREAM, "res://assets/ui/sparkles.svg", tab_fsz, tab_h)
 	t_canvas.pressed.connect(func(): AudioMgr.sfx_click(); _sticker_tab = "canvas"; show_screen("stickers", false))
 	tabs.add_child(t_canvas)
 
-	var t_album := UIFactory.make_pill_button(_t("quiet_book_album"), UIFactory.COL_YELLOW if _sticker_tab == "album" else UIFactory.COL_CREAM, "res://assets/ui/stickers.svg", 19, 52)
+	var t_album := UIFactory.make_pill_button(_t("quiet_book_album"), UIFactory.COL_YELLOW if _sticker_tab == "album" else UIFactory.COL_CREAM, "res://assets/ui/stickers.svg", tab_fsz, tab_h)
 	t_album.pressed.connect(func(): AudioMgr.sfx_click(); _sticker_tab = "album"; show_screen("stickers", false))
 	tabs.add_child(t_album)
 
+	if is_ph_port:
+		var sp := Control.new()
+		sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hdr.add_child(sp)
+	else:
+		hdr.add_child(tabs)
+
 	var prog := PanelContainer.new()
 	prog.add_theme_stylebox_override("panel", UIFactory.make_box(UIFactory.COL_YELLOW, 20, 2, UIFactory.COL_ORANGE, 3, 14, 6, 3))
-	prog.add_child(UIFactory.make_label(GameState.sticker_progress(), 18, UIFactory.COL_INK))
+	prog.add_child(UIFactory.make_label(GameState.sticker_progress(), 16 if is_ph_port else 18, UIFactory.COL_INK))
 	hdr.add_child(prog)
+
+	if is_ph_port:
+		vb.add_child(tabs)
 
 	if _sticker_tab == "canvas":
 		_build_sticker_play_canvas(vb)
@@ -1943,12 +2423,13 @@ func _build_sticker_play_canvas(parent_vb: VBoxContainer) -> void:
 	canvas.add_child(frame)
 
 	if GameState.placed_stickers.is_empty():
-		var tip := UIFactory.make_label(_t("canvas_empty"), 22, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, true, true)
+		var half_tip := minf(300.0, get_viewport_rect().size.x * 0.44)
+		var tip := UIFactory.make_label(_t("canvas_empty"), 20 if _is_phone_port() else 22, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, true, true)
 		tip.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-		tip.offset_left = -300
-		tip.offset_right = 300
-		tip.offset_top = -30
-		tip.offset_bottom = 30
+		tip.offset_left = -half_tip
+		tip.offset_right = half_tip
+		tip.offset_top = -36
+		tip.offset_bottom = 36
 		tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		canvas.add_child(tip)
 	else:
@@ -1971,7 +2452,7 @@ func _build_sticker_play_canvas(parent_vb: VBoxContainer) -> void:
 
 	# Bottom ribbon tray of unlocked stickers to stick onto the canvas!
 	var tray := PanelContainer.new()
-	tray.custom_minimum_size = Vector2(0, 128)
+	tray.custom_minimum_size = Vector2(0, 120 if _layout_profile == "phone_land" else 128)
 	tray.add_theme_stylebox_override("panel", UIFactory.make_box(Color(1.0, 0.97, 0.91, 0.92), 26, 3, Color("#d8b690"), 5, 14, 10, 5))
 	UIFactory.add_stitch_to_panel(tray, Color("#fcf4e6"), 26)
 	parent_vb.add_child(tray)
@@ -1992,10 +2473,11 @@ func _build_sticker_play_canvas(parent_vb: VBoxContainer) -> void:
 			unlocked_list.append(st)
 
 	if unlocked_list.is_empty():
-		var empty_lbl := UIFactory.make_label(_t("sticker_hint"), 19, UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER)
+		var empty_w := minf(880.0, maxf(260.0, get_viewport_rect().size.x - 64.0))
+		var empty_lbl := UIFactory.make_label(_t("sticker_hint"), 17 if _is_phone_port() else 19, UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER, true)
 		empty_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		empty_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		empty_lbl.custom_minimum_size = Vector2(880, 88)
+		empty_lbl.custom_minimum_size = Vector2(empty_w, 88)
 		srow.add_child(empty_lbl)
 	else:
 		for st in unlocked_list:
@@ -2023,7 +2505,8 @@ func _populate_placed_stickers(canvas: Control) -> void:
 		return
 	var csz := canvas.size
 	if csz.x < 100.0:
-		csz = Vector2(960.0, 500.0)
+		csz = Vector2(get_viewport_rect().size.x - 32.0, get_viewport_rect().size.y - 240.0)
+	var st_sz := Vector2(124, 96) if _is_phone_port() else Vector2(152, 118)
 	var all_st := GameData.all_stickers()
 	for i in range(GameState.placed_stickers.size()):
 		var entry: Dictionary = GameState.placed_stickers[i]
@@ -2038,8 +2521,10 @@ func _populate_placed_stickers(canvas: Control) -> void:
 		ps.sticker_def = st_def
 		ps.placed_idx = i
 		ps.canvas_ref = canvas
-		ps.size = Vector2(152, 118)
-		ps.position = Vector2(float(entry["x"]) * csz.x - 76.0, float(entry["y"]) * csz.y - 59.0)
+		ps.size = st_sz
+		var px := clampf(float(entry["x"]) * csz.x - st_sz.x * 0.5, 4.0, maxf(4.0, csz.x - st_sz.x - 4.0))
+		var py := clampf(float(entry["y"]) * csz.y - st_sz.y * 0.5, 4.0, maxf(4.0, csz.y - st_sz.y - 4.0))
+		ps.position = Vector2(px, py)
 		ps.tapped_sticker.connect(func(sdef: Dictionary, gpos: Vector2):
 			AudioMgr.sfx_star()
 			_stage.burst_hearts(gpos, 7)
@@ -2265,16 +2750,26 @@ class FeltSeatMat extends Control:
 		UIFactory.draw_dashed_yarn_loop(self, _ellipse_pts(cx, cy, rx * 0.42, ry * 0.41, 28), Color("#94ae7d", 0.74), 4.8, 3.8, 1.8, true)
 
 func _build_sticker_flip_album(parent_vb: VBoxContainer) -> void:
+	var is_ph_port := _is_phone_port()
 	# 3-Book Page Flip Tabs (No endless scroll!)
-	var book_bar := HBoxContainer.new()
-	book_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	book_bar.add_theme_constant_override("separation", 12)
+	var book_bar: Container
+	if is_ph_port:
+		var flow := HFlowContainer.new()
+		flow.alignment = FlowContainer.ALIGNMENT_CENTER
+		flow.add_theme_constant_override("h_separation", 8)
+		flow.add_theme_constant_override("v_separation", 8)
+		book_bar = flow
+	else:
+		var hb := HBoxContainer.new()
+		hb.alignment = BoxContainer.ALIGNMENT_CENTER
+		hb.add_theme_constant_override("separation", 12)
+		book_bar = hb
 	parent_vb.add_child(book_bar)
 
 	for i in range(GameData.STICKER_BOOKS.size()):
 		var bk: Dictionary = GameData.STICKER_BOOKS[i]
 		var is_sel := (i == _sticker_book_idx)
-		var bt := UIFactory.make_pill_button(_tp(bk["en"], bk["zh"]), UIFactory.COL_PINK if is_sel else UIFactory.COL_CREAM, "", 17, 46)
+		var bt := UIFactory.make_pill_button(_tp(bk["en"], bk["zh"]), UIFactory.COL_PINK if is_sel else UIFactory.COL_CREAM, "", 15 if is_ph_port else 17, 44 if is_ph_port else 46)
 		var ci: int = i
 		bt.pressed.connect(func(): AudioMgr.sfx_click(); _sticker_book_idx = ci; show_screen("stickers", false))
 		book_bar.add_child(bt)
@@ -2286,9 +2781,9 @@ func _build_sticker_flip_album(parent_vb: VBoxContainer) -> void:
 	parent_vb.add_child(scroll)
 
 	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 14)
-	grid.add_theme_constant_override("v_separation", 14)
+	grid.columns = 2 if is_ph_port else 3
+	grid.add_theme_constant_override("h_separation", 10 if is_ph_port else 14)
+	grid.add_theme_constant_override("v_separation", 10 if is_ph_port else 14)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(grid)
 
@@ -2356,8 +2851,11 @@ func _open_sticker_viewer(st: Dictionary) -> void:
 	vb.add_theme_constant_override("separation", 14)
 	card.add_child(vb)
 
-	vb.add_child(UIFactory.make_tex_rect(st["src"], Vector2(520, 340)))
-	vb.add_child(UIFactory.make_label(_tp(st["en"], st["zh"]), 28, UIFactory.COL_INK))
+	var vp := get_viewport_rect().size
+	var img_w := minf(520.0, maxf(240.0, vp.x - 88.0))
+	var img_h := minf(340.0, img_w * 0.654)
+	vb.add_child(UIFactory.make_tex_rect(st["src"], Vector2(img_w, img_h)))
+	vb.add_child(UIFactory.make_label(_tp(st["en"], st["zh"]), 24 if _is_phone_port() else 28, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, true))
 
 	var close_btn := UIFactory.make_pill_button(_t("close"), UIFactory.COL_YELLOW, "", 22, 58)
 	close_btn.custom_minimum_size = Vector2(180, 58)
@@ -2392,8 +2890,10 @@ func _build_celebrate_screen() -> void:
 	buddy.play_celebrate_dance("play")
 
 	var is_memory := (GameState.mode == "memory")
+	var is_port := _is_portrait()
+	var is_ph_port := _is_phone_port()
 	var title_txt := _t("memory_win_title") if is_memory else _t("all_done")
-	vb.add_child(UIFactory.make_label(title_txt, 38, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, true))
+	vb.add_child(UIFactory.make_label(title_txt, 30 if is_ph_port else 38, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, true, true))
 
 	if is_memory:
 		var pairs_n := GameState.memory_pairs
@@ -2401,13 +2901,13 @@ func _build_celebrate_screen() -> void:
 		var en_msg := GameData.t("memory_win_msg_fmt", "en", GameState.zh_script) % [pairs_n, moves_n]
 		var zh_msg := GameData.t("memory_win_msg_fmt", "zh", GameState.zh_script) % [moves_n, pairs_n]
 		var win_msg := en_msg if GameState.lang == "en" else (zh_msg + " / " + en_msg if GameState.lang == "both" else zh_msg)
-		vb.add_child(UIFactory.make_label(win_msg, 24, Color("#2f8f54"), HORIZONTAL_ALIGNMENT_CENTER, false, true))
+		vb.add_child(UIFactory.make_label(win_msg, 20 if is_ph_port else 24, Color("#2f8f54"), HORIZONTAL_ALIGNMENT_CENTER, true, true))
 	else:
 		var rights := 0
 		for r in GameState.results:
 			if r == "right":
 				rights += 1
-		vb.add_child(UIFactory.make_label("%d / %d" % [rights, GameState.play_questions], 30, Color("#2f8f54"), HORIZONTAL_ALIGNMENT_CENTER, false, true))
+		vb.add_child(UIFactory.make_label("%d / %d" % [rights, GameState.play_questions], 26 if is_ph_port else 30, Color("#2f8f54"), HORIZONTAL_ALIGNMENT_CENTER, false, true))
 
 	var reward_holder := CenterContainer.new()
 	vb.add_child(reward_holder)
@@ -2480,13 +2980,26 @@ func _build_celebrate_screen() -> void:
 		else:
 			AudioMgr.speak_bilingual("All done! You are a super helper!", "太棒了！你是最棒的小幫手！")
 
-	var acts := HBoxContainer.new()
-	acts.alignment = BoxContainer.ALIGNMENT_CENTER
-	acts.add_theme_constant_override("separation", 14)
-	vb.add_child(acts)
+	var acts: Container
+	if is_port:
+		var acts_center := CenterContainer.new()
+		vb.add_child(acts_center)
+		var g := GridContainer.new()
+		g.columns = 2
+		g.add_theme_constant_override("h_separation", 12)
+		g.add_theme_constant_override("v_separation", 12)
+		acts_center.add_child(g)
+		acts = g
+	else:
+		var hb := HBoxContainer.new()
+		hb.alignment = BoxContainer.ALIGNMENT_CENTER
+		hb.add_theme_constant_override("separation", 14)
+		vb.add_child(hb)
+		acts = hb
 
-	var b_again := UIFactory.make_pill_button(_t("btn_play_again"), UIFactory.COL_YELLOW, "", 22, 62)
-	b_again.custom_minimum_size = Vector2(180, 62)
+	var btn_h := 56 if is_ph_port else 62
+	var b_again := UIFactory.make_pill_button(_t("btn_play_again"), UIFactory.COL_YELLOW, "", 20 if is_ph_port else 22, btn_h)
+	b_again.custom_minimum_size = Vector2(180, btn_h)
 	b_again.pressed.connect(func():
 		AudioMgr.sfx_pick()
 		if GameState.mode == "memory":
@@ -2496,15 +3009,15 @@ func _build_celebrate_screen() -> void:
 	)
 	acts.add_child(b_again)
 
-	var b_st := UIFactory.make_pill_button(_t("btn_stickers"), UIFactory.COL_CREAM, "res://assets/ui/stickers.svg", 20, 62)
+	var b_st := UIFactory.make_pill_button(_t("btn_stickers"), UIFactory.COL_CREAM, "res://assets/ui/stickers.svg", 18 if is_ph_port else 20, btn_h)
 	b_st.pressed.connect(func(): AudioMgr.sfx_click(); show_screen("stickers"))
 	acts.add_child(b_st)
 
-	var b_so := UIFactory.make_pill_button(_t("btn_songs"), UIFactory.COL_CREAM, "res://assets/ui/music.svg", 20, 62)
+	var b_so := UIFactory.make_pill_button(_t("btn_songs"), UIFactory.COL_CREAM, "res://assets/ui/music.svg", 18 if is_ph_port else 20, btn_h)
 	b_so.pressed.connect(func(): AudioMgr.sfx_click(); show_screen("music"))
 	acts.add_child(b_so)
 
-	var b_home := UIFactory.make_pill_button(_t("btn_home"), Color("#f5ebdd"), "res://assets/ui/home.svg", 20, 62)
+	var b_home := UIFactory.make_pill_button(_t("btn_home"), Color("#f5ebdd"), "res://assets/ui/home.svg", 18 if is_ph_port else 20, btn_h)
 	b_home.pressed.connect(func(): AudioMgr.sfx_click(); show_screen("title"))
 	acts.add_child(b_home)
 
@@ -2526,8 +3039,8 @@ func _build_settings_screen() -> void:
 	hdr.add_child(b_back)
 	var mid := VBoxContainer.new()
 	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mid.add_child(UIFactory.make_label(_t("settings_title"), 30, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, true))
-	mid.add_child(UIFactory.make_label(_t("settings_sub"), 16, UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER, false, true))
+	mid.add_child(UIFactory.make_label(_t("settings_title"), 24 if _is_phone_port() else 30, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, true, true))
+	mid.add_child(UIFactory.make_label(_t("settings_sub"), 14 if _is_phone_port() else 16, UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER, true, true))
 	hdr.add_child(mid)
 	var sp := Control.new()
 	sp.custom_minimum_size = Vector2(58, 58)
@@ -2617,11 +3130,13 @@ func _clear_modal() -> void:
 		ch.queue_free()
 
 func _close_modal() -> void:
+	_active_playboard_kind = ""
 	_clear_modal()
 	_modal_layer.visible = false
 
 func _open_parent_gate(on_pass: Callable) -> void:
 	_clear_modal()
+	_active_playboard_kind = ""
 	_modal_layer.visible = true
 
 	var dim := ColorRect.new()
@@ -2634,7 +3149,7 @@ func _open_parent_gate(on_pass: Callable) -> void:
 	_modal_layer.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(410, 300)
+	card.custom_minimum_size = Vector2(minf(410.0, maxf(300.0, get_viewport_rect().size.x - 36.0)), 300)
 	card.add_theme_stylebox_override("panel", UIFactory.make_box(UIFactory.COL_CREAM, 30, 3, UIFactory.COL_ORANGE, 8, 24, 22, 6))
 	UIFactory.add_stitch_to_panel(card, UIFactory.COL_CREAM, 30)
 	center.add_child(card)

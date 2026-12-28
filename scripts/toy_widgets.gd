@@ -11,9 +11,11 @@ extends RefCounted
 class VillageLandmark extends Control:
 	signal activated(center_pos: Vector2)
 
-	var kind: String = "cottage" # cottage | balloon | treehouse | jukebox | quietbook
+	var kind: String = "cottage" # cottage | balloon | treehouse | jukebox | quietbook | memory
 	var label_text: String = ""
 	var badge_text: String = ""
+	var label_font_size: int = 18
+	var badge_font_size: int = 15
 
 	var _time: float = 0.0
 	var _phase: float = 0.0
@@ -57,21 +59,23 @@ class VillageLandmark extends Control:
 
 		var pill := PanelContainer.new()
 		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pill.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fff7e6"), 18, 2, Color("#cfa77c"), 4, 14, 5, 3))
+		var pad_x := 10 if label_font_size <= 16 else 14
+		var pad_y := 4 if label_font_size <= 16 else 5
+		pill.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fff7e6"), 18, 2, Color("#cfa77c"), 4, pad_x, pad_y, 3))
 		UIFactory.add_stitch_to_panel(pill, Color("#fff7e6"), 18)
 		tag_center.add_child(pill)
 
 		var hb := HBoxContainer.new()
-		hb.add_theme_constant_override("separation", 6)
+		hb.add_theme_constant_override("separation", 5 if label_font_size <= 16 else 6)
 		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pill.add_child(hb)
 
-		_tag_lbl = UIFactory.make_label(label_text, 18, UIFactory.COL_INK)
+		_tag_lbl = UIFactory.make_label(label_text, label_font_size, UIFactory.COL_INK)
 		_tag_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hb.add_child(_tag_lbl)
 
 		if badge_text != "":
-			_badge_lbl = UIFactory.make_label(badge_text, 15, Color("#cf6a26"))
+			_badge_lbl = UIFactory.make_label(badge_text, badge_font_size, Color("#cf6a26"))
 			_badge_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			hb.add_child(_badge_lbl)
 
@@ -171,12 +175,12 @@ class LandmarkArt extends Control:
 		for spec in specs:
 			var card := PanelContainer.new()
 			card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			card.add_theme_stylebox_override("panel", UIFactory.make_box(spec["bg"], 18, 3, spec["rim"], 5, 8, 8, 4))
+			card.add_theme_stylebox_override("panel", UIFactory.make_box(spec["bg"], 18, 3, spec["rim"], 5, 6, 6, 4))
 			UIFactory.add_stitch_to_panel(card, spec["bg"], 18)
 			card.rotation_degrees = float(spec["rot"])
 			var cc := CenterContainer.new()
 			cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			cc.add_child(UIFactory.make_tex_rect(spec["icon"], Vector2(44, 44), true, 3.0))
+			cc.add_child(UIFactory.make_tex_rect(spec["icon"], Vector2(40, 40), true, 3.0))
 			card.add_child(cc)
 			add_child(card)
 			_mem_cards.append(card)
@@ -184,15 +188,15 @@ class LandmarkArt extends Control:
 	func _layout_memory_cards() -> void:
 		if _mem_cards.size() < 2:
 			return
-		var w := size.x if size.x > 10.0 else 140.0
-		var h := size.y if size.y > 10.0 else 166.0
-		var cw := clampf(w * 0.54, 62.0, 86.0)
-		var ch := clampf(h * 0.58, 76.0, 108.0)
+		var w := size.x if size.x > 10.0 else 160.0
+		var h := size.y if size.y > 10.0 else 156.0
+		var cw := clampf(w * 0.44, 52.0, 96.0)
+		var ch := clampf(h * 0.62, 60.0, 114.0)
 		var c0: Control = _mem_cards[0]
 		var c1: Control = _mem_cards[1]
 		c0.size = Vector2(cw, ch)
 		c0.pivot_offset = c0.size * 0.5
-		c0.position = Vector2(w * 0.5 - cw * 0.82, h * 0.5 - ch * 0.56)
+		c0.position = Vector2(w * 0.5 - cw * 0.82, h * 0.5 - ch * 0.54)
 		c1.size = Vector2(cw, ch)
 		c1.pivot_offset = c1.size * 0.5
 		c1.position = Vector2(w * 0.5 - cw * 0.16, h * 0.5 - ch * 0.44)
@@ -274,14 +278,21 @@ class StarGarland extends Control:
 		_swing_amp = 1.25
 		queue_redraw()
 
+	func _calc_star_radius(n: int, usable: float) -> float:
+		var base_r := 18.0 if n <= 10 else (15.0 if n <= 15 else 13.0)
+		if n <= 1:
+			return base_r
+		var max_r := (usable / maxf(1.0, float(n - 1))) * 0.46
+		return minf(base_r, maxf(10.0, max_r))
+
 	func get_slot_global_pos(index: int) -> Vector2:
 		var n := maxi(1, results.size())
-		var pad := 28.0
+		var pad := minf(28.0, maxf(14.0, size.x * 0.08))
 		var usable := maxf(40.0, size.x - pad * 2.0)
 		var t := float(clampi(index, 0, n - 1)) / maxf(1.0, float(n - 1)) if n > 1 else 0.5
 		var x := pad + t * usable
 		var sag := sin(t * PI) * 14.0
-		var star_r := 18.0 if n <= 10 else (15.0 if n <= 15 else 13.0)
+		var star_r := _calc_star_radius(n, usable)
 		return global_position + Vector2(x, 12.0 + sag + star_r + 3.0)
 
 	func _process(delta: float) -> void:
@@ -300,7 +311,7 @@ class StarGarland extends Control:
 		var n := results.size()
 		if n <= 0:
 			return
-		var pad := 28.0
+		var pad := minf(28.0, maxf(14.0, size.x * 0.08))
 		var usable := maxf(40.0, size.x - pad * 2.0)
 		var gold_tex := UIFactory.load_tex("res://assets/felt/ui/star.png")
 		var cream_tex := _get_cream_star_tex(gold_tex)
@@ -330,7 +341,7 @@ class StarGarland extends Control:
 			draw_circle(end_pt + Vector2(-1.2, -1.2), 1.8, Color("#f2d5b2", 0.75))
 
 		# 2. Hanging wool-plush stars with felt loops & wooden bead knots
-		var star_r := 18.0 if n <= 10 else (15.0 if n <= 15 else 13.0)
+		var star_r := _calc_star_radius(n, usable)
 		for i in range(n):
 			var t := float(i) / maxf(1.0, float(n - 1)) if n > 1 else 0.5
 			var x := pad + t * usable
@@ -395,6 +406,9 @@ class FeltSpeechBubble extends Control:
 	signal speaker_tapped
 
 	var show_left_tail: bool = false
+	var max_bubble_width: float = 0.0
+	var font_size: int = 23
+	var speaker_size: int = 54
 	var _panel: PanelContainer
 	var _lbl: Label
 	var _spk_btn: Button
@@ -413,10 +427,10 @@ class FeltSpeechBubble extends Control:
 
 		var hb := HBoxContainer.new()
 		hb.alignment = BoxContainer.ALIGNMENT_CENTER
-		hb.add_theme_constant_override("separation", 12)
+		hb.add_theme_constant_override("separation", 10 if speaker_size < 52 else 12)
 		_panel.add_child(hb)
 
-		_spk_btn = UIFactory.make_icon_circle_button("res://assets/ui/speaker.svg", "S", UIFactory.COL_YELLOW, 54)
+		_spk_btn = UIFactory.make_icon_circle_button("res://assets/ui/speaker.svg", "S", UIFactory.COL_YELLOW, speaker_size)
 		_spk_btn.pressed.connect(func():
 			_spk_btn.pivot_offset = _spk_btn.size * 0.5
 			var tw := create_tween()
@@ -426,8 +440,8 @@ class FeltSpeechBubble extends Control:
 		)
 		hb.add_child(_spk_btn)
 
-		_lbl = UIFactory.make_label("...", 23, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, true)
-		_lbl.custom_minimum_size = Vector2(220, 0)
+		_lbl = UIFactory.make_label("...", font_size, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, true)
+		_lbl.custom_minimum_size = Vector2(200, 0)
 		_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		hb.add_child(_lbl)
 
@@ -471,7 +485,18 @@ class FeltSpeechBubble extends Control:
 		if not is_instance_valid(_lbl) or not is_instance_valid(_panel):
 			return
 		_lbl.text = txt
-		var desired_w := clampf(float(txt.length()) * 31.0 + 72.0, 280.0, 580.0)
+		var max_lbl_w := 580.0
+		var tail_extra := 20.0 if show_left_tail else 0.0
+		var chrome_w := float(speaker_size) + 64.0 + tail_extra
+		if max_bubble_width > 160.0:
+			max_lbl_w = minf(580.0, maxf(160.0, max_bubble_width - chrome_w))
+		elif is_inside_tree():
+			var vp_w := get_viewport_rect().size.x
+			if vp_w > 120.0:
+				max_lbl_w = minf(580.0, maxf(160.0, vp_w - chrome_w - 28.0))
+		var min_lbl_w := minf(280.0, max_lbl_w)
+		var char_px := 26.0 if font_size <= 20 else 31.0
+		var desired_w := clampf(float(txt.length()) * char_px + 56.0, min_lbl_w, max_lbl_w)
 		_lbl.custom_minimum_size.x = desired_w
 
 		if mood == "praise":
@@ -508,6 +533,9 @@ class FeltSpeechBubble extends Control:
 # 4. HANDCRAFTED ROUNDED HONEY-WOOD PLAY TABLE (Sculpted Bevel + Quilted Felt Mat!)
 # ------------------------------------------------------------------------------
 class WoodenToyTray extends Control:
+	var top_lip_ratio: float = 0.26
+	var side_margin: float = 26.0
+
 	func _ready() -> void:
 		material = FeltPuppets.get_plush_mat()
 
@@ -535,9 +563,9 @@ class WoodenToyTray extends Control:
 	func _draw() -> void:
 		var w := size.x
 		var h := size.y
-		var margin_x := 26.0
-		var tray_y := h * 0.26
-		var tray_h := h * 0.70
+		var margin_x := side_margin
+		var tray_y := h * top_lip_ratio
+		var tray_h := h * (0.96 - top_lip_ratio)
 
 		# Soft multi-layer warm feathered cocoa tabletop shadow
 		for sh_i in range(3):
@@ -1217,13 +1245,13 @@ class FeltMemoryCard extends Control:
 			return Vector2(166, 156)
 		return Vector2(146, 126)
 
-	func setup(p_index: int, p_item: Dictionary, p_label: String = "", p_pair_count: int = 2, p_surface_tone: String = "grass") -> void:
+	func setup(p_index: int, p_item: Dictionary, p_label: String = "", p_pair_count: int = 2, p_surface_tone: String = "grass", p_card_size: Vector2 = Vector2.ZERO) -> void:
 		card_index = p_index
 		item_data = p_item
 		label_text = p_label
 		pair_count = p_pair_count
 		surface_tone = p_surface_tone
-		custom_minimum_size = size_for_pairs(pair_count)
+		custom_minimum_size = p_card_size if (p_card_size.x > 0.0 and p_card_size.y > 0.0) else size_for_pairs(pair_count)
 		if is_inside_tree():
 			_rebuild_card()
 
@@ -1243,11 +1271,12 @@ class FeltMemoryCard extends Control:
 		for ch in get_children():
 			ch.queue_free()
 
-		var is_compact := pair_count >= 6 or custom_minimum_size.y <= 134.0
-		var is_medium := not is_compact and (pair_count >= 3 or custom_minimum_size.y <= 160.0)
-		var star_sz := 48 if is_compact else (60 if is_medium else 68)
-		var art_sz := 64 if is_compact else (80 if is_medium else 88)
-		var font_sz := 15 if is_compact else (17 if is_medium else 18)
+		var min_dim := minf(custom_minimum_size.x, custom_minimum_size.y)
+		var is_compact := min_dim <= 130.0 or custom_minimum_size.y <= 134.0
+		var is_medium := not is_compact and (min_dim <= 160.0 or custom_minimum_size.y <= 160.0)
+		var star_sz := int(clampf(min_dim * 0.40, 42.0, 82.0))
+		var art_sz := int(clampf(min_dim * 0.54, 58.0, 108.0))
+		var font_sz := 14 if min_dim <= 122.0 else (15 if is_compact else (17 if is_medium else 19))
 
 		_shadow = FeltPuppets.GroundShadow.new()
 		_shadow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

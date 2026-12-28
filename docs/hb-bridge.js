@@ -359,4 +359,28 @@
       try { window.localStorage.setItem(String(key), String(val)); return true; } catch (_) { return false; }
     }
   };
+
+  window.hbViewport = {
+    info: function () {
+      try {
+        var vw = (window.visualViewport && window.visualViewport.width) || window.innerWidth || document.documentElement.clientWidth || 1024;
+        var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight || document.documentElement.clientHeight || 768;
+        var ua = String(navigator.userAgent || "");
+        var isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && Number(navigator.maxTouchPoints || 0) > 1);
+        var isMobileUA = /iPhone|iPad|iPod|Android|Mobile|Tablet/i.test(ua);
+        var isCoarse = Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+        var isTouch = Boolean(isIOS || isMobileUA || isCoarse);
+        var dpr = Number(window.devicePixelRatio || 1);
+        return JSON.stringify({
+          w: Math.round(vw),
+          h: Math.round(vh),
+          touch: isTouch,
+          ios: isIOS,
+          dpr: dpr
+        });
+      } catch (_) {
+        return JSON.stringify({ w: 1024, h: 768, touch: false, ios: false, dpr: 1 });
+      }
+    }
+  };
 })();

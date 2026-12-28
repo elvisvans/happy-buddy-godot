@@ -812,9 +812,10 @@ func _open_toy_playboard(kind: String, launch_origin: Vector2, animate_open: boo
 		[2, _t("lvl2_name"), Color("#ffd55a"), Color("#fff3c9")],
 		[3, _t("lvl3_name"), Color("#ff9dc4"), Color("#ffe0ed")],
 	]
-	var lv_font_sz := 17 if (is_ph_port or is_ph_land) else 20
-	var lv_star_sz := 17 if (is_ph_port or is_ph_land) else 22
-	var lv_h := 50.0 if is_ph_port else (46.0 if is_ph_land else 56.0)
+	var base_lv_font := 16 if (is_ph_port or is_ph_land) else 19
+	var lv_star_sz := 16 if (is_ph_port or is_ph_land) else 20
+	var lv_h := 56.0 if is_ph_port else (50.0 if is_ph_land else 62.0)
+	var est_btn_inner_w := maxf(84.0, (board_w - float(b_pad_x * 2) - float(ban_pad_x * 2) - (16.0 if is_ph_port else 24.0)) / 3.0 - 24.0)
 
 	for ld in lvl_defs:
 		var lv_num: int = ld[0]
@@ -825,26 +826,36 @@ func _open_toy_playboard(kind: String, launch_origin: Vector2, animate_open: boo
 		var lb := Button.new()
 		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lb.custom_minimum_size = Vector2(0.0, lv_h)
-		UIFactory.style_button(lb, bg_col, 24, rim_col, lv_font_sz, 6 if is_sel else 3, true)
+		UIFactory.style_button(lb, bg_col, 24, rim_col, base_lv_font, 6 if is_sel else 3, true)
 
-		var top_r := HBoxContainer.new()
-		top_r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		top_r.offset_left = 6
-		top_r.offset_right = -6
-		top_r.offset_top = 0
-		top_r.offset_bottom = -4
-		top_r.alignment = BoxContainer.ALIGNMENT_CENTER
-		top_r.add_theme_constant_override("separation", 5 if is_ph_port else 8)
-		top_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		lb.add_child(top_r)
+		# Auto-fit label font so Easy/Medium/Advanced AND bilingual "進階 / Advanced" NEVER overflow the button!
+		var use_fsz := base_lv_font
+		var f := lb.get_theme_font("font")
+		if f:
+			while use_fsz > 11 and f.get_string_size(lv_name, HORIZONTAL_ALIGNMENT_LEFT, -1, use_fsz).x > est_btn_inner_w:
+				use_fsz -= 1
 
+		var lvb := VBoxContainer.new()
+		lvb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		lvb.offset_left = 6
+		lvb.offset_right = -6
+		lvb.offset_top = 4
+		lvb.offset_bottom = -6
+		lvb.alignment = BoxContainer.ALIGNMENT_CENTER
+		lvb.add_theme_constant_override("separation", 1)
+		lvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lb.add_child(lvb)
+
+		var star_cc := CenterContainer.new()
+		star_cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var stars := UIFactory.make_star_cluster(lv_num, lv_star_sz)
 		stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		top_r.add_child(stars)
+		star_cc.add_child(stars)
+		lvb.add_child(star_cc)
 
-		var llbl := UIFactory.make_label(lv_name, lv_font_sz, UIFactory.COL_INK)
+		var llbl := UIFactory.make_label(lv_name, use_fsz, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false)
 		llbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		top_r.add_child(llbl)
+		lvb.add_child(llbl)
 
 		lb.pressed.connect(func():
 			AudioMgr.sfx_pick()
@@ -1163,8 +1174,8 @@ func _build_play_screen() -> void:
 		_play_bubble.speaker_size = 48 if (is_ph_port or is_ph_land) else 54
 		if is_port:
 			_play_bubble.max_bubble_width = vp.x - 24.0
-		elif _layout_profile != "desktop":
-			_play_bubble.max_bubble_width = maxf(300.0, vp.x - buddy_sz.x - 72.0)
+		else:
+			_play_bubble.max_bubble_width = minf(680.0, maxf(300.0, vp.x - buddy_sz.x - 68.0))
 		_play_bubble.speaker_tapped.connect(_speak_current_prompt)
 		right_col.add_child(_play_bubble)
 

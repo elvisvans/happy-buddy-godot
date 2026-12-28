@@ -423,6 +423,7 @@ class FeltSpeechBubble extends Control:
 		_panel.add_theme_stylebox_override("panel", UIFactory.make_box(_tail_color, 34, 3, _tail_rim, 6, 18, 10, 5))
 		UIFactory.add_stitch_to_panel(_panel, Color("#fcf4e6"), 34)
 		_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_panel.minimum_size_changed.connect(_sync_layout)
 		add_child(_panel)
 
 		var hb := HBoxContainer.new()
@@ -431,6 +432,7 @@ class FeltSpeechBubble extends Control:
 		_panel.add_child(hb)
 
 		_spk_btn = UIFactory.make_icon_circle_button("res://assets/ui/speaker.svg", "S", UIFactory.COL_YELLOW, speaker_size)
+		_spk_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		_spk_btn.pressed.connect(func():
 			_spk_btn.pivot_offset = _spk_btn.size * 0.5
 			var tw := create_tween()
@@ -443,6 +445,7 @@ class FeltSpeechBubble extends Control:
 		_lbl = UIFactory.make_label("...", font_size, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, true)
 		_lbl.custom_minimum_size = Vector2(200, 0)
 		_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		hb.add_child(_lbl)
 
 	func _sync_layout() -> void:
@@ -450,6 +453,7 @@ class FeltSpeechBubble extends Control:
 			return
 		var tail_pad := 18.0 if show_left_tail else 0.0
 		_panel.position = Vector2(tail_pad, 0.0)
+		_panel.reset_size()
 		var pmin := _panel.get_combined_minimum_size()
 		_panel.size = pmin
 		custom_minimum_size = Vector2(pmin.x + tail_pad, pmin.y)
@@ -484,20 +488,29 @@ class FeltSpeechBubble extends Control:
 	func set_prompt(txt: String, mood: String = "ask") -> void:
 		if not is_instance_valid(_lbl) or not is_instance_valid(_panel):
 			return
+		# Gently step down font size on very long Level 3 / bilingual prompts so bubble stays compact
+		var use_fsz := font_size
+		if txt.length() > 86:
+			use_fsz = maxi(15, font_size - 5)
+		elif txt.length() > 48:
+			use_fsz = maxi(17, font_size - 3)
+		_lbl.add_theme_font_size_override("font_size", use_fsz)
 		_lbl.text = txt
-		var max_lbl_w := 580.0
+
+		var max_lbl_w := 560.0
 		var tail_extra := 20.0 if show_left_tail else 0.0
 		var chrome_w := float(speaker_size) + 64.0 + tail_extra
 		if max_bubble_width > 160.0:
-			max_lbl_w = minf(580.0, maxf(160.0, max_bubble_width - chrome_w))
+			max_lbl_w = minf(560.0, maxf(160.0, max_bubble_width - chrome_w))
 		elif is_inside_tree():
 			var vp_w := get_viewport_rect().size.x
 			if vp_w > 120.0:
-				max_lbl_w = minf(580.0, maxf(160.0, vp_w - chrome_w - 28.0))
-		var min_lbl_w := minf(280.0, max_lbl_w)
-		var char_px := 26.0 if font_size <= 20 else 31.0
-		var desired_w := clampf(float(txt.length()) * char_px + 56.0, min_lbl_w, max_lbl_w)
-		_lbl.custom_minimum_size.x = desired_w
+				max_lbl_w = minf(560.0, maxf(160.0, vp_w - chrome_w - 28.0))
+		var min_lbl_w := minf(240.0, max_lbl_w)
+		var f := _lbl.get_theme_font("font")
+		var raw_w := (f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, use_fsz).x + 28.0) if f else (float(txt.length()) * float(use_fsz) + 40.0)
+		var desired_w := clampf(raw_w, min_lbl_w, max_lbl_w)
+		_lbl.custom_minimum_size = Vector2(desired_w, 0.0)
 
 		if mood == "praise":
 			_tail_color = Color("#fff5cc")

@@ -30,6 +30,9 @@ var _cam_pivot := Vector2(0.5, 0.5)
 var _parallax_target := Vector2.ZERO
 var _parallax_cur := Vector2.ZERO
 var _shake_offset := Vector2.ZERO
+var _transition_tween: Tween
+var _bg_fade_tween: Tween
+var _is_transitioning: bool = false
 
 const SCENE_TEXTURES := {
 	"meadow": "res://assets/felt/scenes/meadow.jpg",
@@ -284,6 +287,8 @@ func set_scene(scene_key: String, instant: bool = false) -> void:
 	if _bg_next_mat:
 		_bg_next_mat.set_shader_parameter("light_origin", light_orig)
 
+	if _bg_fade_tween and _bg_fade_tween.is_valid():
+		_bg_fade_tween.kill()
 	if instant or _bg_cur.texture == null:
 		_bg_cur.texture = tex
 		_bg_cur.modulate = tint
@@ -291,9 +296,9 @@ func set_scene(scene_key: String, instant: bool = false) -> void:
 	else:
 		_bg_next.texture = tex
 		_bg_next.modulate = Color(tint.r, tint.g, tint.b, 0.0)
-		var tw := create_tween()
-		tw.tween_property(_bg_next, "modulate:a", 1.0, 0.28).set_trans(Tween.TRANS_SINE)
-		tw.finished.connect(func():
+		_bg_fade_tween = create_tween()
+		_bg_fade_tween.tween_property(_bg_next, "modulate:a", 1.0, 0.24).set_trans(Tween.TRANS_SINE)
+		_bg_fade_tween.finished.connect(func():
 			_bg_cur.texture = tex
 			_bg_cur.modulate = tint
 			_bg_next.modulate.a = 0.0
@@ -324,14 +329,59 @@ func set_night_mood(is_sleepy: bool) -> void:
 			_bg_next_mat.set_shader_parameter("night_tint", v)
 	, _night_tint_val, target, 0.45)
 
-func play_wipe_transition(mid_callback: Callable) -> void:
+func is_transitioning() -> bool:
+	return _is_transitioning
+
+func _sync_wipe_aspect() -> void:
+	if _wipe_mat == null:
+		return
+	var vp := get_viewport_rect().size
+	if vp.x <= 1.0 or vp.y <= 1.0:
+		_wipe_mat.set_shader_parameter("aspect_scale", Vector2(1.333, 1.0))
+	elif vp.x >= vp.y:
+		_wipe_mat.set_shader_parameter("aspect_scale", Vector2(vp.x / vp.y, 1.0))
+	else:
+		_wipe_mat.set_shader_parameter("aspect_scale", Vector2(1.0, vp.y / vp.x))
+
+func _run_iris_transition(iris_uv: Vector2, mid_callback: Callable) -> void:
 	if _wipe_mat == null:
 		mid_callback.call()
 		return
-	var tw := create_tween()
-	tw.tween_method(func(v: float): _wipe_mat.set_shader_parameter("progress", v), 0.0, 1.0, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	tw.tween_callback(mid_callback)
-	tw.tween_method(func(v: float): _wipe_mat.set_shader_parameter("progress", v), 1.0, 0.0, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if _transition_tween and _transition_tween.is_valid():
+		_transition_tween.kill()
+	_is_transitioning = true
+	_sync_wipe_aspect()
+	_wipe_mat.set_shader_parameter("iris_center", iris_uv)
+	_wipe_mat.set_shader_parameter("progress", 0.0)
+
+	# Smoothly close wool-felt scalloped iris around tapped landmark (no jarring background zoom jump!)
+	_transition_tween = create_tween()
+	_transition_tween.tween_method(func(v: float):
+		if _wipe_mat != null:
+			_wipe_mat.set_shader_parameter("progress", v)
+	, 0.0, 1.0, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	_transition_tween.tween_callback(func():
+		_cam_zoom = 1.0
+		_cam_pivot = Vector2(0.5, 0.5)
+		mid_callback.call()
+		if _wipe_mat != null:
+			_sync_wipe_aspect()
+			_wipe_mat.set_shader_parameter("iris_center", Vector2(0.5, 0.5))
+	)
+	# Brief settle while 100% opaque so heavy scene instantiation finishes before opening smoothly
+	_transition_tween.tween_interval(0.06)
+	_transition_tween.tween_method(func(v: float):
+		if _wipe_mat != null:
+			_wipe_mat.set_shader_parameter("progress", v)
+	, 1.0, 0.0, 0.26).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_transition_tween.tween_callback(func():
+		_is_transitioning = false
+		if _wipe_mat != null:
+			_wipe_mat.set_shader_parameter("progress", 0.0)
+	)
+
+func play_wipe_transition(mid_callback: Callable) -> void:
+	_run_iris_transition(Vector2(0.5, 0.5), mid_callback)
 
 func _input(event: InputEvent) -> void:
 	if not is_instance_valid(_tap_fx):
@@ -358,19 +408,11 @@ func micro_shake(strength: float = 7.0) -> void:
 
 func zoom_transition_at(global_pt: Vector2, mid_callback: Callable) -> void:
 	var vp := get_viewport_rect().size
-	_cam_pivot = Vector2(clampf(global_pt.x / maxf(1.0, vp.x), 0.15, 0.85), clampf(global_pt.y / maxf(1.0, vp.y), 0.15, 0.85))
-	var tw := create_tween()
-	tw.tween_property(self, "_cam_zoom", 1.26, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	if _wipe_mat != null:
-		tw.parallel().tween_method(func(v: float): _wipe_mat.set_shader_parameter("progress", v), 0.0, 1.0, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	tw.tween_callback(func():
-		_cam_zoom = 1.12
-		_cam_pivot = Vector2(0.5, 0.5)
-		mid_callback.call()
+	var iris_uv := Vector2(
+		clampf(global_pt.x / maxf(1.0, vp.x), 0.12, 0.88),
+		clampf(global_pt.y / maxf(1.0, vp.y), 0.12, 0.88)
 	)
-	tw.tween_property(self, "_cam_zoom", 1.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	if _wipe_mat != null:
-		tw.parallel().tween_method(func(v: float): _wipe_mat.set_shader_parameter("progress", v), 1.0, 0.0, 0.26).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_run_iris_transition(iris_uv, mid_callback)
 
 func burst_reaction(origin: Vector2, reaction: String, combo: int = 1) -> void:
 	if not is_instance_valid(_tap_fx):
@@ -513,7 +555,7 @@ func fly_item_to_target(item: Dictionary, start_pos: Vector2, end_pos: Vector2, 
 		_play_interactive_payoff(flyer, end_pos, reaction)
 		return
 
-	# Beat 1: Proud Showcase Pop right where Chacha tapped! (0.34s)
+	# Beat 1: Proud Showcase Pop right where tapped! (0.34s)
 	var tw := create_tween()
 	tw.tween_property(flyer, "scale", Vector2(1.42, 1.42), 0.17).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(flyer, "rotation_degrees", -11.0, 0.14).set_trans(Tween.TRANS_SINE)

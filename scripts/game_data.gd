@@ -1,6 +1,6 @@
 extends Node
 
-# Complete bilingual game data for Chacha's Happy Buddy (Godot 4)
+# Complete bilingual game data for Happy Buddy (Godot 4)
 
 const ANIMALS := [
 	{"id": "bunny", "en": "Bunny", "zh": "小兔", "icon": "res://assets/animals/bunny.svg", "color": Color("#ffd6e7")},
@@ -192,7 +192,19 @@ const TRAD_TO_SIMP := {
 	"庫": "库", "換": "换", "時": "时", "氈": "毡", "確": "确", "與": "与",
 	"調": "调", "請": "请", "輕": "轻", "閉": "闭", "間": "间", "闖": "闯",
 	"隨": "随", "險": "险", "隱": "隐", "頁": "页", "項": "项", "顯": "显",
-	"鬆": "松", "唸": "念",
+	"鬆": "松", "唸": "念", "覺": "觉", "聯": "联", "應": "应", "該": "该",
+	"過": "过", "問": "问", "濕": "湿", "變": "变", "滾": "滚", "遠": "远",
+	"溫": "温", "涼": "凉", "風": "风", "裝": "装", "護": "护", "鮮": "鲜",
+	"學": "学", "為": "为", "現": "现", "當": "当", "會": "会", "從": "从",
+	"緊": "紧", "滿": "满", "灑": "洒", "壞": "坏", "補": "补", "營": "营",
+	"養": "养", "廳": "厅", "鍋": "锅", "盤": "盘", "擺": "摆", "載": "载",
+	"運": "运", "島": "岛", "離": "离", "細": "细", "帶": "带", "級": "级",
+	"組": "组", "凍": "冻", "藥": "药", "檢": "检", "講": "讲", "處": "处",
+	"霧": "雾", "曬": "晒", "劃": "划", "掃": "扫", "無": "无", "賣": "卖",
+	"願": "愿", "蠟": "蜡", "燭": "烛", "種": "种", "導": "导", "蟲": "虫",
+	"獨": "独", "殼": "壳", "縮": "缩", "歸": "归", "強": "强", "悶": "闷",
+	"濃": "浓", "煙": "烟", "滅": "灭", "燒": "烧", "結": "结", "傾": "倾",
+	"趕": "赶",
 }
 
 const MEMORY_ITEM_POOL: Array[String] = [
@@ -203,7 +215,7 @@ const MEMORY_ITEM_POOL: Array[String] = [
 
 const UI_STRINGS := {
 	"app_kicker": {"en": "For little helpers", "zh": "給小小好幫手"},
-	"app_title": {"en": "Chacha's Happy Buddy", "zh": "茶茶的快樂夥伴"},
+	"app_title": {"en": "Happy Buddy", "zh": "快樂夥伴"},
 	"pick_mode_hint": {"en": "Tap a mode to play!", "zh": "點一個模式開始玩！"},
 	"first_play_today": {"en": "First play today", "zh": "今天第一次玩"},
 	"streak_fmt": {"en": "%d-day streak", "zh": "連續玩了 %d 天"},
@@ -238,14 +250,17 @@ const UI_STRINGS := {
 	"how_many_choices": {"en": "How many choices?", "zh": "選想要幾個選項"},
 	"how_many_items": {"en": "How many items in room?", "zh": "選房間裡放幾個東西"},
 	"lvl1_name": {"en": "Easy", "zh": "簡單"},
-	"lvl1_desc": {"en": "2 big choices", "zh": "2 個大選項"},
-	"lvl1_find_desc": {"en": "4 items in room", "zh": "房間裡 4 個東西"},
+	"lvl1_desc": {"en": "2 choices · Direct", "zh": "2選項 · 直覺認識"},
+	"lvl1_find_desc": {"en": "4 items · Easy", "zh": "4個物件 · 輕鬆找"},
 	"lvl2_name": {"en": "Medium", "zh": "中等"},
-	"lvl2_desc": {"en": "3 choices", "zh": "3 個選項"},
-	"lvl2_find_desc": {"en": "6 items in room", "zh": "房間裡 6 個東西"},
+	"lvl2_desc": {"en": "3 choices · Everyday", "zh": "3選項 · 生活聯想"},
+	"lvl2_find_desc": {"en": "6 items · Look close", "zh": "6個物件 · 細心找"},
 	"lvl3_name": {"en": "Advanced", "zh": "進階"},
-	"lvl3_desc": {"en": "4 choices + hard", "zh": "4 個選項 + 進階題"},
-	"lvl3_find_desc": {"en": "All 8 items", "zh": "房間裡全部 8 個"},
+	"lvl3_desc": {"en": "4 choices · Reasoning", "zh": "4選項 · 因果推理"},
+	"lvl3_find_desc": {"en": "8 items · Challenge", "zh": "8個物件 · 大挑戰"},
+	"step1_pick_level": {"en": "1. Pick Level", "zh": "1. 先選難度"},
+	"step2_pick_topic": {"en": "2. Tap a topic to start!", "zh": "2. 再點一個主題出發！"},
+	"step2_pick_room": {"en": "2. Tap a room to explore!", "zh": "2. 再點一個房間探險！"},
 	"prac_friend": {"en": "Friend", "zh": "換夥伴"},
 	"prac_topic": {"en": "Topic", "zh": "換主題"},
 	"prac_level": {"en": "Level", "zh": "換難度"},
@@ -557,6 +572,8 @@ func _init_items() -> void:
 func _add_round(r: Dictionary) -> void:
 	if not r.has("min_level"):
 		r["min_level"] = 1
+	if not r.has("max_level"):
+		r["max_level"] = 3
 	if not r.has("feeling"):
 		r["feeling"] = "happy"
 	ROUNDS.append(r)
@@ -564,110 +581,131 @@ func _add_round(r: Dictionary) -> void:
 func _init_rounds() -> void:
 	ROUNDS.clear()
 
+	# ==========================================================================
+	# 3-TIER PEDAGOGICAL DIFFICULTY SYSTEM:
+	# - Level 1 (Easy / 簡單): Direct, concrete visual identification ("Find the apple!")
+	# - Level 2 (Medium / 中等): Associative & everyday-context ("What do you bring in rain?", riddles, patterns)
+	# - Level 3 (Advanced / 進階): Causal & reasoning ("Because... / If... then...", color mixing, word problems)
+	# ==========================================================================
+
 	# ==================== 1. FOOD ====================
-	var food_direct := [
+	# Level 1: Direct, unmistakable identification
+	var food_l1 := [
 		["apple", "Find the apple!", "找出蘋果！", "Apple! Crunch crunch!", "蘋果！咔嚓咔嚓！", ["banana", "cookie", "carrot", "bread"]],
 		["banana", "Find the banana!", "找出香蕉！", "Banana! Yellow and yummy!", "香蕉！黃黃甜甜的！", ["apple", "carrot", "cookie", "grape"]],
 		["carrot", "Find the carrot!", "找出紅蘿蔔！", "Carrot! Crunchy!", "紅蘿蔔！脆脆的！", ["cookie", "bone", "ball", "apple"]],
-		["cookie", "{name} wants a cookie!", "{name}想吃餅乾！", "Cookie! Sweet treat!", "餅乾！香香甜甜！", ["soap", "ball", "shoes", "milk"]],
-		["milk", "{name} wants milk. Find milk!", "{name}想喝牛奶，找牛奶！", "Milk! White and yummy!", "牛奶！好好喝！", ["water", "cookie", "ball", "apple"]],
-		["water", "{name} is thirsty! Find water!", "{name}渴了！找出水！", "Water! Fresh and cool!", "水！清涼解渴！", ["milk", "cookie", "hat", "bread"]],
+		["cookie", "Find the cookie!", "找出餅乾！", "Cookie! Sweet treat!", "餅乾！香香甜甜！", ["soap", "ball", "shoes", "milk"]],
+		["milk", "Find the milk!", "找出牛奶！", "Milk! White and yummy!", "牛奶！好好喝！", ["water", "cookie", "ball", "apple"]],
+		["water", "Find the water!", "找出水！", "Water! Fresh and cool!", "水！清涼解渴！", ["milk", "cookie", "hat", "bread"]],
 		["bread", "Find the bread!", "找出麵包！", "Bread! Soft and yummy!", "麵包！軟綿綿！", ["ball", "phone", "door", "apple"]],
-		["ice-cream", "{name} wants a cold treat! Find ice cream!", "{name}想吃冰涼點心！找冰淇淋！", "Ice cream! Yummy cold!", "冰淇淋！冰冰甜甜！", ["bread", "soap", "hat", "milk"]],
+		["ice-cream", "Find the ice cream!", "找出冰淇淋！", "Ice cream! Yummy cold!", "冰淇淋！冰冰甜甜！", ["bread", "soap", "hat", "milk"]],
 		["orange", "Find the orange!", "找出橘子！", "Orange! Juicy!", "橘子！多汁又甜！", ["apple", "banana", "pear", "grape"]],
 		["watermelon", "Find the watermelon!", "找出西瓜！", "Watermelon! Sweet!", "西瓜！好消暑！", ["strawberry", "orange", "apple", "pear"]],
-		["strawberry", "Find the sweet strawberry!", "找出甜甜的草莓！", "Strawberry! Yum!", "草莓！酸酸甜甜！", ["grape", "banana", "orange", "cookie"]],
-		["grape", "Find the purple grapes!", "找出紫色的葡萄！", "Grapes! So yummy!", "葡萄！一串一串！", ["strawberry", "apple", "pear", "cake"]],
+		["strawberry", "Find the strawberry!", "找出草莓！", "Strawberry! Yum!", "草莓！酸酸甜甜！", ["grape", "banana", "orange", "cookie"]],
+		["grape", "Find the grapes!", "找出葡萄！", "Grapes! So yummy!", "葡萄！一串一串！", ["strawberry", "apple", "pear", "cake"]],
 		["pear", "Find the pear!", "找出梨子！", "Pear! Juicy crunch!", "梨子！清甜多汁！", ["apple", "orange", "banana", "egg"]],
 		["egg", "Find the egg!", "找出雞蛋！", "Egg! Good breakfast!", "雞蛋！營養滿滿！", ["bread", "milk", "rice", "cake"]],
-		["rice", "Find the warm rice!", "找出香噴噴的米飯！", "Rice! Yummy!", "米飯！吃飽飽！", ["pizza", "cake", "cookie", "apple"]],
+		["rice", "Find the rice!", "找出米飯！", "Rice! Yummy!", "米飯！吃飽飽！", ["pizza", "cake", "cookie", "apple"]],
 		["pizza", "Find the pizza!", "找出披薩！", "Pizza! Cheesy yummy!", "披薩！起司好香！", ["cake", "bread", "rice", "egg"]],
-		["cake", "Party time! Find the birthday cake!", "派對時間！找生日蛋糕！", "Cake! Happy party!", "蛋糕！祝你開心！", ["cookie", "pizza", "ice-cream", "bread"]],
-		["juice", "{name} wants sweet fruit juice!", "{name}想喝甜甜的果汁！", "Juice! Sip sip!", "果汁！吸一口！", ["milk", "water", "cup", "cookie"]],
-		["cup", "What do we pour drinks into? Find the cup!", "倒水喝要用什麼？找杯子！", "A cup! Great!", "杯子！拿穩喔！", ["apple", "bread", "ball", "shoes"]],
+		["cake", "Find the cake!", "找出蛋糕！", "Cake! Happy party!", "蛋糕！祝你開心！", ["cookie", "pizza", "ice-cream", "bread"]],
+		["juice", "Find the juice!", "找出果汁！", "Juice! Sip sip!", "果汁！吸一口！", ["milk", "water", "cup", "cookie"]],
 	]
-	for fd in food_direct:
-		var wrongs: Array = []
-		for w in fd[5]:
-			if ITEMS.has(w):
-				wrongs.append(w)
+	for fd in food_l1:
 		_add_round({
-			"id": "food-" + fd[0], "category": "food", "feeling": "hungry" if fd[0] != "water" and fd[0] != "milk" and fd[0] != "juice" else "thirsty",
+			"id": "food-l1-" + fd[0], "category": "food", "min_level": 1, "max_level": 1,
+			"feeling": "thirsty" if fd[0] in ["water", "milk", "juice"] else "hungry",
 			"prompt_en": fd[1], "prompt_zh": fd[2], "praise_en": fd[3], "praise_zh": fd[4],
-			"correct": [fd[0]], "wrong": wrongs
+			"correct": [fd[0]], "wrong": fd[5]
 		})
-	_add_round({
-		"id": "food-hungry-any", "category": "food", "feeling": "hungry",
-		"prompt_en": "{name} is hungry! Give food!", "prompt_zh": "{name}肚子餓了！給食物吃！",
-		"praise_en": "Yum yum! {name} loves that!", "praise_zh": "啊嗚！{name}最愛吃了！",
-		"correct": ["banana", "apple", "carrot", "cookie"], "wrong": ["ball", "bed", "soap", "shoes"]
-	})
-	_add_round({
-		"id": "food-thirsty-any", "category": "food", "feeling": "thirsty",
-		"prompt_en": "{name} is thirsty! Give a drink!", "prompt_zh": "{name}口渴了！給飲料喝！",
-		"praise_en": "Sip sip! So good!", "praise_zh": "咕嚕咕嚕！好好喝！",
-		"correct": ["milk", "water", "juice"], "wrong": ["cookie", "ball", "bed", "hat"]
-	})
-	_add_round({
-		"id": "food-adv-red-crunchy", "category": "food", "feeling": "hungry", "min_level": 3,
-		"prompt_en": "A shiny red crunchy fruit for {name}!", "prompt_zh": "紅通通又脆脆的水果是什麼？",
-		"praise_en": "Apple! Crunch crunch!", "praise_zh": "蘋果！咔嚓咔嚓！",
-		"correct": ["apple"], "wrong": ["banana", "grape", "milk", "bread"]
-	})
+	# Level 2: Everyday needs & associative food prompts
+	var food_l2 := [
+		["food-hungry-any", "hungry", "{name} is hungry! Give something to eat!", "{name}肚子餓了！拿可以吃的食物給牠！", "Yum yum! {name} loves that!", "啊嗚！{name}最愛吃了！", ["banana", "apple", "carrot", "cookie"], ["ball", "bed", "soap", "shoes"]],
+		["food-thirsty-any", "thirsty", "{name} is thirsty! Give something to drink!", "{name}口渴了！拿可以喝的飲料給牠！", "Sip sip! So good!", "咕嚕咕嚕！好好喝！", ["milk", "water", "juice"], ["cookie", "ball", "bed", "hat"]],
+		["food-l2-cup", "thirsty", "What do we pour drinks into?", "倒水或牛奶喝要用什麼裝？", "A cup! Great!", "杯子！拿穩喔！", ["cup"], ["apple", "bread", "ball", "shoes"]],
+		["food-l2-icecream", "hungry", "{name} wants a cold sweet treat! Which one?", "{name}想吃冰冰甜甜的點心，要選哪一個？", "Ice cream! Yummy cold!", "冰淇淋！冰冰甜甜！", ["ice-cream"], ["bread", "rice", "egg", "soap"]],
+		["food-l2-cake", "happy", "It is party time! What treat has candles?", "生日派對到了！大家一起吃什麼慶祝？", "Birthday cake! Yay!", "生日蛋糕！祝你開心！", ["cake"], ["rice", "egg", "carrot", "soap"]],
+		["food-l2-grape", "hungry", "Which purple fruit grows in a bunch?", "哪一種水果是紫色一串一串的？", "Purple grapes!", "答對了！是紫色的葡萄！", ["grape"], ["strawberry", "apple", "pear", "banana"]],
+		["food-l2-banana", "hungry", "Which yellow fruit do we peel before eating?", "哪一種黃黃長長的水果要剝皮吃？", "Banana! Sweet!", "香蕉！黃黃甜甜的！", ["banana"], ["apple", "grape", "cookie", "milk"]],
+		["food-l2-watermelon", "hungry", "Which big green fruit is juicy red inside?", "哪一種大水果外面綠綠、裡面紅紅好多汁？", "Watermelon! So juicy!", "西瓜！好消暑！", ["watermelon"], ["orange", "pear", "bread", "egg"]],
+		["food-l2-milk", "thirsty", "Which white drink comes from a cow?", "哪一種白白營養的飲料是乳牛產的？", "Milk! White and yummy!", "牛奶！好好喝！", ["milk"], ["juice", "water", "bread", "apple"]],
+	]
+	for f2 in food_l2:
+		_add_round({
+			"id": f2[0], "category": "food", "min_level": 2, "max_level": 2, "feeling": f2[1],
+			"prompt_en": f2[2], "prompt_zh": f2[3], "praise_en": f2[4], "praise_zh": f2[5],
+			"correct": f2[6], "wrong": f2[7]
+		})
+	# Level 3: Causal food & dining reasoning
+	var food_l3 := [
+		["food-adv-red-crunchy", "hungry", "A shiny red crunchy fruit for {name}! Which one?", "紅通通又脆脆的水果是什麼？", "Apple! Crunch crunch!", "蘋果！咔嚓咔嚓！", ["apple"], ["banana", "grape", "milk", "bread"]],
+		["food-l3-pour", "thirsty", "If we pour milk without this, it spills everywhere! What do we need first?", "如果倒牛奶沒有拿這一樣，會灑得到處都是，要先拿什麼？", "A cup holds the milk!", "先拿杯子裝才不會灑！", ["cup"], ["bread", "cookie", "apple", "ball"]],
+		["food-l3-hotday", "hungry", "It is super hot in summer! Which icy treat helps cool down right away?", "夏天大太陽熱呼呼，吃哪一樣冰涼點心能馬上降溫？", "Ice cream cools us down!", "吃冰淇淋馬上變涼快！", ["ice-cream"], ["rice", "bread", "egg", "pizza"]],
+		["food-l3-run-water", "thirsty", "{name} ran ten laps and is sweating! What is best to rehydrate?", "{name}跑了好久滿頭大汗、口乾舌燥，喝什麼最解渴補水？", "Fresh water is the best!", "喝白開水最解渴！", ["water"], ["cookie", "cake", "bread", "pizza"]],
+		["food-l3-birthday", "happy", "Friends are singing Happy Birthday! What should we bring to blow out candles?", "大家正在唱生日快樂歌，要端出什麼讓壽星吹蠟燭許願？", "A birthday cake!", "端出生日蛋糕吹蠟燭！", ["cake"], ["carrot", "rice", "egg", "bread"]],
+		["food-l3-breakfast", "hungry", "Before school, {name} needs warm food for energy. Which is a healthy breakfast?", "上學前肚子餓沒力氣，吃哪一樣營養食物能讓身體有力氣？", "Egg gives great energy!", "吃雞蛋營養滿滿有力氣！", ["egg"], ["ice-cream", "cookie", "ball", "soap"]],
+		["food-l3-juice-fruit", "thirsty", "If we squeeze fresh sweet oranges, what yummy drink do we get?", "把新鮮水果壓出汁來，會變成哪一種好喝的飲料？", "Fruit juice! Yum!", "壓出來就變成果汁了！", ["juice"], ["milk", "bread", "cake", "egg"]],
+		["food-l3-crunchy-snack", "hungry", "{name} wants a healthy crunchy veggie instead of candy. Which one?", "不想吃太甜的點心，想換成脆脆的健康蔬菜，應該選哪個？", "Crunchy carrot!", "選紅蘿蔔健康又脆脆！", ["carrot"], ["cake", "ice-cream", "cookie", "pizza"]],
+	]
+	for f3 in food_l3:
+		_add_round({
+			"id": f3[0], "category": "food", "min_level": 3, "max_level": 3, "feeling": f3[1],
+			"prompt_en": f3[2], "prompt_zh": f3[3], "praise_en": f3[4], "praise_zh": f3[5],
+			"correct": f3[6], "wrong": f3[7]
+		})
 
 	# ==================== 2. FEELINGS ====================
-	_add_round({
-		"id": "feel-sad-hug", "category": "feelings", "feeling": "sad",
-		"prompt_en": "{name} is sad. Give a big hug!", "prompt_zh": "{name}很難過，給一個大抱抱！",
-		"praise_en": "Aww, big hug! {name} feels better!", "praise_zh": "溫暖抱抱！{name}開心多了！",
-		"correct": ["hug"], "wrong": ["apple", "ball", "soap", "shoes"]
-	})
-	_add_round({
-		"id": "feel-sleepy-bed", "category": "feelings", "feeling": "sleepy",
-		"prompt_en": "{name} is sleepy. Time for bed!", "prompt_zh": "{name}好睏喔，該上床睡覺了！",
-		"praise_en": "Night night, {name}!", "praise_zh": "晚安好夢，{name}！",
-		"correct": ["bed"], "wrong": ["banana", "ball", "cookie", "sun"]
-	})
-	_add_round({
-		"id": "feel-happy-play", "category": "feelings", "feeling": "happy",
-		"prompt_en": "{name} is happy! Let's play!", "prompt_zh": "{name}好開心！一起玩玩具吧！",
-		"praise_en": "Yay! {name} loves to play!", "praise_zh": "耶！{name}最喜歡玩了！",
-		"correct": ["ball", "toy"], "wrong": ["bed", "soap", "brush", "clock"]
-	})
-	_add_round({
-		"id": "feel-angry-hug", "category": "feelings", "feeling": "angry",
-		"prompt_en": "{name} is angry. Give a hug to calm down!", "prompt_zh": "{name}生氣了，給抱抱安撫一下！",
-		"praise_en": "Hug helps! Feeling calmer!", "praise_zh": "抱抱真有用！不生氣了！",
-		"correct": ["hug"], "wrong": ["soap", "car", "tv", "shoes"]
-	})
-	_add_round({
-		"id": "feel-scared-hug", "category": "feelings", "feeling": "scared",
-		"prompt_en": "{name} is scared. Give a comforting hug!", "prompt_zh": "{name}好害怕，快給安全抱抱！",
-		"praise_en": "Safe hug! Brave buddy!", "praise_zh": "安全抱抱！不怕不怕！",
-		"correct": ["hug"], "wrong": ["ball", "cookie", "slide", "phone"]
-	})
-	_add_round({
-		"id": "feel-love-flower", "category": "feelings", "feeling": "love",
-		"prompt_en": "{name} loves you! Give a pretty flower!", "prompt_zh": "{name}好愛你！送一朵漂亮的花！",
-		"praise_en": "A sweet flower! So much love!", "praise_zh": "香香的花朵！滿滿的愛！",
-		"correct": ["flower"], "wrong": ["soap", "shoes", "truck", "lamp"]
-	})
-	var feel_quizzes := [
-		["feel-q-happy", "happy", "{name} is smiling! How does {name} feel?", "{name}笑咪咪的！{name}感覺怎麼樣？", "Yes! Happy!", "答對了！是開心！", "feel-happy", ["feel-sad", "feel-sleepy", "feel-angry"]],
-		["feel-q-sad", "sad", "{name} dropped the ice cream! How does {name} feel?", "{name}冰淇淋掉地上了！感覺怎麼樣？", "Yes! Sad. Let's hug!", "難過！我們抱抱！", "feel-sad", ["feel-happy", "feel-sleepy", "feel-hungry"]],
-		["feel-q-hungry", "hungry", "{name}'s tummy is rumbling! How does {name} feel?", "{name}肚子咕嚕叫！感覺怎麼樣？", "Yes! Hungry!", "答對了！是餓了！", "feel-hungry", ["feel-sleepy", "feel-thirsty", "feel-sad"]],
-		["feel-q-thirsty", "thirsty", "{name} ran fast and wants water! How does {name} feel?", "{name}跑了好久想喝水！感覺怎麼樣？", "Yes! Thirsty!", "答對了！是渴了！", "feel-thirsty", ["feel-hungry", "feel-sleepy", "feel-angry"]],
-		["feel-q-sleepy", "sleepy", "Yawn! {name}'s eyes are closing! How does {name} feel?", "哈欠！{name}眼皮要閉起來了！感覺怎麼樣？", "Yes! Sleepy!", "答對了！是睏了！", "feel-sleepy", ["feel-happy", "feel-thirsty", "feel-surprised"]],
-		["feel-q-angry", "angry", "{name} is grumpy! How does {name} feel?", "{name}氣呼呼的！感覺怎麼樣？", "Yes! Angry! Deep breath!", "生氣！深呼吸一下！", "feel-angry", ["feel-happy", "feel-sleepy", "feel-love"]],
-		["feel-q-scared", "scared", "Boom! Loud thunder! How does {name} feel?", "轟隆！外面打雷了！{name}感覺怎麼樣？", "Yes! Scared! It's okay!", "害怕！不怕不怕！", "feel-scared", ["feel-happy", "feel-hungry", "feel-sleepy"]],
-		["feel-q-surprised", "surprised", "Whoa! A surprise gift! How does {name} feel?", "哇！打開驚喜禮物盒！感覺怎麼樣？", "Yes! Surprised!", "答對了！好驚訝！", "feel-surprised", ["feel-sleepy", "feel-sad", "feel-angry"]],
-		["feel-q-love", "love", "{name} gets a sweet cuddle! How does {name} feel?", "{name}得到大抱抱！感覺怎麼樣？", "Yes! Full of love!", "滿滿的愛心！好溫暖！", "feel-love", ["feel-angry", "feel-scared", "feel-sleepy"]],
+	# Level 1: Direct emotion recognition
+	var feel_l1 := [
+		["feel-l1-happy", "happy", "Find Happy!", "找出開心的表情！", "Yes! Happy!", "答對了！是開心！", "feel-happy", ["feel-sad", "feel-sleepy", "feel-angry"]],
+		["feel-l1-sad", "sad", "Find Sad!", "找出難過的表情！", "Yes! Sad!", "答對了！是難過！", "feel-sad", ["feel-happy", "feel-sleepy", "feel-love"]],
+		["feel-l1-sleepy", "sleepy", "Find Sleepy!", "找出睏了的表情！", "Yes! Sleepy!", "答對了！是睏了！", "feel-sleepy", ["feel-happy", "feel-angry", "feel-surprised"]],
+		["feel-l1-hungry", "hungry", "Find Hungry!", "找出餓了的表情！", "Yes! Hungry!", "答對了！是餓了！", "feel-hungry", ["feel-sleepy", "feel-sad", "feel-scared"]],
+		["feel-l1-thirsty", "thirsty", "Find Thirsty!", "找出渴了的表情！", "Yes! Thirsty!", "答對了！是渴了！", "feel-thirsty", ["feel-hungry", "feel-angry", "feel-sleepy"]],
+		["feel-l1-angry", "angry", "Find Angry!", "找出生氣的表情！", "Yes! Angry!", "答對了！是生氣！", "feel-angry", ["feel-happy", "feel-love", "feel-sleepy"]],
+		["feel-l1-scared", "scared", "Find Scared!", "找出害怕的表情！", "Yes! Scared!", "答對了！是害怕！", "feel-scared", ["feel-happy", "feel-love", "feel-hungry"]],
+		["feel-l1-surprised", "surprised", "Find Surprised!", "找出驚訝的表情！", "Yes! Surprised!", "答對了！是驚訝！", "feel-surprised", ["feel-sleepy", "feel-sad", "feel-angry"]],
+		["feel-l1-love", "love", "Find Love!", "找出愛心！", "Yes! Full of love!", "答對了！是愛心！", "feel-love", ["feel-angry", "feel-scared", "feel-sleepy"]],
 	]
-	for fq in feel_quizzes:
+	for fl1 in feel_l1:
 		_add_round({
-			"id": fq[0], "category": "feelings", "feeling": fq[1],
-			"prompt_en": fq[2], "prompt_zh": fq[3], "praise_en": fq[4], "praise_zh": fq[5],
-			"correct": [fq[6]], "wrong": fq[7]
+			"id": fl1[0], "category": "feelings", "min_level": 1, "max_level": 1, "feeling": fl1[1],
+			"prompt_en": fl1[2], "prompt_zh": fl1[3], "praise_en": fl1[4], "praise_zh": fl1[5],
+			"correct": [fl1[6]], "wrong": fl1[7]
+		})
+	# Level 2: Everyday feeling cues & caring actions
+	var feel_l2 := [
+		["feel-sad-hug", "sad", "{name} is sad. Give a big hug!", "{name}很難過，給一個大抱抱！", "Aww, big hug! {name} feels better!", "溫暖抱抱！{name}開心多了！", ["hug"], ["apple", "ball", "soap", "shoes"]],
+		["feel-sleepy-bed", "sleepy", "{name} is sleepy. Time for bed!", "{name}好睏喔，該去哪裡睡覺？", "Night night, {name}!", "晚安好夢，{name}！", ["bed"], ["banana", "ball", "cookie", "sun"]],
+		["feel-happy-play", "happy", "{name} is happy! Let's play with a toy!", "{name}好開心！一起玩什麼最有趣？", "Yay! {name} loves to play!", "耶！{name}最喜歡玩了！", ["ball", "toy"], ["bed", "soap", "brush", "clock"]],
+		["feel-q-happy", "happy", "{name} is smiling big! How does {name} feel?", "{name}笑咪咪的！{name}現在感覺怎麼樣？", "Yes! Happy!", "答對了！是開心！", ["feel-happy"], ["feel-sad", "feel-sleepy", "feel-angry"]],
+		["feel-q-hungry", "hungry", "{name}'s tummy is rumbling! How does {name} feel?", "{name}肚子咕嚕咕嚕叫！感覺怎麼樣？", "Yes! Hungry!", "答對了！是餓了！", ["feel-hungry"], ["feel-sleepy", "feel-thirsty", "feel-sad"]],
+		["feel-q-thirsty", "thirsty", "{name} ran fast and wants water! How does {name} feel?", "{name}跑了好久想喝水！感覺怎麼樣？", "Yes! Thirsty!", "答對了！是渴了！", ["feel-thirsty"], ["feel-hungry", "feel-sleepy", "feel-angry"]],
+		["feel-q-sleepy", "sleepy", "Yawn! {name}'s eyes are closing! How does {name} feel?", "哈欠！{name}眼皮要閉起來了！感覺怎麼樣？", "Yes! Sleepy!", "答對了！是睏了！", ["feel-sleepy"], ["feel-happy", "feel-thirsty", "feel-surprised"]],
+		["feel-q-angry", "angry", "{name} is frowning and grumpy! How does {name} feel?", "{name}眉頭皺皺氣呼呼的！感覺怎麼樣？", "Yes! Angry! Deep breath!", "生氣！深呼吸一下！", ["feel-angry"], ["feel-happy", "feel-sleepy", "feel-love"]],
+		["feel-q-love", "love", "{name} gets a sweet cuddle! How does {name} feel?", "{name}得到大抱抱！心裡感覺怎麼樣？", "Yes! Full of love!", "滿滿的愛心！好溫暖！", ["feel-love"], ["feel-angry", "feel-scared", "feel-sleepy"]],
+	]
+	for fl2 in feel_l2:
+		_add_round({
+			"id": fl2[0], "category": "feelings", "min_level": 2, "max_level": 2, "feeling": fl2[1],
+			"prompt_en": fl2[2], "prompt_zh": fl2[3], "praise_en": fl2[4], "praise_zh": fl2[5],
+			"correct": fl2[6], "wrong": fl2[7]
+		})
+	# Level 3: Causal emotions & empathy problem-solving
+	var feel_l3 := [
+		["feel-q-sad", "sad", "{name} dropped the ice cream on the ground! How does {name} feel?", "{name}的冰淇淋掉地上了不能吃，所以心裡覺得怎麼樣？", "Yes! Sad. Let's hug!", "覺得難過！我們給抱抱！", ["feel-sad"], ["feel-happy", "feel-sleepy", "feel-hungry"]],
+		["feel-q-scared", "scared", "Boom! Loud thunder outside! How does {name} feel?", "轟隆！外面突然打大雷嚇一跳，{name}覺得怎麼樣？", "Yes! Scared! It's okay!", "覺得害怕！不怕不怕！", ["feel-scared"], ["feel-happy", "feel-hungry", "feel-sleepy"]],
+		["feel-q-surprised", "surprised", "Whoa! A secret gift popped open! How does {name} feel?", "哇！突然收到意想不到的驚喜禮物盒，感覺怎麼樣？", "Yes! Surprised!", "答對了！好驚訝！", ["feel-surprised"], ["feel-sleepy", "feel-sad", "feel-angry"]],
+		["feel-angry-hug", "angry", "{name} is upset and angry. What gentle thing helps calm down?", "{name}生氣氣呼呼的，做什麼溫柔的事能讓心情平靜下來？", "A warm hug helps!", "給一個大抱抱就不生氣了！", ["hug"], ["soap", "car", "tv", "shoes"]],
+		["feel-scared-hug", "scared", "Because it's dark and scary, what makes {name} feel safe again?", "因為打雷好害怕，做什麼能讓{name}馬上覺得安心不怕？", "Safe hug! Brave buddy!", "安全大抱抱！不怕不怕！", ["hug"], ["ball", "cookie", "slide", "phone"]],
+		["feel-love-flower", "love", "A friend helped you today! What sweet gift shows thank you and love?", "好朋友今天幫了你的忙，送哪一樣漂亮東西最能表達謝謝和愛？", "A sweet flower! So much love!", "送香香的花朵表達愛意！", ["flower"], ["soap", "shoes", "truck", "lamp"]],
+		["feel-l3-tired-rest", "sleepy", "{name} stayed up too late and keeps yawning. Where should {name} go to feel better?", "{name}晚上太晚睡一直打哈欠沒精神，現在最需要去哪裡休息？", "Rest in bed!", "上床好好睡一覺就有精神！", ["bed"], ["ball", "car", "cake", "shoes"]],
+		["feel-l3-hungry-fix", "hungry", "{name} skipped breakfast so tummy hurts from hunger. What fixes that?", "{name}沒吃早餐肚子餓到沒力氣，給哪一樣才能解決肚子餓？", "Yummy food helps!", "吃蘋果補充滿滿元氣！", ["apple"], ["soap", "shoes", "key", "clock"]],
+	]
+	for fl3 in feel_l3:
+		_add_round({
+			"id": fl3[0], "category": "feelings", "min_level": 3, "max_level": 3, "feeling": fl3[1],
+			"prompt_en": fl3[2], "prompt_zh": fl3[3], "praise_en": fl3[4], "praise_zh": fl3[5],
+			"correct": fl3[6], "wrong": fl3[7]
 		})
 
 	# ==================== 3. COLORS ====================
@@ -691,17 +729,36 @@ func _init_rounds() -> void:
 			if cid != cd[0]:
 				wrongs.append(cid)
 		wrongs.shuffle()
+		# Level 1: Direct color recognition
 		_add_round({
-			"id": "col-find-" + cd[0], "category": "colors",
+			"id": "col-find-" + cd[0], "category": "colors", "min_level": 1, "max_level": 1,
 			"prompt_en": "Find the color %s!" % cd[1], "prompt_zh": "找出%s！" % cd[2],
 			"praise_en": "Yes! %s!" % cd[1], "praise_zh": "對了！是%s！" % cd[2],
 			"correct": [cd[0]], "wrong": wrongs.slice(0, 4)
 		})
+		# Level 2: Everyday object-to-color association
 		_add_round({
-			"id": "col-riddle-" + cd[0], "category": "colors", "min_level": 2 if i >= 6 else 1,
+			"id": "col-riddle-" + cd[0], "category": "colors", "min_level": 2, "max_level": 2,
 			"prompt_en": cd[3], "prompt_zh": cd[4],
 			"praise_en": "%s! Great eyes!" % cd[1], "praise_zh": "答對了！是%s！" % cd[2],
 			"correct": [cd[0]], "wrong": wrongs.slice(0, 4)
+		})
+	# Level 3: Causal color mixing & real-world color rules
+	var color_l3 := [
+		["col-l3-mix-orange", "If we mix RED and YELLOW paint together, what new color do we get?", "把紅色和黃色顏料混在一起，會變成哪一種新顏色？", "Red and yellow make orange!", "紅加黃會變成橘色！", "color-orange", ["color-blue", "color-purple", "color-green", "color-black"]],
+		["col-l3-mix-green", "If we mix BLUE and YELLOW paint together, what leaf color do we get?", "把藍色和黃色顏料混在一起，會變成樹葉的哪種顏色？", "Blue and yellow make green!", "藍加黃會變成綠色！", "color-green", ["color-red", "color-pink", "color-purple", "color-orange"]],
+		["col-l3-mix-purple", "If we mix RED and BLUE paint together, what grape color do we get?", "把紅色和藍色顏料混在一起，會變成葡萄的哪種顏色？", "Red and blue make purple!", "紅加藍會變成紫色！", "color-purple", ["color-yellow", "color-green", "color-orange", "color-white"]],
+		["col-l3-mix-pink", "If we mix RED paint with lots of WHITE, what soft color do we get?", "把紅色顏料加上很多白色，會變成溫柔的哪種顏色？", "Red and white make pink!", "紅加白會變成粉紅色！", "color-pink", ["color-green", "color-black", "color-blue", "color-brown"]],
+		["col-l3-traffic-go", "At a crosswalk, which traffic light color means it is safe to GO?", "過馬路時，紅綠燈亮起哪個顏色才代表可以安全通行？", "Green means go!", "綠燈才能安全過馬路！", "color-green", ["color-red", "color-purple", "color-pink", "color-brown"]],
+		["col-l3-firetruck", "Fire trucks are painted a bright color so cars see them fast. Which color?", "消防車為了讓大家一眼看見趕快讓路，車身塗成什麼醒目的顏色？", "Bright red!", "消防車是醒目的紅色！", "color-red", ["color-white", "color-brown", "color-pink", "color-purple"]],
+		["col-l3-night-dark", "When the sun sets and all lights turn off, what color does the sky become?", "太陽下山沒有陽光了，整片夜空會變成什麼顏色？", "Dark black night!", "沒有光線就變成黑色！", "color-black", ["color-yellow", "color-orange", "color-pink", "color-green"]],
+		["col-l3-winter-snow", "When snow falls all winter and covers the ground, what color is the yard?", "冬天下了一整晚大雪覆蓋大地，院子會變成什麼顏色？", "Snowy white!", "積滿雪就會變成白色！", "color-white", ["color-black", "color-orange", "color-purple", "color-brown"]],
+	]
+	for c3 in color_l3:
+		_add_round({
+			"id": c3[0], "category": "colors", "min_level": 3, "max_level": 3,
+			"prompt_en": c3[1], "prompt_zh": c3[2], "praise_en": c3[3], "praise_zh": c3[4],
+			"correct": [c3[5]], "wrong": c3[6]
 		})
 
 	# ==================== 4. NUMBERS & MATH 1-20 ====================
@@ -715,8 +772,10 @@ func _init_rounds() -> void:
 			if k != n:
 				wrongs.append("num-%d" % k)
 		wrongs.shuffle()
+		# Level 1: 1-10 direct number finding; Level 2: 11-20
 		_add_round({
-			"id": "num-find-%d" % n, "category": "numbers", "min_level": 1 if n <= 10 else 2,
+			"id": "num-find-%d" % n, "category": "numbers",
+			"min_level": 1 if n <= 10 else 2, "max_level": 1 if n <= 10 else 2,
 			"prompt_en": "Find number %s!" % item["en"], "prompt_zh": "找出數字 %d（%s）！" % [n, item["zh"]],
 			"praise_en": "Yes! Number %d!" % n, "praise_zh": "對了！是數字 %d！" % n,
 			"correct": [nid], "wrong": wrongs.slice(0, 4)
@@ -735,8 +794,10 @@ func _init_rounds() -> void:
 			var v: int = cnt + int(d)
 			if v >= 1 and v <= 20 and v != cnt:
 				wrongs.append("num-%d" % v)
+		# Level 1: count 2..5; Level 2: count 6..12
+		var c_lv := 1 if cnt <= 5 else 2
 		_add_round({
-			"id": "math-count-%d" % cnt, "category": "numbers", "min_level": 2 if cnt > 8 else 1,
+			"id": "math-count-%d" % cnt, "category": "numbers", "min_level": c_lv, "max_level": c_lv,
 			"prompt_en": "Count them! How many %s?" % cs[2], "prompt_zh": "數一數！一共有幾個%s？" % cs[3],
 			"praise_en": "Yes! %d %s!" % [cnt, cs[2]], "praise_zh": "答對了！一共有 %d 個！" % cnt,
 			"correct": ["num-%d" % cnt], "wrong": wrongs,
@@ -756,8 +817,10 @@ func _init_rounds() -> void:
 			var v: int = ans + int(d)
 			if v >= 1 and v <= 20 and v != ans:
 				wrongs.append("num-%d" % v)
+		# Level 2: small sums <= 6; Level 3: bigger sums >= 7
+		var add_lv := 2 if ans <= 6 else 3
 		_add_round({
-			"id": "math-add-%d-%d" % [a, b], "category": "numbers", "min_level": 2 if ans > 6 else 1,
+			"id": "math-add-%d-%d" % [a, b], "category": "numbers", "min_level": add_lv, "max_level": add_lv,
 			"prompt_en": "%d plus %d makes how many?" % [a, b], "prompt_zh": "%d 加 %d 等於多少？" % [a, b],
 			"praise_en": "%d plus %d is %d!" % [a, b, ans], "praise_zh": "對了！%d 加 %d 等於 %d！" % [a, b, ans],
 			"correct": ["num-%d" % ans], "wrong": wrongs,
@@ -774,8 +837,9 @@ func _init_rounds() -> void:
 			var v: int = ans + int(d)
 			if v >= 1 and v <= 15 and v != ans:
 				wrongs.append("num-%d" % v)
+		# Level 3: causal subtraction ("had X, took Y away -> how many left?")
 		_add_round({
-			"id": "math-sub-%d-%d" % [tot, tk], "category": "numbers", "min_level": 2,
+			"id": "math-sub-%d-%d" % [tot, tk], "category": "numbers", "min_level": 3, "max_level": 3,
 			"prompt_en": "%d take away %d. How many left?" % [tot, tk], "prompt_zh": "本來有 %d 個，拿走 %d 個，還剩幾個？" % [tot, tk],
 			"praise_en": "%d left! Great math!" % ans, "praise_zh": "還剩 %d 個！好聰明！" % ans,
 			"correct": ["num-%d" % ans], "wrong": wrongs,
@@ -787,13 +851,32 @@ func _init_rounds() -> void:
 		for k in [2, 4, 7, 11, 1, 3, 6, 9]:
 			if k != hr and wrongs.size() < 4:
 				wrongs.append("num-%d" % k)
+		var clk_lv := 2 if hr in [3, 6, 9, 12] else 3
 		_add_round({
-			"id": "math-clock-%d" % hr, "category": "numbers", "min_level": 2,
+			"id": "math-clock-%d" % hr, "category": "numbers", "min_level": clk_lv, "max_level": clk_lv,
 			"prompt_en": "Look at the clock! What o'clock is it?", "prompt_zh": "看時鐘！現在是幾點鐘？",
 			"praise_en": "It is %d o'clock!" % hr, "praise_zh": "現在是 %d 點鐘！" % hr,
 			"correct": ["num-%d" % hr], "wrong": wrongs,
 			"visual": {"type": "clock", "hour": hr}
 		})
+
+	# Level 3 causal story word problems
+	_add_round({
+		"id": "math-l3-story-apple", "category": "numbers", "min_level": 3, "max_level": 3,
+		"prompt_en": "{name} picked 3 apples and got 2 more! How many in total?",
+		"prompt_zh": "{name}本來有 3 顆蘋果，又摘了 2 顆，現在一共有幾顆？",
+		"praise_en": "5 apples in total!", "praise_zh": "一共有 5 顆蘋果！",
+		"correct": ["num-5"], "wrong": ["num-3", "num-4", "num-6", "num-7"],
+		"visual": {"type": "add", "a": 3, "b": 2, "item_id": "apple"}
+	})
+	_add_round({
+		"id": "math-l3-story-cookie", "category": "numbers", "min_level": 3, "max_level": 3,
+		"prompt_en": "There were 6 cookies and {name} ate 2! How many are left?",
+		"prompt_zh": "盤子裡本來有 6 塊餅乾，被吃掉 2 塊後，還剩幾塊？",
+		"praise_en": "4 cookies left!", "praise_zh": "還剩 4 塊餅乾！",
+		"correct": ["num-4"], "wrong": ["num-2", "num-3", "num-5", "num-6"],
+		"visual": {"type": "sub", "total": 6, "take": 2, "item_id": "cookie"}
+	})
 
 	# ==================== 5. ANIMALS ====================
 	var ani_riddles := [
@@ -829,29 +912,48 @@ func _init_rounds() -> void:
 			if oid != ar[0]:
 				wrongs.append(oid)
 		wrongs.shuffle()
+		# Level 1: Direct animal identification
 		_add_round({
-			"id": "ani-find-" + ar[0], "category": "animals",
+			"id": "ani-find-" + ar[0], "category": "animals", "min_level": 1, "max_level": 1,
 			"prompt_en": "Find the %s!" % it["en"], "prompt_zh": "找出%s！" % it["zh"],
 			"praise_en": ar[3], "praise_zh": ar[4],
 			"correct": [ar[0]], "wrong": wrongs.slice(0, 4)
 		})
+		# Level 2: Animal sound & trait riddles
 		_add_round({
-			"id": "ani-riddle-" + ar[0], "category": "animals",
+			"id": "ani-riddle-" + ar[0], "category": "animals", "min_level": 2, "max_level": 2,
 			"prompt_en": ar[1], "prompt_zh": ar[2],
 			"praise_en": ar[3], "praise_zh": ar[4],
 			"correct": [ar[0]], "wrong": wrongs.slice(0, 4)
 		})
+	# Level 3: Causal animal adaptation & habitat reasoning
+	var ani_l3 := [
+		["ani-l3-giraffe", "Because its favorite leaves grow high on treetops, which animal grew a super tall neck?", "因為最愛吃的嫩葉長在高高樹梢，所以哪隻動物長出長長的脖子？", "Giraffe! Tall neck!", "長頸鹿脖子長才吃得到！", "ani-giraffe", ["ani-frog", "ani-turtle", "ani-duck", "ani-penguin"]],
+		["ani-l3-turtle", "When danger comes, who pulls its head inside a hard shell to stay safe?", "遇到危險時，誰會把頭和腳縮進硬硬的殼裡保護自己？", "Turtle hides in its shell!", "烏龜縮進硬殼保護自己！", "ani-turtle", ["ani-lion", "ani-monkey", "ani-horse", "ani-fox"]],
+		["ani-l3-bee", "Because it visits flowers to collect nectar, which insect makes sweet honey?", "因為會飛去花朵採花蜜，所以哪隻小昆蟲能做出甜甜的蜂蜜？", "Busy bee makes honey!", "蜜蜂採蜜做蜂蜜！", "ani-bee", ["ani-frog", "ani-duck", "ani-panda", "ani-chicken"]],
+		["ani-l3-owl", "Because it sleeps all day and hunts in the dark, which bird has big night eyes?", "因為白天睡覺、晚上出來找食物，哪隻鳥晚上眼睛最亮？", "Owl! Night bird!", "貓頭鷹晚上最清醒！", "ani-owl", ["ani-chicken", "ani-duck", "ani-butterfly", "ani-sheep"]],
+		["ani-l3-cow", "Because it eats green grass on the farm, who gives us fresh milk to drink?", "在農場吃青草長大，每天給大家新鮮牛奶喝的是哪隻動物？", "Cow gives us milk!", "乳牛給我們營養牛奶！", "ani-cow", ["ani-lion", "ani-fox", "ani-whale", "ani-octopus"]],
+		["ani-l3-sheep", "Because its fluffy coat keeps people warm, whose wool is used to knit sweaters?", "因為身上長滿軟綿綿的白毛，剪下來可以織成溫暖毛衣的是誰？", "Fluffy sheep!", "綿羊的毛能做暖暖毛衣！", "ani-sheep", ["ani-frog", "ani-turtle", "ani-whale", "ani-octopus"]],
+		["ani-l3-penguin", "Because it lives on freezing ice and dives for fish, which bird cannot fly in the sky?", "因為住在冰天雪地又會在海裡潛水抓魚，哪隻鳥不會飛上天？", "Penguin swims on ice!", "企鵝住在雪地很會游泳！", "ani-penguin", ["ani-owl", "ani-butterfly", "ani-bee", "ani-monkey"]],
+		["ani-l3-elephant", "Because it needs to grab fruit and spray water, who uses a long trunk like a hand?", "因為需要捲起樹葉、吸水洗澡，哪隻大動物用長長鼻子當小手？", "Elephant uses its trunk!", "大象用長鼻子吸水拿東西！", "ani-elephant", ["ani-koala", "ani-panda", "ani-fox", "ani-duck"]],
+	]
+	for a3 in ani_l3:
+		_add_round({
+			"id": a3[0], "category": "animals", "min_level": 3, "max_level": 3,
+			"prompt_en": a3[1], "prompt_zh": a3[2], "praise_en": a3[3], "praise_zh": a3[4],
+			"correct": [a3[5]], "wrong": a3[6]
+		})
 
 	# ==================== 6. SHAPES & PATTERNS ====================
 	var shape_defs := [
-		["shape-circle", "Circle", "圓形", "Round like a wheel and a ball!", "圓滾滾像輪子和球！", "ball"],
-		["shape-square", "Square", "正方形", "Four equal sides like a gift box!", "四條一樣長的邊像禮物盒！", "gift"],
-		["shape-triangle", "Triangle", "三角形", "Three corners like a pizza slice!", "三個尖尖的角像披薩！", "pizza"],
-		["shape-rectangle", "Rectangle", "長方形", "Long like a door or book!", "長長方方像門和書本！", "door"],
-		["shape-star", "Star", "星形", "Twinkle shape in the night sky!", "夜空亮晶晶的形狀！", "star"],
-		["shape-heart", "Heart", "愛心", "The sweet shape of love!", "代表愛心的形狀！", "flower"],
-		["shape-oval", "Oval", "橢圓形", "Shaped like a breakfast egg!", "像雞蛋一樣的形狀！", "egg"],
-		["shape-diamond", "Diamond", "菱形", "Four points like a flying kite!", "像風箏一樣的形狀！", ""],
+		["shape-circle", "Circle", "圓形", "Round like a wheel and a ball!", "圓滾滾像輪子和球的是哪種形狀？", "ball"],
+		["shape-square", "Square", "正方形", "Four equal sides like a gift box!", "四條一樣長的邊像禮物盒的是哪種形狀？", "gift"],
+		["shape-triangle", "Triangle", "三角形", "Three corners like a pizza slice!", "三個尖尖的角像披薩的是哪種形狀？", "pizza"],
+		["shape-rectangle", "Rectangle", "長方形", "Long like a door or book!", "長長方方像門和書本的是哪種形狀？", "door"],
+		["shape-star", "Star", "星形", "Twinkle shape in the night sky!", "夜空亮晶晶的形狀是哪一個？", "star"],
+		["shape-heart", "Heart", "愛心", "The sweet shape of love!", "代表愛心的形狀是哪一個？", "flower"],
+		["shape-oval", "Oval", "橢圓形", "Shaped like a breakfast egg!", "像雞蛋一樣長圓形的是哪一個？", "egg"],
+		["shape-diamond", "Diamond", "菱形", "Four points like a flying kite!", "像風箏一樣四個尖角的是哪一個？", ""],
 	]
 	var all_shape_ids := ["shape-circle", "shape-square", "shape-triangle", "shape-rectangle", "shape-star", "shape-heart", "shape-oval", "shape-diamond"]
 	for sd in shape_defs:
@@ -860,15 +962,17 @@ func _init_rounds() -> void:
 			if sid != sd[0]:
 				wrongs.append(sid)
 		wrongs.shuffle()
+		# Level 1: Direct shape finding
 		_add_round({
-			"id": "shp-find-" + sd[0], "category": "shapes",
+			"id": "shp-find-" + sd[0], "category": "shapes", "min_level": 1, "max_level": 1,
 			"prompt_en": "Find the %s!" % sd[1], "prompt_zh": "找出%s！" % sd[2],
 			"praise_en": "%s! Great shape!" % sd[1], "praise_zh": "對了！這是%s！" % sd[2],
 			"correct": [sd[0]], "wrong": wrongs.slice(0, 4)
 		})
+		# Level 2: Real-world object-to-shape association
 		var r_dict := {
-			"id": "shp-riddle-" + sd[0], "category": "shapes",
-			"prompt_en": sd[3] + " Find the %s!" % sd[1], "prompt_zh": sd[4] + " 找出%s！" % sd[2],
+			"id": "shp-riddle-" + sd[0], "category": "shapes", "min_level": 2, "max_level": 2,
+			"prompt_en": sd[3], "prompt_zh": sd[4],
 			"praise_en": "Yes! %s!" % sd[1], "praise_zh": "答對了！是%s！" % sd[2],
 			"correct": [sd[0]], "wrong": wrongs.slice(0, 4)
 		}
@@ -877,169 +981,372 @@ func _init_rounds() -> void:
 		_add_round(r_dict)
 
 	var patterns := [
-		[["apple", "banana", "apple", "banana"], "apple", ["banana", "cookie", "car"]],
-		[["sun", "moon", "sun", "moon"], "sun", ["moon", "star", "cloud"]],
-		[["car", "bus", "car", "bus"], "car", ["bus", "bike", "plane"]],
-		[["shape-circle", "shape-square", "shape-circle", "shape-square"], "shape-circle", ["shape-square", "shape-triangle", "shape-star"]],
-		[["color-red", "color-blue", "color-red", "color-blue"], "color-red", ["color-blue", "color-yellow", "color-green"]],
-		[["ani-lion", "ani-frog", "ani-lion", "ani-frog"], "ani-lion", ["ani-frog", "ani-duck", "ani-panda"]],
+		[["apple", "banana", "apple", "banana"], "apple", ["banana", "cookie", "car"], 2],
+		[["sun", "moon", "sun", "moon"], "sun", ["moon", "star", "cloud"], 2],
+		[["car", "bus", "car", "bus"], "car", ["bus", "bike", "plane"], 2],
+		[["shape-circle", "shape-square", "shape-circle", "shape-square"], "shape-circle", ["shape-square", "shape-triangle", "shape-star"], 3],
+		[["color-red", "color-blue", "color-red", "color-blue"], "color-red", ["color-blue", "color-yellow", "color-green"], 3],
+		[["ani-lion", "ani-frog", "ani-lion", "ani-frog"], "ani-lion", ["ani-frog", "ani-duck", "ani-panda"], 3],
+		[["sun", "cloud", "star", "sun", "cloud"], "star", ["sun", "cloud", "moon"], 3],
 	]
 	for i in range(patterns.size()):
 		var pt = patterns[i]
 		_add_round({
-			"id": "pat-%d" % i, "category": "shapes", "min_level": 2 if i >= 3 else 1,
+			"id": "pat-%d" % i, "category": "shapes", "min_level": int(pt[3]), "max_level": int(pt[3]),
 			"prompt_en": "What comes next in the pattern?", "prompt_zh": "看規律！下一個應該是什麼？",
 			"praise_en": "You solved the pattern!", "praise_zh": "你找到規律啦！好棒！",
 			"correct": [pt[1]], "wrong": pt[2],
 			"visual": {"type": "pattern", "seq": pt[0]}
 		})
+	# Level 3: Causal shape properties
+	var shape_l3 := [
+		["shp-l3-wheel", "Why are car wheels made in this shape so they roll smoothly without getting stuck?", "汽車輪子要做成哪種形狀，才能順順滾動不會卡住？", "A circle rolls smoothly!", "圓形沒有角才能順順滾動！", "shape-circle", ["shape-square", "shape-triangle", "shape-star", "shape-diamond"]],
+		["shp-l3-fold-tri", "If you fold a square paper corner-to-corner in half, what 3-corner shape appears?", "把正方形色紙斜對角對折成兩半，會變成有三個尖角的哪種形狀？", "A triangle with 3 corners!", "對折就變成三角形！", "shape-triangle", ["shape-circle", "shape-oval", "shape-heart", "shape-star"]],
+		["shp-l3-square-frame", "Which shape has 4 equal sides so it stacks evenly like building blocks?", "哪種形狀四條邊都一樣長，堆疊積木時最整齊穩固？", "A square!", "正方形四邊一樣長最穩固！", "shape-square", ["shape-circle", "shape-oval", "shape-heart", "shape-star"]],
+		["shp-l3-rect-door", "Doors are tall so people can walk through. Which long 4-sided shape is a door?", "為了讓大人小孩都能走過，門做得高高長長的是哪種形狀？", "A rectangle!", "門是高高長長的長方形！", "shape-rectangle", ["shape-circle", "shape-triangle", "shape-star", "shape-heart"]],
+	]
+	for s3 in shape_l3:
+		_add_round({
+			"id": s3[0], "category": "shapes", "min_level": 3, "max_level": 3,
+			"prompt_en": s3[1], "prompt_zh": s3[2], "praise_en": s3[3], "praise_zh": s3[4],
+			"correct": [s3[5]], "wrong": s3[6]
+		})
 
 	# ==================== 7. HOME ====================
 	var home_items := [
-		["chair", "Where do we sit? Find the chair!", "我們坐在哪裡？找椅子！", "Chair! Sit nicely!", "椅子！坐好好！", ["bed", "ball", "door", "tree"]],
-		["tv", "Cartoon time! Find the TV!", "看卡通囉！找電視！", "TV! Watch watch!", "電視！看動畫片！", ["book", "window", "ball", "soap"]],
-		["door", "Knock knock! Find the door!", "咚咚咚！找出門！", "Door! Open close!", "門！請進！", ["window", "chair", "hat", "moon"]],
-		["window", "Look outside! Find the window!", "看看外面！找窗戶！", "Window! Peek-a-boo!", "窗戶！躲貓貓！", ["door", "tv", "bed", "cookie"]],
-		["lamp", "It is dark! What gives bright light?", "暗暗的！什麼會發光？", "Lamp! Bright light!", "檯燈！亮晶晶！", ["moon", "bed", "soap", "car"]],
-		["phone", "Ring ring! Find the phone!", "叮鈴鈴！找電話！", "Phone! Hello!", "電話！喂，你好！", ["book", "ball", "apple", "door"]],
-		["book", "Story time! Find the book!", "說故事時間！找書本！", "Book! Read read!", "書本！講故事！", ["tv", "cookie", "shoes", "car"]],
-		["soap", "Wash muddy hands with soap!", "用肥皂把小手洗乾淨！", "Soap! Bubbly clean!", "肥皂！泡泡真乾淨！", ["cookie", "milk", "toy", "moon"]],
-		["brush", "Time to brush teeth!", "早上起來要刷牙！找牙刷！", "Toothbrush! Sparkly teeth!", "牙刷！牙齒白白亮亮！", ["banana", "ball", "hat", "bed"]],
-		["clock", "Tick tock! What tells the time?", "嘀嗒嘀嗒！什麼看時間？", "The clock! Tick tock!", "時鐘！嘀嗒嘀嗒！", ["lamp", "book", "apple", "hat"]],
-		["key", "Unlock the door! Find the key!", "打開門鎖需要什麼？找鑰匙！", "The key! Click open!", "鑰匙！咔嗒開門！", ["cup", "clock", "ball", "milk"]],
-		["bag", "Pack your snacks in the bag!", "出門裝零食玩具！找包包！", "A bag! Ready to go!", "包包！裝好出發！", ["bed", "tv", "window", "clock"]],
-		["camera", "Say cheese! Snap a picture!", "笑一個！拍照用什麼？", "A camera! Click smile!", "相機！咔嚓真可愛！", ["phone", "lamp", "cup", "key"]],
-		["gift", "A pretty box with a ribbon!", "繫著蝴蝶結的驚喜盒子！", "A gift! What a surprise!", "禮物！好驚喜！", ["chair", "soap", "clock", "door"]],
+		["chair", "Find the chair!", "找出椅子！", "Where do we sit down?", "我們累了要坐在哪裡休息？", "Chair! Sit nicely!", "椅子！坐好好！", ["bed", "ball", "door", "tree"]],
+		["tv", "Find the TV!", "找出電視！", "What screen do we watch cartoons on?", "我們在客廳看卡通要用什麼？", "TV! Watch watch!", "電視！看動畫片！", ["book", "window", "ball", "soap"]],
+		["door", "Find the door!", "找出門！", "Knock knock! What do we open to walk in?", "咚咚咚！進房間要打開什麼？", "Door! Open close!", "門！請進！", ["window", "chair", "hat", "moon"]],
+		["window", "Find the window!", "找出窗戶！", "What do we look through to see the weather outside?", "從屋裡想看看外面天氣要看哪裡？", "Window! Peek-a-boo!", "窗戶！躲貓貓！", ["door", "tv", "bed", "cookie"]],
+		["lamp", "Find the lamp!", "找出檯燈！", "It is getting dark! What gives bright light?", "房間暗暗的！打開什麼會發亮？", "Lamp! Bright light!", "檯燈！亮晶晶！", ["moon", "bed", "soap", "car"]],
+		["phone", "Find the phone!", "找出電話！", "Ring ring! What do we use to call Grandpa?", "叮鈴鈴！想打給爺爺奶奶要用什麼？", "Phone! Hello!", "電話！喂，你好！", ["book", "ball", "apple", "door"]],
+		["book", "Find the book!", "找出書本！", "Story time! What do we open to read stories?", "說故事時間！要打開什麼來看圖？", "Book! Read read!", "書本！講故事！", ["tv", "cookie", "shoes", "car"]],
+		["soap", "Find the soap!", "找出肥皂！", "What makes bubbly foam to wash hands?", "洗手時什麼會搓出香香泡泡？", "Soap! Bubbly clean!", "肥皂！泡泡真乾淨！", ["cookie", "milk", "toy", "moon"]],
+		["brush", "Find the toothbrush!", "找出牙刷！", "What do we use every morning to clean teeth?", "每天早上起床要拿什麼刷牙？", "Toothbrush! Sparkly teeth!", "牙刷！牙齒白白亮亮！", ["banana", "ball", "hat", "bed"]],
+		["clock", "Find the clock!", "找出時鐘！", "Tick tock! What tells us the time?", "嘀嗒嘀嗒！什麼能告訴我們現在幾點？", "The clock! Tick tock!", "時鐘！嘀嗒嘀嗒！", ["lamp", "book", "apple", "hat"]],
+		["key", "Find the key!", "找出鑰匙！", "What opens a locked door?", "打開門鎖需要用什麼？", "The key! Click open!", "鑰匙！咔嗒開門！", ["cup", "clock", "ball", "milk"]],
+		["bag", "Find the bag!", "找出包包！", "Where do we pack snacks when going out?", "出門要把零食玩具裝在哪裡？", "A bag! Ready to go!", "包包！裝好出發！", ["bed", "tv", "window", "clock"]],
+		["camera", "Find the camera!", "找出相機！", "Say cheese! What snaps a picture?", "笑一個！拍照留念要用什麼？", "A camera! Click smile!", "相機！咔嚓真可愛！", ["phone", "lamp", "cup", "key"]],
+		["gift", "Find the gift!", "找出禮物！", "A pretty box wrapped with a ribbon!", "繫著漂亮蝴蝶結的驚喜盒子是什麼？", "A gift! What a surprise!", "禮物！好驚喜！", ["chair", "soap", "clock", "door"]],
 	]
 	for hi in home_items:
+		# Level 1: Direct find
 		_add_round({
-			"id": "home-" + hi[0], "category": "home",
-			"prompt_en": hi[1], "prompt_zh": hi[2], "praise_en": hi[3], "praise_zh": hi[4],
-			"correct": [hi[0]], "wrong": hi[5]
+			"id": "home-l1-" + hi[0], "category": "home", "min_level": 1, "max_level": 1,
+			"prompt_en": hi[1], "prompt_zh": hi[2], "praise_en": hi[5], "praise_zh": hi[6],
+			"correct": [hi[0]], "wrong": hi[7]
+		})
+		# Level 2: Everyday function association
+		_add_round({
+			"id": "home-" + hi[0], "category": "home", "min_level": 2, "max_level": 2,
+			"prompt_en": hi[3], "prompt_zh": hi[4], "praise_en": hi[5], "praise_zh": hi[6],
+			"correct": [hi[0]], "wrong": hi[7]
+		})
+	# Level 3: Causal household problem-solving
+	var home_l3 := [
+		["home-l3-soap", "After playing in the mud, hands are dirty. What must we use before eating so we don't get sick?", "剛玩完泥巴手髒髒的，吃飯前怕生病一定要先用什麼洗乾淨？", "Soap washes germs away!", "用肥皂把手洗乾淨就不怕生病！", "soap", ["cookie", "toy", "book", "chair"]],
+		["home-l3-lamp", "It's night and too dark to see the storybook. What should we turn on first?", "天黑了房間一片漆黑，想看繪本但看不清楚，應該先打開什麼？", "Turn on the lamp!", "打開檯燈就看得清楚了！", "lamp", ["bed", "door", "chair", "bag"]],
+		["home-l3-key", "We got home and the front door is locked tight. What do we need to get inside?", "回到家發現大門緊緊鎖著進不去，必須拿出什麼才能把門打開？", "Unlock it with a key!", "用鑰匙轉一轉就能開門！", "key", ["soap", "clock", "cup", "book"]],
+		["home-l3-brush", "We ate sweet cake before bed. What keeps cavities away if we scrub with it?", "吃完甜甜的蛋糕怕蛀牙，睡覺前一定要拿什麼把牙齒刷乾淨？", "Brush teeth with a toothbrush!", "用牙刷刷牙才不會蛀牙！", "brush", ["soap", "key", "phone", "camera"]],
+		["home-l3-clock", "We don't want to be late for school! What should we check to know the time?", "怕上學遲到了，想知道現在到底幾點鐘，應該看牆上的什麼？", "Check the clock!", "看時鐘就知道現在幾點！", "clock", ["tv", "lamp", "window", "door"]],
+		["home-l3-bag", "If we carry snacks, water, and a toy in our hands, they might drop. Where should we pack them?", "出門帶水壺、點心和玩具用手拿會一直掉，裝進哪裡背著最方便？", "Pack them in a bag!", "裝進包包裡就不會弄丟！", "bag", ["chair", "bed", "clock", "tv"]],
+		["home-l3-camera", "We want to remember this happy trip forever as a photo. What do we use?", "想把今天快樂出遊的樣子拍成照片永遠留作紀念，要用什麼？", "Snap a photo with a camera!", "用相機咔嚓拍下美好回憶！", "camera", ["lamp", "key", "soap", "chair"]],
+	]
+	for h3 in home_l3:
+		_add_round({
+			"id": h3[0], "category": "home", "min_level": 3, "max_level": 3,
+			"prompt_en": h3[1], "prompt_zh": h3[2], "praise_en": h3[3], "praise_zh": h3[4],
+			"correct": [h3[5]], "wrong": h3[6]
 		})
 
 	# ==================== 8. PLAYGROUND & VEHICLES ====================
 	var play_items := [
-		["carousel", "Spin around! Find the merry-go-round!", "轉呀轉！找旋轉木馬！", "Merry-go-round! Wheee!", "旋轉木馬！轉呀轉！", ["bed", "chair", "soap", "moon"]],
-		["slide", "Whoosh down! Find the slide!", "咻一下滑下來！找溜滑梯！", "Slide! So fun!", "溜滑梯！好好玩！", ["chair", "tv", "bed", "brush"]],
-		["swing", "Swing high! Find the swing!", "盪高高！找盪鞦韆！", "Swing swing! Higher!", "盪鞦韆！飛高高！", ["door", "milk", "slide", "bone"]],
-		["park", "Let's go outside! Find the park!", "去外面跑跑！找公園！", "Park! Play time!", "公園！真好玩！", ["bed", "tv", "chair", "soap"]],
-		["tree", "Green and tall! Find the tree!", "高高綠綠的！找大樹！", "Tree! Shady leaves!", "大樹！綠油油！", ["car", "lamp", "cookie", "phone"]],
-		["car", "Beep beep! Find the car!", "叭叭！找小汽車！", "Car! Vroom vroom!", "汽車！出發囉！", ["bed", "tree", "milk", "book"]],
-		["bus", "A big bus for lots of friends!", "載好多小朋友的車！找巴士！", "Bus! Beep beep!", "巴士！滴滴出發！", ["bike", "rocket", "ship", "apple"]],
-		["train", "Choo choo! Runs on tracks!", "嗚嗚咔嚓！找火車！", "Train! Choo choo!", "火車！嗚嗚咔嚓！", ["bike", "ship", "plane", "taxi"]],
-		["plane", "Big wings flying in the sky!", "在天空飛的！找飛機！", "Plane! Zoom high!", "飛機！飛得真高！", ["ship", "bus", "bike", "train"]],
-		["ship", "Sails across the big blue ocean!", "在大海航行！找大船！", "Ship! Sail away!", "大船！乘風破浪！", ["plane", "car", "truck", "rocket"]],
-		["bike", "Two wheels you pedal with your feet!", "用腳踩的兩輪車！找腳踏車！", "Bike! Ring ring!", "腳踏車！叮鈴鈴！", ["bus", "truck", "plane", "train"]],
-		["rocket", "3, 2, 1, blast off to space!", "三、二、一！飛向太空的火箭！", "Rocket! Blast off!", "火箭！發射！", ["bus", "car", "ship", "bike"]],
-		["truck", "Big strong vehicle carrying boxes!", "載大箱子的大力士！找卡車！", "Truck! Vroom vroom!", "卡車！好有力氣！", ["bike", "plane", "ship", "taxi"]],
-		["helicopter", "Spinning blades on top!", "頭頂有螺旋槳！找直升機！", "Helicopter! Whir whir!", "直升機！嗡嗡飛！", ["train", "truck", "ship", "car"]],
-		["taxi", "Bright yellow city car!", "黃色計程車在哪裡？", "Taxi! Hop in!", "計程車！上車吧！", ["ship", "train", "bike", "rocket"]],
+		["carousel", "Find the merry-go-round!", "找出旋轉木馬！", "Which ride spins round and round with horses?", "哪一個遊樂設施有小馬轉呀轉？", "Merry-go-round! Wheee!", "旋轉木馬！轉呀轉！", ["bed", "chair", "soap", "moon"]],
+		["slide", "Find the slide!", "找出溜滑梯！", "Climb up and whoosh down! Which toy?", "爬上去咻一下滑下來的是哪一個？", "Slide! So fun!", "溜滑梯！好好玩！", ["chair", "tv", "bed", "brush"]],
+		["swing", "Find the swing!", "找出盪鞦韆！", "Kick your legs to fly back and forth!", "坐上去搖呀搖盪高高的是哪一個？", "Swing swing! Higher!", "盪鞦韆！飛高高！", ["door", "milk", "slide", "bone"]],
+		["park", "Find the park!", "找出公園！", "Where can we run on grass and play outside?", "想去外面草地跑跑玩耍要去哪裡？", "Park! Play time!", "公園！真好玩！", ["bed", "tv", "chair", "soap"]],
+		["tree", "Find the tree!", "找出大樹！", "Tall and green with shady leaves!", "高高綠綠能乘涼的是什麼？", "Tree! Shady leaves!", "大樹！綠油油！", ["car", "lamp", "cookie", "phone"]],
+		["car", "Find the car!", "找出汽車！", "Beep beep! Four wheels on the road!", "叭叭！在馬路上開的小車子是？", "Car! Vroom vroom!", "汽車！出發囉！", ["bed", "tree", "milk", "book"]],
+		["bus", "Find the bus!", "找出巴士！", "Which big vehicle carries lots of passengers?", "哪一台長長的車能載好多小朋友？", "Bus! Beep beep!", "巴士！滴滴出發！", ["bike", "rocket", "ship", "apple"]],
+		["train", "Find the train!", "找出火車！", "Choo choo! Which vehicle runs on iron tracks?", "嗚嗚咔嚓！在鐵軌上跑的是什麼？", "Train! Choo choo!", "火車！嗚嗚咔嚓！", ["bike", "ship", "plane", "taxi"]],
+		["plane", "Find the plane!", "找出飛機！", "Which vehicle has big wings to fly in the sky?", "哪一樣有大翅膀在天空高高飛？", "Plane! Zoom high!", "飛機！飛得真高！", ["ship", "bus", "bike", "train"]],
+		["ship", "Find the ship!", "找出大船！", "Which vehicle sails across the blue ocean?", "哪一樣能在大海的水面上航行？", "Ship! Sail away!", "大船！乘風破浪！", ["plane", "car", "truck", "rocket"]],
+		["bike", "Find the bike!", "找出腳踏車！", "Two wheels you pedal with your feet!", "用雙腳踩踏板前進的兩輪車是？", "Bike! Ring ring!", "腳踏車！叮鈴鈴！", ["bus", "truck", "plane", "train"]],
+		["rocket", "Find the rocket!", "找出火箭！", "3, 2, 1! What blasts off to outer space?", "三、二、一！能飛向太空的是什麼？", "Rocket! Blast off!", "火箭！發射！", ["bus", "car", "ship", "bike"]],
+		["truck", "Find the truck!", "找出卡車！", "Which big strong vehicle carries heavy boxes?", "哪一台大力士車專門載重重的大箱子？", "Truck! Vroom vroom!", "卡車！好有力氣！", ["bike", "plane", "ship", "taxi"]],
+		["helicopter", "Find the helicopter!", "找出直升機！", "What flies with spinning blades on top?", "頭頂有螺旋槳嗡嗡飛的是什麼？", "Helicopter! Whir whir!", "直升機！嗡嗡飛！", ["train", "truck", "ship", "car"]],
+		["taxi", "Find the taxi!", "找出計程車！", "Which yellow city car takes people places?", "路邊招手就能搭的黃色車子是？", "Taxi! Hop in!", "計程車！上車吧！", ["ship", "train", "bike", "rocket"]],
 	]
 	for pi in play_items:
 		_add_round({
-			"id": "play-" + pi[0], "category": "playground",
-			"prompt_en": pi[1], "prompt_zh": pi[2], "praise_en": pi[3], "praise_zh": pi[4],
-			"correct": [pi[0]], "wrong": pi[5]
+			"id": "play-l1-" + pi[0], "category": "playground", "min_level": 1, "max_level": 1,
+			"prompt_en": pi[1], "prompt_zh": pi[2], "praise_en": pi[5], "praise_zh": pi[6],
+			"correct": [pi[0]], "wrong": pi[7]
+		})
+		_add_round({
+			"id": "play-" + pi[0], "category": "playground", "min_level": 2, "max_level": 2,
+			"prompt_en": pi[3], "prompt_zh": pi[4], "praise_en": pi[5], "praise_zh": pi[6],
+			"correct": [pi[0]], "wrong": pi[7]
+		})
+	# Level 3: Causal transport & travel problem-solving
+	var play_l3 := [
+		["play-l3-island", "We want to visit an island across the ocean with no roads. What should we ride?", "想去大海對面的小島玩，那裡沒有馬路只有水，應該搭什麼過去？", "Sail across on a ship!", "搭大船才能渡過大海！", "ship", ["car", "bus", "bike", "train"]],
+		["play-l3-far-fast", "We want to travel to a faraway country across the world fast. What flies us there?", "想最快飛去很遠很遠的國家旅行，應該搭哪一種交通工具？", "Fly fast on a plane!", "搭飛機飛越雲端最快！", "plane", ["bike", "ship", "truck", "taxi"]],
+		["play-l3-class-trip", "Twenty classmates are going on a field trip together, too many for a car! What fits everyone?", "全班二十個小朋友一起校外教學，小汽車坐不下，應該搭什麼？", "Everyone fits on the bus!", "大家一起搭大巴士出發！", "bus", ["bike", "taxi", "rocket", "swing"]],
+		["play-l3-heavy-load", "Builders need to move huge heavy boxes that won't fit on a bike. What helps?", "工地要搬運好多重重的大箱子，腳踏車載不動，需要請誰幫忙？", "A strong truck!", "卡車最有力量載重物！", "truck", ["bike", "taxi", "slide", "swing"]],
+		["play-l3-moon-trip", "An astronaut wants to leave Earth and visit the moon. What can reach space?", "太空人想離開地球去月球探險，必須坐什麼才能飛出太空？", "Blast off in a rocket!", "坐火箭才能飛向太空！", "rocket", ["plane", "bus", "ship", "train"]],
+		["play-l3-exercise", "We want to go to the nearby park while exercising our legs with zero gas. What should we ride?", "想去附近公園又能邊踩邊運動、不用加油，應該騎哪一種車？", "Pedal a bike!", "騎腳踏車健康又環保！", "bike", ["plane", "truck", "ship", "rocket"]],
+		["play-l3-shade", "The afternoon sun is too hot at the park. Where can we stand to get cool shade?", "公園裡大太陽曬得好熱，躲在什麼下面會有涼涼的樹蔭？", "Cool shade under the tree!", "大樹下最涼爽！", "tree", ["car", "slide", "swing", "taxi"]],
+	]
+	for p3 in play_l3:
+		_add_round({
+			"id": p3[0], "category": "playground", "min_level": 3, "max_level": 3,
+			"prompt_en": p3[1], "prompt_zh": p3[2], "praise_en": p3[3], "praise_zh": p3[4],
+			"correct": [p3[5]], "wrong": p3[6]
 		})
 
 	# ==================== 9. CLOTHES ====================
 	var cloth_items := [
-		["hat", "Put a hat on your head!", "戴在頭上的！找帽子！", "Hat! Looking cool!", "帽子！真帥氣！", ["boots", "shorts", "socks", "pants"]],
-		["shoes", "Put on shoes to go outside!", "出門穿在腳上的！找鞋子！", "Shoes on! Let's go!", "鞋子！準備出門！", ["bed", "hat", "soap", "gloves"]],
-		["dress", "Spin and twirl in a pretty dress!", "漂亮的裙子在哪裡？", "Dress! Pretty twirl!", "裙子！轉圈真漂亮！", ["boots", "gloves", "cap", "pants"]],
-		["shirt", "Put on your shirt!", "穿在身上的上衣在哪裡？", "Shirt! Dressed and ready!", "上衣！穿好囉！", ["shoes", "socks", "hat", "glasses"]],
-		["pants", "Long comfy pants for both legs!", "穿在腿上的褲子在哪裡？", "Pants! Pull them on!", "褲子！穿好啦！", ["hat", "shirt", "glasses", "gloves"]],
-		["coat", "Brr! It is cold. Put on a jacket!", "好冷喔！穿上暖暖的外套！", "Jacket on! Cozy!", "外套！暖呼呼！", ["shorts", "glasses", "socks", "cap"]],
-		["socks", "Soft warm socks before shoes!", "穿鞋前先穿在腳上！找襪子！", "Socks! Cozy toes!", "襪子！腳丫暖暖的！", ["gloves", "hat", "glasses", "coat"]],
-		["gloves", "Keep ten fingers warm in snow!", "天冷戴在手上保暖！找手套！", "Gloves! Warm hands!", "手套！小手暖呼呼！", ["socks", "shorts", "boots", "dress"]],
-		["scarf", "Wrap around your neck when chilly!", "圍在脖子上的！找圍巾！", "Scarf! Cozy neck!", "圍巾！脖子暖暖的！", ["shoes", "cap", "shorts", "glasses"]],
-		["shorts", "Summer is hot! Wear cool shorts!", "夏天穿什麼最涼快？找短褲！", "Shorts! Cool summer!", "短褲！好涼快！", ["coat", "scarf", "gloves", "boots"]],
-		["cap", "Block the bright sun on your head!", "大太陽遮陽戴什麼？找鴨舌帽！", "Cap! Cool shade!", "鴨舌帽！不怕曬！", ["socks", "shoes", "pants", "scarf"]],
-		["boots", "Splash in puddles with dry feet!", "下雨踩水坑穿什麼？找靴子！", "Boots! Splash splash!", "靴子！不怕濕！", ["gloves", "hat", "shirt", "scarf"]],
-		["glasses", "Rest on your nose to see clearly!", "戴在眼睛上看清楚！找眼鏡！", "Glasses! So clear!", "眼鏡！看得好清楚！", ["hat", "shoes", "socks", "pants"]],
+		["hat", "Find the hat!", "找出帽子！", "What do we put on top of our head?", "哪一樣是戴在頭上的？", "Hat! Looking cool!", "帽子！真帥氣！", ["boots", "shorts", "socks", "pants"]],
+		["shoes", "Find the shoes!", "找出鞋子！", "What do we wear on our feet to walk outside?", "出門走路要穿在腳上的是什麼？", "Shoes on! Let's go!", "鞋子！準備出門！", ["bed", "hat", "soap", "gloves"]],
+		["dress", "Find the dress!", "找出裙子！", "What pretty outfit twirls when you spin?", "轉圈圈會飄起來的漂亮衣服是？", "Dress! Pretty twirl!", "裙子！轉圈真漂亮！", ["boots", "gloves", "cap", "pants"]],
+		["shirt", "Find the shirt!", "找出上衣！", "What do we put over our arms and tummy?", "穿在上半身的是哪一件？", "Shirt! Dressed and ready!", "上衣！穿好囉！", ["shoes", "socks", "hat", "glasses"]],
+		["pants", "Find the pants!", "找出褲子！", "What long comfy clothes cover both legs?", "穿在兩條腿上的長褲是哪件？", "Pants! Pull them on!", "褲子！穿好啦！", ["hat", "shirt", "glasses", "gloves"]],
+		["coat", "Find the jacket!", "找出外套！", "Brr! It is chilly outside. What keeps you cozy?", "外面涼涼的，要加穿哪一件保暖？", "Jacket on! Cozy!", "外套！暖呼呼！", ["shorts", "glasses", "socks", "cap"]],
+		["socks", "Find the socks!", "找出襪子！", "What soft pair do we put on before shoes?", "穿鞋子之前要先穿在腳上的是？", "Socks! Cozy toes!", "襪子！腳丫暖暖的！", ["gloves", "hat", "glasses", "coat"]],
+		["gloves", "Find the gloves!", "找出手套！", "What keeps ten fingers warm in winter?", "冬天戴在手上幫手指保暖的是？", "Gloves! Warm hands!", "手套！小手暖呼呼！", ["socks", "shorts", "boots", "dress"]],
+		["scarf", "Find the scarf!", "找出圍巾！", "What soft cloth wraps around your neck?", "天冷圍在脖子上保暖的是什麼？", "Scarf! Cozy neck!", "圍巾！脖子暖暖的！", ["shoes", "cap", "shorts", "glasses"]],
+		["shorts", "Find the shorts!", "找出短褲！", "Summer is hot! What keeps legs cool?", "夏天熱呼呼，穿哪一件最涼快？", "Shorts! Cool summer!", "短褲！好涼快！", ["coat", "scarf", "gloves", "boots"]],
+		["cap", "Find the cap!", "找出鴨舌帽！", "What blocks bright sun from your eyes?", "大太陽出門遮陽要戴哪頂帽？", "Cap! Cool shade!", "鴨舌帽！不怕曬！", ["socks", "shoes", "pants", "scarf"]],
+		["boots", "Find the boots!", "找出靴子！", "What keeps feet dry when splashing in puddles?", "下雨踩水坑穿什麼才不會濕？", "Boots! Splash splash!", "靴子！不怕濕！", ["gloves", "hat", "shirt", "scarf"]],
+		["glasses", "Find the glasses!", "找出眼鏡！", "What rests on your nose to help see clearly?", "戴在眼睛前面幫忙看清楚的是？", "Glasses! So clear!", "眼鏡！看得好清楚！", ["hat", "shoes", "socks", "pants"]],
 	]
 	for ci in cloth_items:
 		_add_round({
-			"id": "cloth-" + ci[0], "category": "clothes",
-			"prompt_en": ci[1], "prompt_zh": ci[2], "praise_en": ci[3], "praise_zh": ci[4],
-			"correct": [ci[0]], "wrong": ci[5]
+			"id": "cloth-l1-" + ci[0], "category": "clothes", "min_level": 1, "max_level": 1,
+			"prompt_en": ci[1], "prompt_zh": ci[2], "praise_en": ci[5], "praise_zh": ci[6],
+			"correct": [ci[0]], "wrong": ci[7]
+		})
+		_add_round({
+			"id": "cloth-" + ci[0], "category": "clothes", "min_level": 2, "max_level": 2,
+			"prompt_en": ci[3], "prompt_zh": ci[4], "praise_en": ci[5], "praise_zh": ci[6],
+			"correct": [ci[0]], "wrong": ci[7]
+		})
+	# Level 3: Causal weather & protection dressing
+	var cloth_l3 := [
+		["cloth-l3-rain-boots", "It rained hard and puddles are everywhere! What keeps feet from getting soaked?", "外面下大雨地上都是水坑，穿布鞋會濕掉，換穿什麼腳才不會濕？", "Waterproof boots!", "穿靴子踩水坑也不怕濕！", "boots", ["socks", "shorts", "gloves", "scarf"]],
+		["cloth-l3-snow-gloves", "We are building a snowman and our hands are freezing! What protects our fingers?", "冬天堆雪人小手凍得冰冰的，戴上什麼才不會凍傷？", "Warm gloves!", "戴上手套小手暖呼呼！", "gloves", ["shorts", "cap", "glasses", "dress"]],
+		["cloth-l3-wind-scarf", "Cold winter wind is blowing hard. What wraps around our neck so we don't catch a cold?", "冬天吹強風好冷，怕脖子著涼感冒，出門前要圍上什麼？", "Wrap up with a scarf!", "圍上圍巾就不怕著涼！", "scarf", ["shorts", "shoes", "glasses", "cap"]],
+		["cloth-l3-sun-cap", "The noon sun is shining straight into our eyes. What can we wear to block the glare?", "中午大太陽好刺眼，出門玩怕陽光直曬眼睛，可以戴什麼遮陽？", "A cap gives shade!", "戴鴨舌帽遮陽好舒服！", "cap", ["boots", "gloves", "socks", "scarf"]],
+		["cloth-l3-socks-first", "Before putting on running shoes, what stops shoes from rubbing our feet?", "穿運動鞋去跑步前，為了不讓鞋子磨痛腳丫，一定要先穿什麼？", "Soft socks first!", "先穿襪子保護小腳丫！", "socks", ["hat", "glasses", "coat", "gloves"]],
+		["cloth-l3-blurry-glasses", "The letters on the board look blurry from far away. What helps eyes see clearly?", "坐後面看黑板字霧霧的看不清楚，戴上什麼字就會變清楚？", "Glasses make it clear!", "戴上眼鏡馬上看得清清楚楚！", "glasses", ["hat", "coat", "boots", "scarf"]],
+		["cloth-l3-freeze-coat", "It is snowing outside and a t-shirt is way too thin! What thick layer keeps us warm?", "外面下大雪好冷，只穿短袖會發抖，一定要加上哪件厚衣服？", "Put on a warm jacket!", "穿上厚外套暖呼呼！", "coat", ["shorts", "dress", "cap", "glasses"]],
+	]
+	for c3 in cloth_l3:
+		_add_round({
+			"id": c3[0], "category": "clothes", "min_level": 3, "max_level": 3,
+			"prompt_en": c3[1], "prompt_zh": c3[2], "praise_en": c3[3], "praise_zh": c3[4],
+			"correct": [c3[5]], "wrong": c3[6]
 		})
 
-	# ==================== 10. ANIMAL TREATS (ALL 7 BUDDIES!) ====================
+	# ==================== 10. ANIMAL TREATS (ALL 7 BUDDIES · ALL 3 LEVELS!) ====================
 	var treats := [
-		["bunny", "carrot", "Bunny loves carrot! Find carrot!", "小兔最愛吃紅蘿蔔！找紅蘿蔔！", "Carrot for Bunny! Hop hop!", "給小兔吃紅蘿蔔！蹦蹦跳！", ["bone", "fish", "shoes", "clock"]],
-		["bunny", "strawberry", "Bunny wants a sweet red berry!", "小兔想吃甜甜的小草莓！", "Sweet strawberry for Bunny!", "給小兔吃草莓！好甜！", ["bone", "soap", "boots", "tv"]],
-		["cat", "fish", "Meow! Cat likes fish. Give fish!", "喵嗚！小貓最愛吃魚！給魚！", "Fish for Cat! Meow!", "給小貓吃魚！喵嗚！", ["bone", "ball", "cookie", "hat"]],
-		["cat", "milk", "Meow! Cat wants yummy milk!", "喵嗚！小貓想喝白白的牛奶！", "Purr purr! Milk for Cat!", "呼嚕呼嚕！小貓愛喝牛奶！", ["bone", "carrot", "shoes", "bike"]],
-		["dog", "bone", "Woof! Dog likes a bone. Give bone!", "汪汪！小狗喜歡骨頭！給骨頭！", "Bone for Dog! Woof!", "給小狗骨頭！汪汪！", ["fish", "hat", "soap", "apple"]],
-		["dog", "ball", "Woof! Throw the ball for Dog!", "汪汪！扔個球讓小狗去撿！", "Good catch, Dog!", "接得好，小狗！", ["lamp", "book", "egg", "scarf"]],
-		["dino", "water", "Axolotl loves to splash! Give water!", "六角恐龍最愛玩水！給清水！", "Splash splash! Happy Axolotl!", "嘩啦嘩啦！六角恐龍好開心！", ["boots", "coat", "bread", "tv"]],
-		["dino", "ball", "Axolotl wants to play! Find the ball!", "六角恐龍想玩球！找球！", "Yay! Splashy fun!", "耶！玩球好開心！", ["bed", "soap", "moon", "chair"]],
-		["shark", "fish", "Baby Shark is hungry! Find fish!", "小鯊魚餓了！找出大海裡的魚！", "Fish! Chomp chomp!", "魚！啊嗚啊嗚！", ["bone", "cookie", "hat", "chair"]],
-		["shark", "water", "Baby Shark loves water! Find water!", "小鯊魚最愛大海的水！找水！", "Splash! Doo doo doo!", "噗通！嘟嘟嘟！", ["milk", "bed", "shoes", "tv"]],
-		["bear", "cake", "Bear's party! Bring a sweet cake!", "小熊開派對啦！找生日蛋糕！", "Roar! Bear loves cake!", "吼！小熊最愛吃蛋糕！", ["brush", "soap", "key", "shoes"]],
-		["bear", "bed", "Bear is sleepy! Time for bed!", "小熊想睡覺了！找床！", "Night night, Bear!", "晚安，小熊！", ["car", "slide", "ball", "tv"]],
-		["pig", "apple", "Oink! Pig wants a crunchy apple!", "哼哼！小豬想吃脆脆的蘋果！", "Oink oink! Yummy apple!", "哼哼！蘋果好好吃！", ["soap", "shoes", "clock", "key"]],
-		["pig", "ball", "Oink! Pig wants to play ball!", "哼哼！小豬想一起玩球！", "Bounce bounce! Happy Pig!", "跳呀跳！小豬好開心！", ["bed", "brush", "lamp", "door"]],
+		# [animal, item, l1_en, l1_zh, l2_en, l2_zh, l3_en, l3_zh, praise_en, praise_zh, wrongs]
+		["bunny", "carrot",
+			"Bunny wants a carrot! Find carrot!", "小兔想吃紅蘿蔔！找紅蘿蔔！",
+			"What crunchy orange veggie does Bunny love?", "小兔最愛吃哪一種脆脆的橘色蔬菜？",
+			"Bunny hopped all morning and is starving! Give its favorite healthy veggie!", "小兔蹦蹦跳了一上午肚子好餓，給牠最愛吃又能保護眼睛的橘色蔬菜！",
+			"Carrot for Bunny! Hop hop!", "給小兔吃紅蘿蔔！蹦蹦跳！", ["bone", "fish", "shoes", "clock"]],
+		["bunny", "strawberry",
+			"Bunny wants a strawberry! Find strawberry!", "小兔想吃草莓！找草莓！",
+			"Bunny wants a sweet red berry! Which one?", "小兔想吃紅紅甜甜的小莓果，是哪一個？",
+			"Bunny finished its veggies and wants a sweet red fruit dessert. Which one?", "小兔乖乖吃完飯想吃酸酸甜甜的紅色水果點心，應該選哪個？",
+			"Sweet strawberry for Bunny!", "給小兔吃草莓！好甜！", ["bone", "soap", "boots", "tv"]],
+		["cat", "fish",
+			"Cat wants a fish! Find fish!", "小貓想吃魚！找魚！",
+			"Meow! What swimming treat does Cat love most?", "喵嗚！小貓最喜歡吃哪種水裡游的點心？",
+			"Cat smelled yummy seafood from the kitchen and ran over! What is it?", "小貓聞到廚房香噴噴的海鮮味就跑過來了，是牠最愛吃的什麼？",
+			"Fish for Cat! Meow!", "給小貓吃魚！喵嗚！", ["bone", "ball", "cookie", "hat"]],
+		["cat", "milk",
+			"Cat wants milk! Find milk!", "小貓想喝牛奶！找牛奶！",
+			"Meow! Cat is thirsty for a white creamy drink!", "喵嗚！小貓口渴想喝白白香香的飲料！",
+			"Cat woke up from a nap with a dry throat. What warm white drink helps?", "小貓剛睡醒口乾乾的，倒哪一種白白營養的飲料給牠喝最開心？",
+			"Purr purr! Milk for Cat!", "呼嚕呼嚕！小貓愛喝牛奶！", ["bone", "carrot", "shoes", "bike"]],
+		["dog", "bone",
+			"Dog wants a bone! Find bone!", "小狗想要骨頭！找骨頭！",
+			"Woof! What crunchy treat does Dog love to chew?", "汪汪！小狗最愛咬哪一樣白白硬硬的點心？",
+			"Dog guarded the house all day! What classic reward will make its tail wag?", "小狗今天幫忙看家好乖巧，獎勵牠最愛啃的什麼會讓牠猛搖尾巴？",
+			"Bone for Dog! Woof!", "給小狗骨頭！汪汪！", ["fish", "hat", "soap", "apple"]],
+		["dog", "ball",
+			"Dog wants the ball! Find ball!", "小狗想玩球！找球！",
+			"Woof! What round toy can we throw for Dog to fetch?", "汪汪！要丟哪一樣圓圓的玩具給小狗去追回來？",
+			"Dog has lots of energy and wants to play fetch in the yard! What should we toss?", "小狗精力滿滿想在草地上玩你丟我撿，應該拿出什麼往外丟？",
+			"Good catch, Dog!", "接得好，小狗！", ["lamp", "book", "egg", "scarf"]],
+		["dino", "water",
+			"Axolotl wants water! Find water!", "六角恐龍想要水！找水！",
+			"Axolotl loves to splash! What does it need?", "六角恐龍最愛玩水游泳，最需要什麼？",
+			"Because Axolotl lives underwater, what keeps its skin happy and moist?", "因為六角恐龍是水裡的小夥伴，沒有什麼會乾乾的不舒服？",
+			"Splash splash! Happy Axolotl!", "嘩啦嘩啦！六角恐龍好開心！", ["boots", "coat", "bread", "tv"]],
+		["dino", "ball",
+			"Axolotl wants the ball! Find ball!", "六角恐龍想玩球！找球！",
+			"Axolotl wants a bouncy round toy! Which one?", "六角恐龍想玩會彈跳的圓圓玩具，是哪個？",
+			"Axolotl wants to play catch with friends in the pool! What floats and bounces?", "六角恐龍想跟大家在水裡玩傳接遊戲，哪一樣圓滾滾又能拍打？",
+			"Yay! Splashy fun!", "耶！玩球好開心！", ["bed", "soap", "moon", "chair"]],
+		["shark", "fish",
+			"Baby Shark wants fish! Find fish!", "小鯊魚想吃魚！找魚！",
+			"Baby Shark is hungry in the ocean! What does it eat?", "小鯊魚在大海裡肚子餓了，最想吃什麼？",
+			"Baby Shark swam far across the reef and needs dinner! What ocean treat fits?", "小鯊魚游了很遠肚子咕嚕叫，大海裡哪一樣是牠最愛的晚餐？",
+			"Fish! Chomp chomp!", "魚！啊嗚啊嗚！", ["bone", "cookie", "hat", "chair"]],
+		["shark", "water",
+			"Baby Shark wants water! Find water!", "小鯊魚想要水！找水！",
+			"Where does Baby Shark love to swim and splash?", "小鯊魚最喜歡在什麼裡面游來游去？",
+			"Because Baby Shark has fins for swimming, what does it always need to swim in?", "因為小鯊魚靠魚鰭游泳，一定要有哪一樣才能快樂游來游去？",
+			"Splash! Doo doo doo!", "噗通！嘟嘟嘟！", ["milk", "bed", "shoes", "tv"]],
+		["bear", "cake",
+			"Bear wants cake! Find cake!", "小熊想吃蛋糕！找蛋糕！",
+			"Bear's party! What sweet dessert should we bring?", "小熊開派對啦！要準備哪一樣甜甜的點心？",
+			"It is Bear's birthday and all friends came over! What sweet treat has candles?", "今天是小熊生日，好朋友都來了，端出什麼一起吹蠟燭最熱鬧？",
+			"Roar! Bear loves cake!", "吼！小熊最愛吃蛋糕！", ["brush", "soap", "key", "shoes"]],
+		["bear", "bed",
+			"Bear wants the bed! Find bed!", "小熊想找床！找床！",
+			"Bear is yawning and sleepy! Where should Bear go?", "小熊一直打哈欠好想睡，應該去哪裡？",
+			"Because winter is cold and Bear is super sleepy, where can Bear take a cozy nap?", "天氣冷呼呼小熊想冬眠睡個好覺，應該躺在哪裡最暖和舒服？",
+			"Night night, Bear!", "晚安，小熊！", ["car", "slide", "ball", "tv"]],
+		["pig", "apple",
+			"Pig wants an apple! Find apple!", "小豬想吃蘋果！找蘋果！",
+			"Oink! What shiny red crunchy fruit does Pig want?", "哼哼！小豬想吃紅紅脆脆的水果，是哪個？",
+			"Pig wants a sweet crunchy snack picked right from an orchard tree! Which one?", "小豬剛在果園玩累了，想吃剛從樹上摘下來紅通通脆脆的水果！",
+			"Oink oink! Yummy apple!", "哼哼！蘋果好好吃！", ["soap", "shoes", "clock", "key"]],
+		["pig", "ball",
+			"Pig wants the ball! Find ball!", "小豬想玩球！找球！",
+			"Oink! What round bouncy toy does Pig want to kick?", "哼哼！小豬想在草地上踢哪一樣圓圓的玩具？",
+			"Pig wants a playful game of kick-and-roll with friends! What should we bring?", "小豬想找好朋友在草地上一起踢來踢去玩遊戲，要帶什麼出去？",
+			"Bounce bounce! Happy Pig!", "跳呀跳！小豬好開心！", ["bed", "brush", "lamp", "door"]],
 	]
 	for tr in treats:
+		var fl := "hungry" if tr[1] in ["carrot", "strawberry", "fish", "bone", "cake", "apple"] else "happy"
+		_add_round({
+			"id": "treat-l1-%s-%s" % [tr[0], tr[1]], "category": "treats", "animals": [tr[0]],
+			"min_level": 1, "max_level": 1, "feeling": fl,
+			"prompt_en": tr[2], "prompt_zh": tr[3], "praise_en": tr[8], "praise_zh": tr[9],
+			"correct": [tr[1]], "wrong": tr[10]
+		})
 		_add_round({
 			"id": "treat-%s-%s" % [tr[0], tr[1]], "category": "treats", "animals": [tr[0]],
-			"feeling": "hungry" if tr[1] in ["carrot", "strawberry", "fish", "bone", "cake", "apple"] else "happy",
-			"prompt_en": tr[2], "prompt_zh": tr[3], "praise_en": tr[4], "praise_zh": tr[5],
-			"correct": [tr[1]], "wrong": tr[6]
+			"min_level": 2, "max_level": 2, "feeling": fl,
+			"prompt_en": tr[4], "prompt_zh": tr[5], "praise_en": tr[8], "praise_zh": tr[9],
+			"correct": [tr[1]], "wrong": tr[10]
+		})
+		_add_round({
+			"id": "treat-l3-%s-%s" % [tr[0], tr[1]], "category": "treats", "animals": [tr[0]],
+			"min_level": 3, "max_level": 3, "feeling": fl,
+			"prompt_en": tr[6], "prompt_zh": tr[7], "praise_en": tr[8], "praise_zh": tr[9],
+			"correct": [tr[1]], "wrong": tr[10]
 		})
 
 	# ==================== 11. BODY, WEATHER & HELPERS (WORLD) ====================
 	var world_rounds := [
-		["body-eye", "What do we use to SEE books and colors?", "我們用哪裡看顏色和繪本？", "Our eyes! Blink blink!", "眼睛！眨眨眼！", ["body-ear", "body-nose", "body-hand", "body-foot"]],
-		["body-ear", "What do we use to HEAR music?", "我們用哪裡聽音樂和聲音？", "Our ears! Good listening!", "耳朵！聽得好清楚！", ["body-eye", "body-mouth", "body-foot", "body-nose"]],
-		["body-nose", "What do we use to SMELL flowers?", "我們用哪裡聞香香的花？", "Our nose! Sniff sniff!", "鼻子！聞一聞！", ["body-eye", "body-ear", "body-hand", "body-foot"]],
-		["body-mouth", "What do we use to EAT and SING?", "我們用哪裡吃飯和唱歌？", "Our mouth! La-la-la!", "嘴巴！吃飯唱歌都靠它！", ["body-ear", "body-nose", "body-foot", "body-eye"]],
-		["body-hand", "What do we use to CLAP and WAVE?", "我們用哪裡拍拍手和揮手？", "Our hands! Clap clap!", "小手！拍拍手！", ["body-foot", "body-eye", "body-ear", "body-nose"]],
-		["body-foot", "What goes inside socks and shoes?", "穿在襪子和鞋子裡走路的是？", "Our feet! Stomp stomp!", "小腳！走呀走！", ["body-hand", "body-mouth", "body-eye", "body-ear"]],
-		["rainbow", "Colorful arch in the sky after rain!", "下完雨天空出現七彩拱橋是？", "A rainbow! So pretty!", "彩虹！好漂亮！", ["rain", "snow", "wind", "moon"]],
-		["rain", "Water drops falling from clouds!", "雲朵掉下小水滴是什麼天氣？", "Rain! Grab an umbrella!", "下雨！記得帶雨傘！", ["sun", "rainbow", "snow", "star"]],
-		["snow", "Cold white flakes falling in winter!", "冬天飄下冰冰白白一片片的是？", "Snow! Build a snowman!", "下雪！堆雪人囉！", ["sun", "rainbow", "rain", "flower"]],
-		["sun", "Good morning! What shines in the day sky?", "早安！白天天空亮晶晶的是？", "The sun! Hello day!", "大太陽！早安！", ["moon", "rain", "snow", "bed"]],
-		["moon", "Good night! What glows in the night sky?", "晚安！晚上天空彎彎亮亮的是？", "The moon! Sweet dreams!", "月亮！晚安好夢！", ["sun", "rainbow", "flower", "ball"]],
-		["help-doctor", "Who helps you when you feel sick?", "生病不舒服時誰會幫我們看病？", "A doctor! Thank you!", "醫生！謝謝醫生！", ["help-chef", "help-firefighter", "help-astronaut", "help-teacher"]],
-		["help-firefighter", "Who drives a red truck to put out fires?", "誰開消防車勇敢滅火？", "A firefighter! So brave!", "消防員！好勇敢！", ["help-doctor", "help-chef", "help-teacher", "help-astronaut"]],
-		["help-chef", "Who cooks yummy food in a tall white hat?", "誰戴白帽子煮香噴噴料理？", "A chef! Delicious!", "廚師！煮得真好吃！", ["help-police", "help-doctor", "help-firefighter", "help-astronaut"]],
-		["help-astronaut", "Who rides a rocket to space?", "誰坐火箭飛上太空？", "An astronaut! Blast off!", "太空人！飛向宇宙！", ["help-chef", "help-doctor", "help-teacher", "help-police"]],
+		["body-eye", "Find the eyes!", "找出眼睛！", "What do we use to SEE books and colors?", "我們用哪裡看顏色和繪本？", "Our eyes! Blink blink!", "眼睛！眨眨眼！", ["body-ear", "body-nose", "body-hand", "body-foot"]],
+		["body-ear", "Find the ear!", "找出耳朵！", "What do we use to HEAR music?", "我們用哪裡聽音樂和聲音？", "Our ears! Good listening!", "耳朵！聽得好清楚！", ["body-eye", "body-mouth", "body-foot", "body-nose"]],
+		["body-nose", "Find the nose!", "找出鼻子！", "What do we use to SMELL flowers?", "我們用哪裡聞香香的花？", "Our nose! Sniff sniff!", "鼻子！聞一聞！", ["body-eye", "body-ear", "body-hand", "body-foot"]],
+		["body-mouth", "Find the mouth!", "找出嘴巴！", "What do we use to EAT and SING?", "我們用哪裡吃飯和唱歌？", "Our mouth! La-la-la!", "嘴巴！吃飯唱歌都靠它！", ["body-ear", "body-nose", "body-foot", "body-eye"]],
+		["body-hand", "Find the hand!", "找出小手！", "What do we use to CLAP and WAVE?", "我們用哪裡拍拍手和揮手？", "Our hands! Clap clap!", "小手！拍拍手！", ["body-foot", "body-eye", "body-ear", "body-nose"]],
+		["body-foot", "Find the foot!", "找出小腳！", "What goes inside socks and shoes?", "穿在襪子和鞋子裡走路的是？", "Our feet! Stomp stomp!", "小腳！走呀走！", ["body-hand", "body-mouth", "body-eye", "body-ear"]],
+		["rainbow", "Find the rainbow!", "找出彩虹！", "Colorful arch in the sky after rain!", "下完雨天空出現的七彩拱橋是？", "A rainbow! So pretty!", "彩虹！好漂亮！", ["rain", "snow", "wind", "moon"]],
+		["rain", "Find the rain!", "找出下雨！", "Water drops falling from clouds!", "雲朵掉下小水滴是什麼天氣？", "Rain! Grab an umbrella!", "下雨！記得帶雨傘！", ["sun", "rainbow", "snow", "star"]],
+		["snow", "Find the snow!", "找出下雪！", "Cold white flakes falling in winter!", "冬天飄下冰冰白白一片片的是？", "Snow! Build a snowman!", "下雪！堆雪人囉！", ["sun", "rainbow", "rain", "flower"]],
+		["sun", "Find the sun!", "找出太陽！", "Good morning! What shines in the day sky?", "早安！白天天空亮晶晶的是？", "The sun! Hello day!", "大太陽！早安！", ["moon", "rain", "snow", "bed"]],
+		["moon", "Find the moon!", "找出月亮！", "Good night! What glows in the night sky?", "晚安！晚上天空彎彎亮亮的是？", "The moon! Sweet dreams!", "月亮！晚安好夢！", ["sun", "rainbow", "flower", "ball"]],
+		["help-doctor", "Find the doctor!", "找出醫生！", "Who helps you when you feel sick?", "生病不舒服時誰會幫我們看病？", "A doctor! Thank you!", "醫生！謝謝醫生！", ["help-chef", "help-firefighter", "help-astronaut", "help-teacher"]],
+		["help-firefighter", "Find the firefighter!", "找出消防員！", "Who drives a red truck to put out fires?", "誰開消防車勇敢滅火？", "A firefighter! So brave!", "消防員！好勇敢！", ["help-doctor", "help-chef", "help-teacher", "help-astronaut"]],
+		["help-chef", "Find the chef!", "找出廚師！", "Who cooks yummy food in a tall white hat?", "誰戴白帽子煮香噴噴料理？", "A chef! Delicious!", "廚師！煮得真好吃！", ["help-police", "help-doctor", "help-firefighter", "help-astronaut"]],
+		["help-astronaut", "Find the astronaut!", "找出太空人！", "Who rides a rocket to space?", "誰坐火箭飛上太空？", "An astronaut! Blast off!", "太空人！飛向宇宙！", ["help-chef", "help-doctor", "help-teacher", "help-police"]],
 	]
 	for wr in world_rounds:
 		_add_round({
-			"id": "world-" + wr[0], "category": "world",
-			"prompt_en": wr[1], "prompt_zh": wr[2], "praise_en": wr[3], "praise_zh": wr[4],
-			"correct": [wr[0]], "wrong": wr[5]
+			"id": "world-l1-" + wr[0], "category": "world", "min_level": 1, "max_level": 1,
+			"prompt_en": wr[1], "prompt_zh": wr[2], "praise_en": wr[5], "praise_zh": wr[6],
+			"correct": [wr[0]], "wrong": wr[7]
+		})
+		_add_round({
+			"id": "world-" + wr[0], "category": "world", "min_level": 2, "max_level": 2,
+			"prompt_en": wr[3], "prompt_zh": wr[4], "praise_en": wr[5], "praise_zh": wr[6],
+			"correct": [wr[0]], "wrong": wr[7]
+		})
+	# Level 3: Causal weather, senses & community helper reasoning
+	var world_l3 := [
+		["world-l3-rain-umb", "Dark clouds are dropping rain! What must we carry outside so we stay dry?", "外面烏雲密布開始滴答滴答下雨了，出門一定要帶什麼才不會淋濕？", "Umbrella keeps us dry!", "撐雨傘就不怕淋濕！", "umbrella", ["ice-cream", "shorts", "book", "ball"]],
+		["world-l3-after-rain", "When the sun shines right through raindrops after a shower, what colorful arc appears?", "剛下完雨太陽公公馬上出來照耀水滴，天空常常會出現什麼？", "A beautiful rainbow!", "陽光穿過水滴就出現彩虹！", "rainbow", ["snow", "moon", "wind", "star"]],
+		["world-l3-fire-call", "Oh no, a kitchen caught fire with smoke! Who rushes in to put it out safely?", "房子不小心冒出濃煙起火了，打求救電話後誰會立刻趕來滅火救人？", "Brave firefighter!", "消防員立刻趕來滅火！", "help-firefighter", ["help-chef", "help-teacher", "help-astronaut", "help-doctor"]],
+		["world-l3-sick-help", "{name} has a fever and cough. Who can check {name} and help make it better?", "發燒咳嗽身體好不舒服，爸爸媽媽會帶我們去找誰檢查吃藥？", "A kind doctor!", "找醫生看病就能早日康復！", "help-doctor", ["help-astronaut", "help-firefighter", "help-chef", "help-police"]],
+		["world-l3-smell-cake", "We smell warm cake baking in the next room before even seeing it! Which body part sensed it?", "還沒看到蛋糕，卻先聞到廚房飄來香噴噴味道，是哪個部位幫我們聞到的？", "Our nose smelled it!", "鼻子幫我們聞到香味！", "body-nose", ["body-ear", "body-foot", "body-hand", "body-eye"]],
+		["world-l3-freezing-snow", "When the sky gets freezing cold in winter, falling rain turns into soft white flakes. What is it?", "冬天冷到零度以下，天空的水滴結成冰冰白白的結晶飄下來，是什麼？", "Snowflakes!", "水滴結冰變成雪花飄下來！", "snow", ["rainbow", "sun", "leaf", "wind"]],
+		["world-l3-hear-music", "Even with eyes closed, we can still enjoy a happy song! Which body part listens?", "就算把眼睛閉起來，還是能聽見好聽的音樂，是靠哪個部位？", "Our ears listen!", "耳朵幫我們聽見美妙音樂！", "body-ear", ["body-nose", "body-foot", "body-eye", "body-hand"]],
+		["world-l3-restaurant", "We walk into a restaurant feeling hungry. Who cooks the delicious meal in the kitchen?", "肚子好餓走進餐廳點餐，是誰在廚房裡用鍋子做出香噴噴的料理？", "The chef cooks it!", "廚師在廚房煮出美味料理！", "help-chef", ["help-police", "help-doctor", "help-astronaut", "help-firefighter"]],
+	]
+	for w3 in world_l3:
+		_add_round({
+			"id": w3[0], "category": "world", "min_level": 3, "max_level": 3,
+			"prompt_en": w3[1], "prompt_zh": w3[2], "praise_en": w3[3], "praise_zh": w3[4],
+			"correct": [w3[5]], "wrong": w3[6]
 		})
 
 	# ==================== 12. LOGIC ====================
-	var logic_rounds := [
-		["logic-odd-fruit", "Which one is NOT a fruit?", "哪一個不是水果？", "Car is not a fruit!", "汽車不是水果！", "car", ["apple", "banana", "strawberry", "grape"], ""],
-		["logic-odd-wear", "Which one can you NOT wear?", "哪一個不能穿在身上？", "Pizza is for eating!", "披薩是用來吃的！", "pizza", ["shirt", "dress", "hat", "shoes"], ""],
-		["logic-odd-eat", "Which one should you NOT eat?", "哪一個不能吃？", "Silly! Don't eat shoes!", "哈哈！鞋子不能吃！", "shoes", ["apple", "cookie", "bread", "rice"], ""],
-		["logic-fly", "Which one flies high in the sky?", "哪一個會在天上飛？", "Plane flies in the sky!", "飛機在天上飛！", "plane", ["bus", "car", "ship", "bike"], ""],
-		["logic-ocean", "Which one sails on the ocean?", "哪一個在海面上航行？", "Ship floats on the ocean!", "大船在海面上航行！", "ship", ["train", "truck", "bike", "taxi"], ""],
-		["logic-rain-pair", "What goes with RAIN?", "下雨天最適合配什麼？", "Rain and umbrella!", "下雨配雨傘！", "umbrella", ["ice-cream", "shorts", "bed", "tv"], "rain"],
-		["logic-tooth-pair", "What goes with a TOOTH?", "牙齒要配什麼來刷乾淨？", "Tooth and toothbrush!", "牙齒配牙刷！", "brush", ["key", "ball", "hat", "car"], "body-tooth"],
+	# Level 1: Direct, intuitive everyday grouping
+	var logic_l1 := [
+		["logic-l1-eat", "Which one can you EAT?", "哪一個可以吃？", "Apple is yummy to eat!", "蘋果可以吃！", "apple", ["shoes", "car", "ball", "hat"], ""],
+		["logic-l1-wear", "Which one can you WEAR?", "哪一個可以穿在身上？", "We wear a shirt!", "上衣可以穿在身上！", "shirt", ["pizza", "apple", "milk", "ball"], ""],
+		["logic-l1-drink", "Which one can you DRINK?", "哪一個可以喝？", "Milk is yummy to drink!", "牛奶可以喝！", "milk", ["shoes", "book", "chair", "hat"], ""],
+		["logic-l1-fly", "Which one flies in the sky?", "哪一個會在天上飛？", "Plane flies in the sky!", "飛機在天上飛！", "plane", ["bus", "car", "ship", "bike"], ""],
+		["logic-l1-ocean", "Which one sails on the ocean?", "哪一個在海面上航行？", "Ship floats on the ocean!", "大船在海面上航行！", "ship", ["train", "truck", "bike", "taxi"], ""],
+		["logic-l1-fruit", "Which one is a FRUIT?", "哪一個是水果？", "Banana is a fruit!", "香蕉是水果！", "banana", ["car", "chair", "soap", "clock"], ""],
+	]
+	for lr1 in logic_l1:
+		_add_round({
+			"id": lr1[0], "category": "logic", "min_level": 1, "max_level": 1,
+			"prompt_en": lr1[1], "prompt_zh": lr1[2], "praise_en": lr1[3], "praise_zh": lr1[4],
+			"correct": [lr1[5]], "wrong": lr1[6]
+		})
+	# Level 2: Associative pairs & opposites (e.g. "下雨要帶什麼？")
+	var logic_l2 := [
+		["logic-rain-pair", "It is raining! What should you bring outside?", "下雨了！出門要帶什麼？", "Rain and umbrella!", "下雨要帶雨傘！", "umbrella", ["ice-cream", "shorts", "bed", "tv"], "rain"],
+		["logic-tooth-pair", "What goes with a TOOTH to brush it clean?", "牙齒要配什麼來刷乾淨？", "Tooth and toothbrush!", "牙齒配牙刷！", "brush", ["key", "ball", "hat", "car"], "body-tooth"],
 		["logic-door-pair", "What unlocks a locked DOOR?", "鎖上的門要用什麼打開？", "Door and key!", "門配鑰匙！", "key", ["soap", "apple", "ball", "hat"], "door"],
-		["logic-opp-day", "The opposite of DAY is NIGHT! Find it!", "白天的相反是晚上！找出代表晚上的！", "Moon for night!", "晚上有月亮！", "moon", ["sun", "flower", "ball", "bike"], "sun"],
+		["logic-opp-day", "The opposite of DAY is NIGHT! Which one shines at night?", "白天的相反是晚上！晚上天空有什麼？", "Moon for night!", "晚上有月亮！", "moon", ["sun", "flower", "ball", "bike"], "sun"],
 		["logic-opp-hot", "The sun is HOT. Which treat is COLD?", "太陽熱呼呼，哪一樣冰冰涼涼？", "Ice cream is cold!", "冰淇淋冰冰涼涼！", "ice-cream", ["sun", "coat", "scarf", "gloves"], "sun"],
 		["logic-slow", "A horse runs FAST. Which animal walks SLOW?", "馬跑得好快，哪隻動物走得慢慢的？", "Turtle walks slow!", "烏龜走得慢慢的！", "ani-turtle", ["ani-horse", "ani-lion", "ani-fox", "ani-monkey"], "ani-horse"],
 		["logic-giant", "A bee is TINY. Which animal is GIANT?", "蜜蜂小小隻，哪隻動物超級大？", "Elephant is giant!", "大象超級大！", "ani-elephant", ["ani-bee", "ani-frog", "ani-butterfly", "ani-duck"], "ani-bee"],
+		["logic-snow-coat", "It is snowing outside! What keeps you warm?", "外面下雪好冷！出門要穿什麼？", "A warm jacket!", "下雪要穿暖暖的外套！", "coat", ["shorts", "ice-cream", "ball", "cup"], "snow"],
 	]
-	for lr in logic_rounds:
-		var d := {
-			"id": lr[0], "category": "logic",
-			"prompt_en": lr[1], "prompt_zh": lr[2], "praise_en": lr[3], "praise_zh": lr[4],
-			"correct": [lr[5]], "wrong": lr[6]
+	for lr2 in logic_l2:
+		var d2 := {
+			"id": lr2[0], "category": "logic", "min_level": 2, "max_level": 2,
+			"prompt_en": lr2[1], "prompt_zh": lr2[2], "praise_en": lr2[3], "praise_zh": lr2[4],
+			"correct": [lr2[5]], "wrong": lr2[6]
 		}
-		if lr[7] != "":
-			d["visual"] = {"type": "picture", "item_id": lr[7]}
-		_add_round(d)
+		if lr2[7] != "":
+			d2["visual"] = {"type": "picture", "item_id": lr2[7]}
+		_add_round(d2)
+	# Level 3: Causal reasoning & negative/odd-one-out logic
+	var logic_l3 := [
+		["logic-odd-fruit", "Which one is NOT a fruit?", "下面哪一個「不是」水果？", "Car is not a fruit!", "汽車不是水果！", "car", ["apple", "banana", "strawberry", "grape"], ""],
+		["logic-odd-wear", "Which one can you NOT wear on your body?", "下面哪一個「不能」穿在身上？", "Pizza is for eating!", "披薩是用來吃的！", "pizza", ["shirt", "dress", "hat", "shoes"], ""],
+		["logic-odd-eat", "Which one should you NOT eat?", "下面哪一個「不能」吃進肚子？", "Silly! Don't eat shoes!", "哈哈！鞋子不能吃！", "shoes", ["apple", "cookie", "bread", "rice"], ""],
+		["logic-l3-rain-wet", "If it starts pouring rain and you forget this, your clothes will get soaked! What is it?", "外面突然下起傾盆大雨，如果忘記帶這一樣東西，衣服頭髮都會淋濕，是什麼？", "Always pack an umbrella!", "記得帶雨傘才不會淋濕！", "umbrella", ["hat", "book", "ball", "bread"], "rain"],
+		["logic-l3-dark-light", "The power went out and the room is pitch black! Turning on what lets you see again?", "房間突然停電變得黑漆漆看不見，打開哪一樣東西才能照亮房間？", "A lamp lights up the dark!", "打開檯燈就能照亮房間！", "lamp", ["clock", "chair", "bed", "bag"], ""],
+		["logic-l3-mud-wash", "If you eat with muddy hands without using this first, germs could make your tummy ache!", "摸完泥巴手髒髒的，如果不先用這一樣洗手就直接吃飯，容易肚子痛！", "Wash with soap first!", "一定要先用肥皂洗乾淨！", "soap", ["cookie", "apple", "cup", "ball"], ""],
+		["logic-l3-night-sleep", "The sun has gone down and the moon and stars are out. Where should everyone go next?", "太陽下山、月亮和星星都出來了，接下來大家應該去哪裡休息？", "Go to bed for sleep!", "天黑了應該上床睡覺！", "bed", ["slide", "bike", "car", "park"], "moon"],
+		["logic-l3-lock-stuck", "The front door clicked shut and locked behind us! Without this, we cannot get back in!", "大門不小心反鎖起來了，沒有這一樣東西就進不了家門，是什麼？", "A key unlocks the door!", "需要鑰匙才能開門回家！", "key", ["book", "cup", "lamp", "soap"], "door"],
+	]
+	for lr3 in logic_l3:
+		var d3 := {
+			"id": lr3[0], "category": "logic", "min_level": 3, "max_level": 3,
+			"prompt_en": lr3[1], "prompt_zh": lr3[2], "praise_en": lr3[3], "praise_zh": lr3[4],
+			"correct": [lr3[5]], "wrong": lr3[6]
+		}
+		if lr3[7] != "":
+			d3["visual"] = {"type": "picture", "item_id": lr3[7]}
+		_add_round(d3)
 
 	# ==================== 13. ABC PHONICS ====================
 	var phonics_data := [
@@ -1069,23 +1376,35 @@ func _init_rounds() -> void:
 			if other[0] != pd[0]:
 				u_wrongs.append("ltr-u-" + other[0])
 				l_wrongs.append("ltr-l-" + other[1])
+		# Level 1: Direct letter matching with visual big letter
 		_add_round({
-			"id": "abc-start-" + pd[0], "category": "phonics",
-			"prompt_en": "%s starts with which letter?" % pd[2],
-			"prompt_zh": "%s（%s）的第一個英文字母是什麼？" % [pd[2], pd[3]],
-			"praise_en": "%s is for %s!" % [pd[0], pd[2]],
-			"praise_zh": "對了！%s 代表 %s！" % [pd[0], pd[2]],
+			"id": "abc-l1-" + pd[0], "category": "phonics", "min_level": 1, "max_level": 1,
+			"prompt_en": "Find the letter %s!" % pd[0],
+			"prompt_zh": "找出英文字母 %s！" % pd[0],
+			"praise_en": "Yes! Letter %s!" % pd[0],
+			"praise_zh": "對了！就是字母 %s！" % pd[0],
 			"correct": ["ltr-u-" + pd[0]], "wrong": u_wrongs,
-			"visual": {"type": "picture", "item_id": pd[4]}
+			"visual": {"type": "big-letter", "text": pd[0]}
 		})
+		# Level 2: Uppercase-to-lowercase matching
 		_add_round({
-			"id": "abc-case-" + pd[0], "category": "phonics", "min_level": 2,
+			"id": "abc-case-" + pd[0], "category": "phonics", "min_level": 2, "max_level": 2,
 			"prompt_en": "Match big %s to little %s!" % [pd[0], pd[1]],
 			"prompt_zh": "幫大寫 %s 找到小寫好朋友！" % pd[0],
 			"praise_en": "Big %s and little %s!" % [pd[0], pd[1]],
 			"praise_zh": "配對成功！%s 和 %s！" % [pd[0], pd[1]],
 			"correct": ["ltr-l-" + pd[1]], "wrong": l_wrongs,
 			"visual": {"type": "big-letter", "text": pd[0]}
+		})
+		# Level 3: Beginning phonics letter from picture & sound
+		_add_round({
+			"id": "abc-start-" + pd[0], "category": "phonics", "min_level": 3, "max_level": 3,
+			"prompt_en": "%s starts with which letter?" % pd[2],
+			"prompt_zh": "%s（%s）的第一個英文字母是什麼？" % [pd[2], pd[3]],
+			"praise_en": "%s is for %s!" % [pd[0], pd[2]],
+			"praise_zh": "對了！%s 代表 %s！" % [pd[0], pd[2]],
+			"correct": ["ltr-u-" + pd[0]], "wrong": u_wrongs,
+			"visual": {"type": "picture", "item_id": pd[4]}
 		})
 
 	# ==================== 14. READ WORDS ====================
@@ -1110,16 +1429,42 @@ func _init_rounds() -> void:
 			var other = words_data[(i + step) % words_data.size()]
 			if other[0] != wd[0]:
 				wrongs.append("word-" + other[0].to_lower())
+		var is_short: bool = wd[0].length() <= 3
+		# Level 1 (3-letter) & Level 2 (4-letter): Read & match displayed word
 		_add_round({
-			"id": "read-" + wd[0].to_lower(), "category": "words", "min_level": 2 if wd[0].length() >= 4 else 1,
+			"id": "read-" + wd[0].to_lower(), "category": "words",
+			"min_level": 1 if is_short else 2, "max_level": 1 if is_short else 2,
 			"prompt_en": "Read the word! Tap %s!" % wd[0],
 			"prompt_zh": "認一認英文單字：找出「%s」（%s）！" % [wd[0], wd[1]],
 			"praise_en": "Yes! %s!" % wd[0], "praise_zh": "讀對啦！就是 %s！" % wd[0],
 			"correct": ["word-" + wd[0].to_lower()], "wrong": wrongs,
 			"visual": {"type": "picture", "item_id": wd[2]}
 		})
+		# Level 3: Picture-to-English-word reading WITHOUT printing the spelling in the prompt!
+		_add_round({
+			"id": "read-l3-" + wd[0].to_lower(), "category": "words", "min_level": 3, "max_level": 3,
+			"prompt_en": "Look at the picture! Which word matches it?",
+			"prompt_zh": "看圖片想一想！哪一個英文單字代表「%s」？" % wd[1],
+			"praise_en": "Yes! That spells %s!" % wd[0], "praise_zh": "太厲害了！%s 就是 %s！" % [wd[1], wd[0]],
+			"correct": ["word-" + wd[0].to_lower()], "wrong": wrongs,
+			"visual": {"type": "picture", "item_id": wd[2]}
+		})
 
 func get_rounds_for(category_id: String, animal_id: String, level: int) -> Array:
+	var exact: Array = []
+	for r in ROUNDS:
+		var mn: int = int(r.get("min_level", 1))
+		var mx: int = int(r.get("max_level", 3))
+		if level < mn or level > mx:
+			continue
+		if r.has("animals") and not (animal_id in r["animals"]):
+			continue
+		if category_id != "all" and r.get("category", "") != category_id:
+			continue
+		exact.append(r)
+	if not exact.is_empty():
+		return exact
+	# Fallback: allow min_level <= level
 	var pool: Array = []
 	for r in ROUNDS:
 		if int(r.get("min_level", 1)) > level:
@@ -1129,7 +1474,6 @@ func get_rounds_for(category_id: String, animal_id: String, level: int) -> Array
 		if category_id != "all" and r.get("category", "") != category_id:
 			continue
 		pool.append(r)
-	# Fallback if a specific buddy has few rounds in treats or level 1
 	if pool.is_empty():
 		for r in ROUNDS:
 			if category_id == "all" or r.get("category", "") == category_id:

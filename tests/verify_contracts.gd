@@ -1,6 +1,6 @@
 extends SceneTree
 
-# Headless Contract & Acceptance Suite for Chacha's Happy Buddy (R1-R4)
+# Headless Contract & Acceptance Suite for Happy Buddy (R1-R4)
 # Run:
 #   Godot_v4.8-stable_win64_console.exe --headless --path "<repo>" --script "res://tests/verify_contracts.gd"
 
@@ -60,6 +60,7 @@ func _run_all() -> void:
 	_test_r2_find_textures_and_anchors(game_data)
 	_test_r3_buddy_backgrounds(game_data)
 	_test_r4_desktop_voices(game_data, audio_mgr)
+	_test_r5_difficulty_tiers_and_branding(game_data)
 	await _test_r1_runtime_memory_flow(game_data, game_state)
 
 	# Restore GameState & save file cleanly
@@ -655,3 +656,60 @@ func _test_r4_desktop_voices(game_data: Node, audio_mgr: Node) -> void:
 			"Male-only EN list must return ''")
 		_check(audio_mgr.select_female_voice_from_list(male_only, true, "mandarin", "bunny") == "",
 			"Male-only ZH list must return ''")
+
+# ------------------------------------------------------------------------------
+# R5: 3-Tier Difficulty Classification & Universal "Happy Buddy" Branding
+# ------------------------------------------------------------------------------
+func _test_r5_difficulty_tiers_and_branding(game_data: Node) -> void:
+	print("[R5] Checking 3-tier difficulty separation, item integrity & universal branding...")
+	# 1. Zero Chacha / 茶茶 in UI_STRINGS and ROUNDS
+	for k in game_data.UI_STRINGS:
+		var entry: Dictionary = game_data.UI_STRINGS[k]
+		var en_s: String = str(entry.get("en", "")).to_lower()
+		var zh_s: String = str(entry.get("zh", ""))
+		_check(not ("chacha" in en_s) and not ("茶茶" in zh_s),
+			"UI_STRINGS['%s'] must not reference Chacha/茶茶: %s" % [k, str(entry)])
+	_check(game_data.UI_STRINGS["app_title"]["en"] == "Happy Buddy", "app_title en should be 'Happy Buddy'")
+	_check(game_data.UI_STRINGS["app_title"]["zh"] == "快樂夥伴", "app_title zh should be '快樂夥伴'")
+	for req_k in ["step1_pick_level", "step2_pick_topic", "step2_pick_room"]:
+		_check(game_data.UI_STRINGS.has(req_k), "UI_STRINGS missing playboard step key: %s" % req_k)
+
+	# 2. Every round has valid items, valid tier bounds, and zero Chacha/茶茶
+	for r in game_data.ROUNDS:
+		var rid: String = str(r.get("id", ""))
+		var mn: int = int(r.get("min_level", 1))
+		var mx: int = int(r.get("max_level", 3))
+		_check(mn >= 1 and mn <= 3 and mx >= mn and mx <= 3, "Round '%s' has invalid tier bounds (%d..%d)" % [rid, mn, mx])
+		for fld in ["prompt_en", "prompt_zh", "praise_en", "praise_zh"]:
+			var s := str(r.get(fld, ""))
+			_check(not ("chacha" in s.to_lower()) and not ("茶茶" in s), "Round '%s.%s' references Chacha/茶茶" % [rid, fld])
+		var corr: Array = r.get("correct", [])
+		var wrong: Array = r.get("wrong", [])
+		_check(not corr.is_empty(), "Round '%s' has empty correct array" % rid)
+		_check(wrong.size() >= 3, "Round '%s' needs >= 3 wrong items for 4-choice mode, got %d" % [rid, wrong.size()])
+		for cid in corr:
+			_check(game_data.ITEMS.has(cid), "Round '%s' correct item missing from ITEMS: %s" % [rid, str(cid)])
+		for wid in wrong:
+			_check(game_data.ITEMS.has(wid), "Round '%s' wrong item missing from ITEMS: %s" % [rid, str(wid)])
+		var vis: Dictionary = r.get("visual", {})
+		if vis.has("item_id"):
+			_check(game_data.ITEMS.has(vis["item_id"]), "Round '%s' visual item missing: %s" % [rid, str(vis["item_id"])])
+		if vis.has("seq"):
+			for sid in vis["seq"]:
+				_check(game_data.ITEMS.has(sid), "Round '%s' pattern item missing: %s" % [rid, str(sid)])
+
+	# 3. Every category x animal x level (1, 2, 3) has dedicated exact-tier rounds with clean separation
+	for cat in game_data.CATEGORIES:
+		var cid: String = cat["id"]
+		for lv in [1, 2, 3]:
+			var p: Array = game_data.get_rounds_for(cid, "bunny", lv)
+			_check(not p.is_empty(), "Category '%s' level %d returned empty pool" % [cid, lv])
+			for r in p:
+				var mn: int = int(r.get("min_level", 1))
+				var mx: int = int(r.get("max_level", 3))
+				_check(lv >= mn and lv <= mx, "Category '%s' level %d leaked out-of-tier round '%s' (%d..%d)" % [cid, lv, str(r.get("id", "")), mn, mx])
+	for ani in game_data.ANIMALS:
+		var aid: String = ani["id"]
+		for lv in [1, 2, 3]:
+			var tp: Array = game_data.get_rounds_for("treats", aid, lv)
+			_check(tp.size() >= 2, "Treats for '%s' level %d should have >= 2 rounds, got %d" % [aid, lv, tp.size()])

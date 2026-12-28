@@ -1,4 +1,4 @@
-# Chacha's Happy Buddy — Wool-Felt Toy Village (Godot 4.8 · v3.0)
+# Happy Buddy — Wool-Felt Toy Village (Godot 4.8)
 
 A full handcrafted **Wool-Felt Toy World (毛氈玩具世界)** game built from scratch in **Godot 4.8** for toddlers (~3 years old) — playable natively as a **Windows `.exe`** AND directly in **iPad Safari / Web browsers**!
 

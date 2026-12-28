@@ -1,4 +1,4 @@
-/* Chacha's Happy Buddy (Godot Web) — iPad Safari Audio, TTS & Storage Bridge */
+/* Happy Buddy (Godot Web) — iPad Safari Audio, TTS & Storage Bridge */
 (function () {
   "use strict";
 

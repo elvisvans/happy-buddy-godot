@@ -1,6 +1,6 @@
 extends SceneTree
 
-# Runtime Visual & Screenshot Capture Suite for Chacha's Happy Buddy
+# Runtime Visual & Screenshot Capture Suite for Happy Buddy
 # Captures:
 #   - Village Hub (title)
 #   - Match Pair (2-pair, 3-pair with 2 cards flipped, 6-pair)

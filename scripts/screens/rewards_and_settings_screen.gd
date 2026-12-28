@@ -537,19 +537,20 @@ func build_celebrate_screen(host: Control) -> void:
 		gift_vb.add_theme_constant_override("separation", 6)
 		reward_holder.add_child(gift_vb)
 
-		gift_vb.add_child(UIFactory.make_label(_app._t("tap_open_gift"), 22, Color("#d45c2a"), HORIZONTAL_ALIGNMENT_CENTER, false, true))
+		gift_vb.add_child(UIFactory.make_label(_app._t("gacha_prompt"), 20 if is_ph_port else 22, Color("#d45c2a"), HORIZONTAL_ALIGNMENT_CENTER, false, true))
 		var g_center := CenterContainer.new()
 		gift_vb.add_child(g_center)
-		var gift_box := FeltPuppets.FeltGiftBox.new()
-		gift_box.custom_minimum_size = Vector2(176, 170)
-		g_center.add_child(gift_box)
+		var gacha := WardrobeGacha.FeltGachaMachine.new()
+		gacha.name = "CelebrateGacha"
+		gacha.custom_minimum_size = Vector2(182, 190) if is_ph_port else Vector2(198, 206)
+		g_center.add_child(gacha)
 
 		if is_memory:
-			AudioMgr.speak_bilingual("Yay! You matched all the cards! Tap the gift box to open!", "太棒了！全部配對成功！點一點打開驚喜禮物盒！")
+			AudioMgr.speak_bilingual("Yay! You matched all the cards! Spin the gacha machine!", "太棒了！全部配對成功！快來轉轉毛氈扭蛋機！")
 		else:
-			AudioMgr.speak_bilingual("All done! Tap the gift box to open!", "太棒了！點一點打開驚喜禮物盒！")
+			AudioMgr.speak_bilingual("All done! Spin the gacha machine for a surprise!", "太棒了！快來轉轉毛氈扭蛋機！")
 
-		gift_box.opened.connect(func():
+		gacha.opened.connect(func():
 			AudioMgr.sfx_celebrate()
 			AudioMgr.sfx_star()
 			_app._stage.punch_zoom(0.06)
@@ -560,6 +561,7 @@ func build_celebrate_screen(host: Control) -> void:
 				ch.queue_free()
 
 			var card := PanelContainer.new()
+			card.name = "GachaRewardCard"
 			card.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fff8db"), 28, 3, UIFactory.COL_ORANGE, 7, 26, 16, 6))
 			UIFactory.add_stitch_to_panel(card, Color("#fff8db"), 28)
 			reward_holder.add_child(card)
@@ -570,27 +572,50 @@ func build_celebrate_screen(host: Control) -> void:
 			card.add_child(rvb)
 
 			var it: Dictionary = reward["item"]
-			if reward["type"] == "sticker":
+			var rtype: String = str(reward["type"])
+			if rtype == "sticker":
 				rvb.add_child(UIFactory.make_label(_app._t("new_sticker"), 22, Color("#cf601d")))
 				var rc := CenterContainer.new()
 				rc.add_child(UIFactory.make_tex_rect(it["src"], Vector2(165, 120)))
 				rvb.add_child(rc)
 				rvb.add_child(UIFactory.make_label(_app._tp(it["en"], it["zh"]), 20, UIFactory.COL_INK))
-				AudioMgr.speak_bilingual("Wow! You unlocked a new sticker!", "哇！你獲得了一張新貼紙！")
+				AudioMgr.speak_bilingual("Wow! You got a new sticker!", "哇！轉出了一張新貼紙！")
+			elif rtype == "accessory":
+				rvb.add_child(UIFactory.make_label(_app._t("new_accessory"), 22, Color("#cf601d")))
+				var rc := CenterContainer.new()
+				rc.add_child(UIFactory.make_tex_rect(str(it.get("src", "")), Vector2(106, 106), true))
+				rvb.add_child(rc)
+				rvb.add_child(UIFactory.make_label(_app._tp(it["en"], it["zh"]), 20, UIFactory.COL_INK))
+				var wear_btn := UIFactory.make_pill_button(_app._t("btn_wear_now"), UIFactory.COL_PINK, "", 18, 46)
+				wear_btn.name = "BtnWearNow"
+				var cap_acc_id: String = str(it["id"])
+				wear_btn.pressed.connect(func():
+					AudioMgr.sfx_star()
+					GameState.equip_buddy_accessory(GameState.animal_id, cap_acc_id)
+					if is_instance_valid(buddy):
+						buddy.apply_outfit(GameState.get_buddy_outfit(GameState.animal_id), true)
+						buddy.play_hop()
+						_app._stage.burst_stars(buddy.global_position + buddy.size * 0.5, 18, Color("#ffe066"))
+						_app._stage.burst_hearts(buddy.global_position + buddy.size * 0.5, 8)
+				)
+				var wcc := CenterContainer.new()
+				wcc.add_child(wear_btn)
+				rvb.add_child(wcc)
+				AudioMgr.speak_bilingual("Wow! A new dress-up accessory!", "哇！轉出了可愛的新毛氈配件！")
 			else:
 				rvb.add_child(UIFactory.make_label(_app._t("new_song"), 22, Color("#cf601d")))
 				var rc := CenterContainer.new()
 				rc.add_child(UIFactory.make_tex_rect("res://assets/ui/music.svg", Vector2(86, 86), true, 4.0))
 				rvb.add_child(rc)
 				rvb.add_child(UIFactory.make_label(_app._tp(it["en"], it["zh"]), 22, UIFactory.COL_INK))
-				AudioMgr.speak_bilingual("Wow! You unlocked a new song!", "哇！你解鎖了一首新歌曲！")
+				AudioMgr.speak_bilingual("Wow! You unlocked a new song!", "哇！解鎖了一首新歌曲！")
 
 			card.scale = Vector2(0.4, 0.4)
 			card.pivot_offset = Vector2(130, 90)
 			card.create_tween().tween_property(card, "scale", Vector2.ONE, 0.36).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		)
 	else:
-		var all_done := GameState.next_locked_sticker().is_empty() and GameState.next_locked_music().is_empty()
+		var all_done := GameState.next_locked_sticker().is_empty() and GameState.next_locked_music().is_empty() and GameState.next_locked_accessory().is_empty()
 		var msg: String = _app._t("all_prizes_done") if all_done else (_app._t("memory_hint") if is_memory else _app._fmt_num("keep_trying_prize", GameState.unlock_min))
 		reward_holder.add_child(UIFactory.make_label(msg, 20, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, true))
 		if is_memory:
@@ -719,6 +744,7 @@ func build_settings_screen(host: Control) -> void:
 	list_vb.add_child(_make_setting_block(_app._t("set_reset"), [
 		[_app._t("reset_stickers"), false, func(): open_parent_gate(func(): GameState.reset_stickers(); _app.show_screen("settings", false))],
 		[_app._t("reset_songs"), false, func(): open_parent_gate(func(): GameState.reset_music(); _app.show_screen("settings", false))],
+		[_app._t("reset_accessories"), false, func(): open_parent_gate(func(): GameState.reset_accessories(); _app.show_screen("settings", false))],
 	]))
 
 func _make_setting_block(title: String, options: Array) -> PanelContainer:

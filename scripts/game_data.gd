@@ -157,6 +157,22 @@ const UNLOCK_MUSIC := [
 	{"id": "u-sunsun", "web_src": "assets/unlock-music/08. Sun Sun.mp3", "res_src": "res://assets/unlock-music/08. Sun Sun.mp3", "en": "Sun Sun", "zh": "太陽公公體操", "free": false},
 ]
 
+const BASE_ACCESSORIES := [
+	{"id": "acc_hat", "src": "res://assets/felt/items/hat.png", "slot": "head", "en": "Sun Hat", "zh": "遮陽帽", "free": true},
+	{"id": "acc_flower", "src": "res://assets/felt/items/flower.png", "slot": "head", "en": "Flower Clip", "zh": "小花髮夾", "free": true},
+]
+
+const UNLOCK_ACCESSORIES := [
+	{"id": "acc_star", "src": "res://assets/felt/items/star-item.png", "slot": "head", "en": "Star Crown", "zh": "星星皇冠", "free": false},
+	{"id": "acc_glasses", "src": "res://assets/felt/items/eyeglasses.png", "slot": "face", "en": "Cozy Glasses", "zh": "可愛眼鏡", "free": false},
+	{"id": "acc_scarf", "src": "res://assets/felt/items/scarf.png", "slot": "neck", "en": "Cozy Scarf", "zh": "暖暖圍巾", "free": false},
+	{"id": "acc_cap", "src": "res://assets/felt/items/cap.png", "slot": "head", "en": "Sport Cap", "zh": "棒球帽", "free": false},
+	{"id": "acc_rainbow", "src": "res://assets/felt/items/rainbow.png", "slot": "head", "en": "Rainbow Band", "zh": "彩虹髮箍", "free": false},
+	{"id": "acc_heart", "src": "res://assets/felt/items/love.png", "slot": "face", "en": "Heart Cheek", "zh": "愛心貼貼", "free": false},
+	{"id": "acc_tie", "src": "res://assets/felt/items/necktie.png", "slot": "neck", "en": "Party Tie", "zh": "派對領帶", "free": false},
+	{"id": "acc_gift", "src": "res://assets/felt/items/gift.png", "slot": "neck", "en": "Ribbon Bow", "zh": "蝴蝶結", "free": false},
+]
+
 const TRAD_TO_SIMP := {
 	"選": "选", "夥": "伙", "伴": "伴", "遊": "游", "樂": "乐", "場": "场",
 	"練": "练", "習": "习", "東": "东", "貼": "贴", "紙": "纸", "書": "书",
@@ -204,7 +220,8 @@ const TRAD_TO_SIMP := {
 	"願": "愿", "蠟": "蜡", "燭": "烛", "種": "种", "導": "导", "蟲": "虫",
 	"獨": "独", "殼": "壳", "縮": "缩", "歸": "归", "強": "强", "悶": "闷",
 	"濃": "浓", "煙": "烟", "滅": "灭", "燒": "烧", "結": "结", "傾": "倾",
-	"趕": "赶", "囉": "啰", "線": "线", "搖": "摇", "躍": "跃",
+	"趕": "赶", "囉": "啰", "線": "线", "搖": "摇", "躍": "跃", "髮": "发",
+	"夾": "夹", "領": "领", "飾": "饰", "脫": "脱",
 }
 
 const MEMORY_ITEM_POOL: Array[String] = [
@@ -287,6 +304,19 @@ const UI_STRINGS := {
 	"trick_shark": {"en": "Big Ocean Splash!", "zh": "海浪跳跳大水花！"},
 	"trick_bear": {"en": "Sweet Honey Hug!", "zh": "甜甜蜂蜜大抱抱！"},
 	"trick_pig": {"en": "Rainbow Bubble Roll!", "zh": "彩虹泡泡滾滾笑！"},
+	"btn_wardrobe": {"en": "Dress Up", "zh": "變裝衣櫃"},
+	"wardrobe_title": {"en": "Buddy Wardrobe", "zh": "夥伴變裝衣櫃"},
+	"wardrobe_sub": {"en": "Tap wool accessories to dress up your buddy!", "zh": "點一點毛氈配件，幫夥伴打扮得超可愛！"},
+	"wardrobe_clear": {"en": "Take Off", "zh": "全部脫下"},
+	"wardrobe_locked_hint": {"en": "Play & spin the Gacha to unlock!", "zh": "玩遊戲轉扭蛋就能解鎖喔！"},
+	"gacha_prompt": {"en": "Tap to spin the Wool Gacha!", "zh": "點一點轉開羊毛氈扭蛋機！"},
+	"gacha_spin_btn": {"en": "Spin!", "zh": "轉扭蛋！"},
+	"new_accessory": {"en": "New dress-up item!", "zh": "轉到新變裝配件啦！"},
+	"btn_wear_now": {"en": "Wear Now!", "zh": "立刻戴上！"},
+	"peekaboo_fmt": {"en": "Peek-a-boo! %s!", "zh": "躲貓貓！找到%s啦！"},
+	"meadow_seed_hint": {"en": "Finish a game to grow flowers!", "zh": "玩完一局草地就會長出小花喔！"},
+	"meadow_stage_fmt": {"en": "Meadow Lv.%d", "zh": "熱鬧草地 Lv.%d"},
+	"reset_accessories": {"en": "Reset Wardrobe", "zh": "重置變裝配件"},
 	"quiet_book_play": {"en": "Sticker Canvas", "zh": "自由貼貼樂"},
 	"quiet_book_album": {"en": "Sticker Album", "zh": "貼紙收藏冊"},
 	"canvas_empty": {"en": "Tap any unlocked sticker below to stick it here!", "zh": "點下面的貼紙貼到草地上，還能拖來拖去喔！"},
@@ -386,6 +416,23 @@ func get_category(cat_id: String) -> Dictionary:
 		if c["id"] == cat_id:
 			return c
 	return CATEGORIES[0]
+
+func all_accessories() -> Array:
+	var out: Array = []
+	for a in BASE_ACCESSORIES:
+		out.append(a)
+	for a in UNLOCK_ACCESSORIES:
+		out.append(a)
+	return out
+
+func get_accessory(acc_id: String) -> Dictionary:
+	for a in BASE_ACCESSORIES:
+		if a["id"] == acc_id:
+			return a
+	for a in UNLOCK_ACCESSORIES:
+		if a["id"] == acc_id:
+			return a
+	return {}
 
 func get_find_scene(scene_id: String) -> Dictionary:
 	for s in FIND_SCENES:

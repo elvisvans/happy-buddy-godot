@@ -55,6 +55,8 @@ class FeltBuddy extends Control:
 	var _procedural_node: ProceduralFeltAnimal
 	var _emotion_fx: EmotionOverlay
 	var _touch_fx: TouchLovePuff
+	var _permanent_outfit_slot: Control
+	var _outfit_nodes: Dictionary = {} # slot_key -> {"node": TextureRect, "acc_id": String}
 	var _wearable_slot: Control
 	var _excited: bool = false
 	var _dance_mode: bool = false
@@ -102,6 +104,11 @@ class FeltBuddy extends Control:
 		_emotion_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_emotion_fx)
 
+		_permanent_outfit_slot = Control.new()
+		_permanent_outfit_slot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_permanent_outfit_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_body_pivot.add_child(_permanent_outfit_slot)
+
 		_wearable_slot = Control.new()
 		_wearable_slot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_wearable_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -137,6 +144,7 @@ class FeltBuddy extends Control:
 			tapped.emit()
 		)
 		add_child(_hit_btn)
+		resized.connect(_layout_permanent_outfit)
 
 		_apply_setup()
 
@@ -176,6 +184,83 @@ class FeltBuddy extends Control:
 			_procedural_node.queue_redraw()
 			_shadow_node.configure(0.885, 0.78, 0.24)
 		_emotion_fx.feeling = feeling
+		apply_outfit(GameState.get_buddy_outfit(animal_id), false)
+
+	func apply_outfit(outfit: Dictionary, animate: bool = false) -> void:
+		if not is_instance_valid(_permanent_outfit_slot):
+			return
+		for ch in _permanent_outfit_slot.get_children():
+			ch.queue_free()
+		_outfit_nodes.clear()
+		if outfit.is_empty():
+			return
+		# Draw order: neck -> face -> head so hats sit neatly on top!
+		for slot_k in ["neck", "face", "head"]:
+			var acc_id: String = str(outfit.get(slot_k, ""))
+			if acc_id == "":
+				continue
+			var acc := GameData.get_accessory(acc_id)
+			if acc.is_empty():
+				continue
+			var tex_node := UIFactory.make_tex_rect(str(acc.get("src", "")), Vector2(48, 48), true)
+			tex_node.name = "Outfit_" + slot_k + "_" + acc_id
+			tex_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_permanent_outfit_slot.add_child(tex_node)
+			_outfit_nodes[slot_k] = {"node": tex_node, "acc_id": acc_id}
+			if animate:
+				tex_node.scale = Vector2(0.25, 0.25)
+				tex_node.create_tween().tween_property(tex_node, "scale", Vector2.ONE, 0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		_layout_permanent_outfit()
+
+	func _layout_permanent_outfit() -> void:
+		if _outfit_nodes.is_empty():
+			return
+		var w := size.x if size.x > 16.0 else custom_minimum_size.x
+		var h := size.y if size.y > 16.0 else custom_minimum_size.y
+		if w < 16.0:
+			w = 120.0
+		if h < 16.0:
+			h = 120.0
+		var base := minf(w, h)
+		for slot_k in _outfit_nodes:
+			var rec: Dictionary = _outfit_nodes[slot_k]
+			var node := rec.get("node", null) as Control
+			var acc_id: String = str(rec.get("acc_id", ""))
+			if not is_instance_valid(node):
+				continue
+			var norm_pos := Vector2(0.50, 0.14)
+			var sz_frac := 0.40
+			var rot_deg := 0.0
+			match acc_id:
+				"acc_hat":
+					norm_pos = Vector2(0.50, 0.13); sz_frac = 0.44; rot_deg = -4.0
+				"acc_cap":
+					norm_pos = Vector2(0.50, 0.15); sz_frac = 0.42; rot_deg = -5.0
+				"acc_star":
+					norm_pos = Vector2(0.50, 0.13); sz_frac = 0.36; rot_deg = 0.0
+				"acc_rainbow":
+					norm_pos = Vector2(0.50, 0.12); sz_frac = 0.44; rot_deg = 0.0
+				"acc_flower":
+					norm_pos = Vector2(0.68, 0.21); sz_frac = 0.30; rot_deg = 12.0
+				"acc_glasses":
+					norm_pos = Vector2(0.50, 0.39); sz_frac = 0.40; rot_deg = 0.0
+				"acc_heart":
+					norm_pos = Vector2(0.67, 0.45); sz_frac = 0.24; rot_deg = 10.0
+				"acc_scarf":
+					norm_pos = Vector2(0.50, 0.61); sz_frac = 0.44; rot_deg = 0.0
+				"acc_tie":
+					norm_pos = Vector2(0.50, 0.66); sz_frac = 0.34; rot_deg = 0.0
+				"acc_gift":
+					norm_pos = Vector2(0.50, 0.62); sz_frac = 0.34; rot_deg = 0.0
+			var psz := maxf(24.0, base * sz_frac)
+			node.custom_minimum_size = Vector2(psz, psz)
+			node.size = Vector2(psz, psz)
+			node.pivot_offset = Vector2(psz * 0.5, psz * 0.5)
+			node.position = Vector2(w * norm_pos.x - psz * 0.5, h * norm_pos.y - psz * 0.5)
+			node.rotation_degrees = rot_deg
+
+	func get_equipped_slot_count() -> int:
+		return _outfit_nodes.size()
 
 	func set_excited(val: bool) -> void:
 		_excited = val

@@ -64,6 +64,7 @@ func _run_all() -> void:
 	await _test_r1_runtime_memory_flow(game_data, game_state)
 	await _test_r6_flagship_polish_invariants(game_data, game_state)
 	await _test_r7_micro_toys_and_buddy_magic(game_data, game_state)
+	await _test_r8_wardrobe_gacha_and_growing_meadow(game_data, game_state)
 
 	# Restore GameState & save file cleanly
 	game_state.apply_dict(state_snapshot)
@@ -181,19 +182,23 @@ func _test_r1_data_and_state(game_data: Node, game_state: Node) -> void:
 	if game_state.has_method("unlock_any_reward"):
 		game_state.unlocked_stickers.clear()
 		game_state.unlocked_music.clear()
+		game_state.unlocked_accessories.clear()
 		game_state.unlock_min = 999
 		var rw: Dictionary = game_state.unlock_any_reward()
 		_check(not rw.is_empty(), "GameState.unlock_any_reward() must unlock a reward regardless of unlock_min")
-		_check(rw.get("type", "") in ["sticker", "music"], "unlock_any_reward() returned invalid reward type: %s" % str(rw))
+		_check(rw.get("type", "") in ["sticker", "music", "accessory"], "unlock_any_reward() returned invalid reward type: %s" % str(rw))
 		_check(game_state.last_reward == rw, "unlock_any_reward() must store result in GameState.last_reward")
 
-		# Exhaust all stickers and unlockable music -> should return {}
+		# Exhaust all stickers, unlockable music, and unlockable accessories -> should return {}
 		for st in game_data.all_stickers():
 			if not (st["id"] in game_state.unlocked_stickers):
 				game_state.unlocked_stickers.append(st["id"])
 		for mu in game_data.UNLOCK_MUSIC:
 			if not (mu["id"] in game_state.unlocked_music):
 				game_state.unlocked_music.append(mu["id"])
+		for ac in game_data.UNLOCK_ACCESSORIES:
+			if not (ac["id"] in game_state.unlocked_accessories):
+				game_state.unlocked_accessories.append(ac["id"])
 		var rw_empty: Dictionary = game_state.unlock_any_reward()
 		_check(rw_empty.is_empty(), "unlock_any_reward() must return {} when all prizes are collected")
 
@@ -771,6 +776,8 @@ func _test_r6_flagship_polish_invariants(game_data: Node, game_state: Node) -> v
 			all_text += str(it.get("en", "")) + str(it.get("zh", ""))
 		for r in game_data.ROUNDS:
 			all_text += str(r.get("prompt_en", "")) + str(r.get("prompt_zh", "")) + str(r.get("praise_en", "")) + str(r.get("praise_zh", ""))
+		for acc in game_data.all_accessories():
+			all_text += str(acc.get("en", "")) + str(acc.get("zh", ""))
 		var checked_cp := {}
 		var missing_chars: Array[String] = []
 		for i in range(all_text.length()):
@@ -809,7 +816,7 @@ func _test_r6_flagship_polish_invariants(game_data: Node, game_state: Node) -> v
 				if _check(hub != null, "Main missing _hub_screen"):
 					# 1. Top-bar controls zero overlap & within viewport
 					var top_ctrls: Array = hub.get("top_bar_controls")
-					_check(top_ctrls.size() == 4, "[%s/%s] Expected 4 top bar controls, got %d" % [prof, test_lang, top_ctrls.size()])
+					_check(top_ctrls.size() == 5, "[%s/%s] Expected 5 top bar controls (Streak+Wardrobe+Music+Lang+Settings), got %d" % [prof, test_lang, top_ctrls.size()])
 					for ti in range(top_ctrls.size()):
 						var c1: Control = top_ctrls[ti]
 						var r1 := c1.get_global_rect()
@@ -890,6 +897,7 @@ func _test_r6_flagship_polish_invariants(game_data: Node, game_state: Node) -> v
 	# R6.6 — First-Round Reward Unlock (Find It + Daily Play) + Immediate Hub Counter Sync + Save/Reload Persistence
 	game_state.unlocked_stickers.clear()
 	game_state.unlocked_music.clear()
+	game_state.unlocked_accessories.clear()
 	game_state.mode = "find"
 	game_state.play_questions = 10
 	game_state.unlock_min = 8
@@ -1091,6 +1099,161 @@ func _test_r7_micro_toys_and_buddy_magic(game_data: Node, game_state: Node) -> v
 				if done_box[0]:
 					break
 			_check(done_box[0], "Micro-toy '%s' must fire completion callback after all %d taps" % [toy_kind, need])
+
+	main.queue_free()
+	await process_frame
+	await process_frame
+
+# ------------------------------------------------------------------------------
+# R8: Gacha Machine + Permanent Wardrobe (#3) & Living Growing Meadow (#4)
+# ------------------------------------------------------------------------------
+func _test_r8_wardrobe_gacha_and_growing_meadow(game_data: Node, game_state: Node) -> void:
+	print("[R8] Checking WardrobeGacha (#3) & GrowingMeadow (#4)...")
+	var wg_script := load("res://scripts/screens/wardrobe_gacha.gd") as GDScript
+	var gm_script := load("res://scripts/screens/growing_meadow.gd") as GDScript
+	_check(wg_script != null, "Missing or broken module: res://scripts/screens/wardrobe_gacha.gd")
+	_check(gm_script != null, "Missing or broken module: res://scripts/screens/growing_meadow.gd")
+	if wg_script == null or gm_script == null:
+		return
+
+	# 1. All 10 wool accessories exist and load real textures
+	var all_acc: Array = game_data.all_accessories()
+	_check(all_acc.size() == 10, "Expected 10 total wool accessories (2 free + 8 unlockable), got %d" % all_acc.size())
+	for acc in all_acc:
+		var src: String = str(acc.get("src", ""))
+		_check(src != "" and ResourceLoader.exists(src), "Accessory '%s' missing wool PNG: %s" % [str(acc.get("id", "")), src])
+		var tex: Texture2D = _ui_factory.call("load_tex", src) as Texture2D
+		_check(tex != null, "Accessory '%s' failed to load Texture2D: %s" % [str(acc.get("id", "")), src])
+		_check(str(acc.get("slot", "")) in ["head", "face", "neck"], "Accessory '%s' has invalid slot" % str(acc.get("id", "")))
+
+	# 2. Toddler cadence: Game 1 -> Sticker, Game 2 -> Song, Game 3 -> Accessory!
+	game_state.unlocked_stickers.clear()
+	game_state.unlocked_music.clear()
+	game_state.unlocked_accessories.clear()
+	game_state.buddy_outfits.clear()
+	game_state.completed_rounds = 0
+
+	var r1: Dictionary = game_state.unlock_any_reward()
+	var r2: Dictionary = game_state.unlock_any_reward()
+	var r3: Dictionary = game_state.unlock_any_reward()
+	_check(str(r1.get("type", "")) == "sticker", "Game 1 reward must be sticker, got %s" % str(r1))
+	_check(str(r2.get("type", "")) == "music", "Game 2 reward must be music, got %s" % str(r2))
+	_check(str(r3.get("type", "")) == "accessory", "Game 3 reward must be accessory, got %s" % str(r3))
+	_check(game_state.unlocked_accessories.size() == 1, "Expected 1 unlocked accessory after Game 3")
+
+	# 3. Multi-slot outfit equip, toggle, and full disk save/load persistence
+	game_state.unlocked_accessories.append("acc_glasses")
+	game_state.unlocked_accessories.append("acc_scarf")
+	_check(bool(game_state.toggle_buddy_accessory("cat", "acc_hat")), "Equipping free acc_hat should return true")
+	_check(bool(game_state.toggle_buddy_accessory("cat", "acc_glasses")), "Equipping unlocked acc_glasses should return true")
+	_check(bool(game_state.toggle_buddy_accessory("cat", "acc_scarf")), "Equipping unlocked acc_scarf should return true")
+	var cat_outfit: Dictionary = game_state.get_buddy_outfit("cat")
+	_check(cat_outfit.get("head", "") == "acc_hat" and cat_outfit.get("face", "") == "acc_glasses" and cat_outfit.get("neck", "") == "acc_scarf",
+		"Cat should simultaneously wear head+face+neck slots, got %s" % str(cat_outfit))
+
+	# Persist & reload from disk
+	game_state.completed_rounds = 8
+	game_state.save_all()
+	game_state.buddy_outfits.clear()
+	game_state.unlocked_accessories.clear()
+	game_state.completed_rounds = 0
+	game_state.load_all()
+	var reloaded_outfit: Dictionary = game_state.get_buddy_outfit("cat")
+	_check(reloaded_outfit == cat_outfit, "Reloaded buddy_outfits mismatch: %s vs %s" % [str(reloaded_outfit), str(cat_outfit)])
+	_check(game_state.completed_rounds == 8, "Reloaded completed_rounds should be 8, got %d" % game_state.completed_rounds)
+	_check(game_state.meadow_stage() == 8, "meadow_stage() should reach 8, got %d" % game_state.meadow_stage())
+
+	# 4. Live UI verification: Hub Wardrobe modal + Growing Meadow + Celebrate Gacha Machine!
+	var main_scene := load("res://scenes/main.tscn") as PackedScene
+	var main := main_scene.instantiate() as Control
+	root.size = Vector2i(1024, 768)
+	root.add_child(main)
+	await process_frame
+	await process_frame
+
+	# 4a. Check Stage 0 seedling first
+	game_state.completed_rounds = 0
+	game_state.unlocked_stickers.clear()
+	game_state.unlocked_music.clear()
+	game_state.unlocked_accessories.clear()
+	main.show_screen("title", false)
+	await process_frame
+	await process_frame
+	var hub0: Variant = main.get("_hub_screen")
+	var meadow0: Control = hub0.get("meadow_layer") as Control
+	if _check(is_instance_valid(meadow0), "Village Hub must mount GrowingMeadow.MeadowDecorLayer"):
+		var props0: Array = meadow0.get("active_props")
+		_check(props0.size() == 1 and props0[0].name == "MeadowProp_seedling",
+			"Stage 0 meadow must display sprouting seedling, got %d props" % props0.size())
+
+	# 4b. Check Stage 8 lively meadow + tappable Peek-a-Boo critter + dressed-up Cat
+	game_state.animal_id = "cat"
+	game_state.completed_rounds = 8
+	game_state.unlocked_accessories = ["acc_star", "acc_glasses", "acc_scarf"]
+	game_state.buddy_outfits = {"cat": {"head": "acc_hat", "face": "acc_glasses", "neck": "acc_scarf"}}
+	main.show_screen("title", false)
+	await process_frame
+	await process_frame
+
+	var hub8: Variant = main.get("_hub_screen")
+	var meadow8: Control = hub8.get("meadow_layer") as Control
+	if _check(is_instance_valid(meadow8), "Stage 8 Hub missing meadow_layer"):
+		var props8: Array = meadow8.get("active_props")
+		_check(props8.size() == 6, "Stage 8 meadow should render 6 interactive hillside props (+ ambient rainbow & bunting), got %d" % props8.size())
+		var peeked := [""]
+		meadow8.connect("prop_peekaboo", func(cid: String): peeked[0] = cid)
+		if not props8.is_empty():
+			(props8[0] as Button).emit_signal("pressed")
+			await process_frame
+			_check(peeked[0] != "" and game_data.ITEMS.has(peeked[0]),
+				"Tapping meadow prop must emit valid critter ID, got '%s'" % peeked[0])
+
+	# Verify Cat puppet on Hub actually renders all 3 equipped wool slots!
+	var cat_slot: Node = main.find_child("BuddySlot_cat", true, false)
+	if _check(cat_slot != null, "Hub missing BuddySlot_cat"):
+		var found_slots := -1
+		for ch in cat_slot.find_children("*", "Control", true, false):
+			if ch.has_method("get_equipped_slot_count"):
+				found_slots = int(ch.call("get_equipped_slot_count"))
+				break
+		_check(found_slots == 3, "Dressed-up Cat on Hub should render 3 equipped wool slots, got %d" % found_slots)
+
+	# 4c. Click BtnWardrobe -> modal opens -> clicking acc_flower switches head slot!
+	var btn_w: Button = main.find_child("BtnWardrobe", true, false) as Button
+	if _check(is_instance_valid(btn_w), "Village Hub top bar missing BtnWardrobe"):
+		btn_w.emit_signal("pressed")
+		await process_frame
+		var w_modal := main.find_child("WardrobeModal", true, false) as Control
+		if _check(is_instance_valid(w_modal), "Clicking BtnWardrobe must open WardrobeModal"):
+			var btn_flower := w_modal.find_child("WardrobeAcc_acc_flower", true, false) as Button
+			if _check(is_instance_valid(btn_flower), "WardrobeModal missing WardrobeAcc_acc_flower"):
+				btn_flower.emit_signal("pressed")
+				await process_frame
+				_check(game_state.get_buddy_outfit("cat").get("head", "") == "acc_flower",
+					"Clicking acc_flower in WardrobeModal must equip it on active buddy")
+		main.call("_close_modal")
+
+	# 4d. Celebrate screen with Gacha Machine -> spin -> reveal accessory + Wear Now!
+	game_state.last_reward = {"type": "accessory", "item": game_data.get_accessory("acc_star")}
+	main.show_screen("celebrate", false)
+	await process_frame
+	await process_frame
+	var gacha := main.find_child("CelebrateGacha", true, false) as Control
+	if _check(is_instance_valid(gacha), "Celebrate screen must render WardrobeGacha.FeltGachaMachine"):
+		gacha.call("spin")
+		var revealed := false
+		for _w in range(30):
+			await create_timer(0.05).timeout
+			if main.find_child("GachaRewardCard", true, false) != null:
+				revealed = true
+				break
+		_check(revealed, "Spinning CelebrateGacha must reveal GachaRewardCard!")
+		var wear_now := main.find_child("BtnWearNow", true, false) as Button
+		if _check(is_instance_valid(wear_now), "Accessory reveal card must show BtnWearNow"):
+			wear_now.emit_signal("pressed")
+			await process_frame
+			_check(game_state.get_buddy_outfit("cat").get("head", "") == "acc_star",
+				"Clicking BtnWearNow must equip newly won acc_star immediately!")
 
 	main.queue_free()
 	await process_frame

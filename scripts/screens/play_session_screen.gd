@@ -1158,6 +1158,7 @@ func finish_session(use_wipe: bool = true) -> void:
 		if r == "right":
 			rights += 1
 	GameState.bump_streak()
+	GameState.record_completed_round()
 	GameState.try_unlock_reward(rights)
 	_app.show_screen("celebrate", use_wipe)
 

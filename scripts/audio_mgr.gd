@@ -101,6 +101,7 @@ var _wav_pop: AudioStreamWAV
 var _wav_inflate: AudioStreamWAV
 var _wav_honk: AudioStreamWAV
 var _wav_giggle: AudioStreamWAV
+var _wav_gacha: AudioStreamWAV
 
 func _ready() -> void:
 	for i in range(6):
@@ -132,6 +133,10 @@ func _ready() -> void:
 	_wav_giggle = _synth_notes([
 		[659.3, 0.055, 0.24], [784.0, 0.055, 0.26], [987.8, 0.06, 0.28],
 		[1174.7, 0.065, 0.28], [1318.5, 0.12, 0.30]
+	])
+	_wav_gacha = _synth_notes([
+		[392.0, 0.045, 0.24], [493.9, 0.045, 0.24], [587.3, 0.045, 0.26],
+		[493.9, 0.045, 0.24], [659.3, 0.055, 0.28], [784.0, 0.08, 0.30]
 	])
 
 func _synth_notes(notes: Array) -> AudioStreamWAV:
@@ -300,6 +305,9 @@ func sfx_honk() -> void:
 	_play_sfx(_wav_honk, randf_range(0.97, 1.05), -3.5)
 func sfx_giggle_chime() -> void:
 	_play_sfx(_wav_giggle, 1.0, -3.5)
+func sfx_gacha_turn() -> void:
+	_ensure_web_audio_unlocked()
+	_play_sfx(_wav_gacha, randf_range(0.96, 1.04), -3.5)
 
 func toggle_music() -> void:
 	if music_on:

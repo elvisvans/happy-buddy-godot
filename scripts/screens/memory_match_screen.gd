@@ -420,6 +420,7 @@ func _on_card_tap(idx: int) -> void:
 
 func _win_session() -> void:
 	GameState.bump_streak()
-	# Every completed Memory Match board (2, 3, or 6 pairs) earns a real sticker/song reward!
+	GameState.record_completed_round()
+	# Every completed Memory Match board (2, 3, or 6 pairs) earns a real sticker/song/accessory reward!
 	GameState.unlock_any_reward()
 	_app.show_screen("celebrate")

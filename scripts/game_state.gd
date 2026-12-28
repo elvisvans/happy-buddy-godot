@@ -28,9 +28,12 @@ var parent_gate: bool = true
 # Collections & Streak (persisted)
 var unlocked_stickers: Array = []
 var unlocked_music: Array = []
+var unlocked_accessories: Array = []
+var buddy_outfits: Dictionary = {} # animal_id -> {"head": acc_id, "face": acc_id, "neck": acc_id}
 var placed_stickers: Array = [] # [{"id": String, "x": float, "y": float}] normalized 0..1 on Quiet Book canvas
 var streak_days: int = 0
 var streak_last_date: String = ""
+var completed_rounds: int = 0
 
 # Runtime session state
 var mode: String = "play" # "play" (daily) | "practice" | "find" | "memory"
@@ -74,11 +77,75 @@ func is_music_unlocked(mid: String) -> bool:
 			return true
 	return mid in unlocked_music
 
+func is_accessory_unlocked(acc_id: String) -> bool:
+	for a in GameData.BASE_ACCESSORIES:
+		if a["id"] == acc_id:
+			return true
+	return acc_id in unlocked_accessories
+
 func sticker_progress() -> String:
 	return "%d/%d" % [unlocked_stickers.size(), GameData.all_stickers().size()]
 
 func music_progress() -> String:
 	return "%d/%d" % [unlocked_music.size(), GameData.UNLOCK_MUSIC.size()]
+
+func accessory_progress() -> String:
+	return "%d/%d" % [unlocked_accessories.size(), GameData.UNLOCK_ACCESSORIES.size()]
+
+func meadow_stage() -> int:
+	var prize_cnt := unlocked_stickers.size() + unlocked_music.size() + unlocked_accessories.size()
+	return clampi(maxi(completed_rounds, prize_cnt), 0, 8)
+
+func get_buddy_outfit(aid: String) -> Dictionary:
+	var raw = buddy_outfits.get(aid, {})
+	return raw.duplicate() if raw is Dictionary else {}
+
+func toggle_buddy_accessory(aid: String, acc_id: String) -> bool:
+	if not is_accessory_unlocked(acc_id):
+		return false
+	var acc := GameData.get_accessory(acc_id)
+	if acc.is_empty():
+		return false
+	var slot: String = str(acc.get("slot", "head"))
+	var outfit: Dictionary = get_buddy_outfit(aid)
+	var equipped := false
+	if str(outfit.get(slot, "")) == acc_id:
+		outfit.erase(slot)
+	else:
+		outfit[slot] = acc_id
+		equipped = true
+	buddy_outfits[aid] = outfit
+	save_all()
+	state_changed.emit()
+	return equipped
+
+func equip_buddy_accessory(aid: String, acc_id: String) -> void:
+	if not is_accessory_unlocked(acc_id):
+		return
+	var acc := GameData.get_accessory(acc_id)
+	if acc.is_empty():
+		return
+	var outfit: Dictionary = get_buddy_outfit(aid)
+	outfit[str(acc.get("slot", "head"))] = acc_id
+	buddy_outfits[aid] = outfit
+	save_all()
+	state_changed.emit()
+
+func clear_buddy_outfit(aid: String) -> void:
+	buddy_outfits.erase(aid)
+	save_all()
+	state_changed.emit()
+
+func reset_accessories() -> void:
+	unlocked_accessories.clear()
+	buddy_outfits.clear()
+	save_all()
+	state_changed.emit()
+
+func record_completed_round() -> void:
+	completed_rounds += 1
+	save_all()
+	state_changed.emit()
 
 func set_play_questions(q: int) -> void:
 	if q in VALID_LENGTHS:
@@ -203,28 +270,46 @@ func next_locked_music() -> Dictionary:
 			return m
 	return {}
 
+func next_locked_accessory() -> Dictionary:
+	for a in GameData.UNLOCK_ACCESSORIES:
+		if not (a["id"] in unlocked_accessories):
+			return a
+	return {}
+
 func unlock_any_reward() -> Dictionary:
 	last_reward = {}
 	var st := next_locked_sticker()
 	var mu := next_locked_music()
-	if st.is_empty() and mu.is_empty():
+	var ac := next_locked_accessory()
+	if st.is_empty() and mu.is_empty() and ac.is_empty():
 		return {}
-	var pick_music := false
-	if not st.is_empty() and not mu.is_empty():
-		# Guarantee joyful toddler pacing: Game 1 unlocks first Sticker (0/29 -> 1/29),
-		# Game 2 unlocks first Song (0/8 -> 1/8), subsequent games delight with a random mix!
-		if unlocked_stickers.is_empty():
-			pick_music = false
-		elif unlocked_music.is_empty():
-			pick_music = true
-		else:
-			pick_music = randf() < 0.45
-	elif not mu.is_empty():
-		pick_music = true
 
-	if pick_music:
+	var choice := ""
+	# Toddler pacing: Game 1 -> Sticker (1/29), Game 2 -> Song (1/8), Game 3 -> Dress-Up Accessory (1/8), then joyful mix!
+	if unlocked_stickers.is_empty() and not st.is_empty():
+		choice = "sticker"
+	elif unlocked_music.is_empty() and not mu.is_empty():
+		choice = "music"
+	elif unlocked_accessories.is_empty() and not ac.is_empty():
+		choice = "accessory"
+	else:
+		var pool: Array[String] = []
+		if not st.is_empty():
+			pool.append("sticker")
+			pool.append("sticker")
+		if not mu.is_empty():
+			pool.append("music")
+		if not ac.is_empty():
+			pool.append("accessory")
+			pool.append("accessory")
+		choice = pool[randi() % pool.size()]
+
+	if choice == "music":
 		unlocked_music.append(mu["id"])
 		last_reward = {"type": "music", "item": mu}
+	elif choice == "accessory":
+		unlocked_accessories.append(ac["id"])
+		last_reward = {"type": "accessory", "item": ac}
 	else:
 		unlocked_stickers.append(st["id"])
 		last_reward = {"type": "sticker", "item": st}
@@ -234,7 +319,7 @@ func unlock_any_reward() -> Dictionary:
 
 func try_unlock_reward(rights: int) -> Dictionary:
 	last_reward = {}
-	var is_first_reward := unlocked_stickers.is_empty() and unlocked_music.is_empty()
+	var is_first_reward := unlocked_stickers.is_empty() and unlocked_music.is_empty() and unlocked_accessories.is_empty()
 	if not is_first_reward and rights < unlock_min:
 		return {}
 	return unlock_any_reward()
@@ -260,9 +345,12 @@ func to_dict() -> Dictionary:
 		"parent_gate": parent_gate,
 		"unlocked_stickers": unlocked_stickers,
 		"unlocked_music": unlocked_music,
+		"unlocked_accessories": unlocked_accessories,
+		"buddy_outfits": buddy_outfits,
 		"placed_stickers": placed_stickers,
 		"streak_days": streak_days,
 		"streak_last_date": streak_last_date,
+		"completed_rounds": completed_rounds,
 		"animal_id": animal_id,
 		"memory_pairs": memory_pairs,
 	}
@@ -286,10 +374,15 @@ func apply_dict(d: Dictionary) -> void:
 	unlocked_stickers = st.duplicate() if st is Array else []
 	var mu = d.get("unlocked_music", [])
 	unlocked_music = mu.duplicate() if mu is Array else []
+	var ac = d.get("unlocked_accessories", [])
+	unlocked_accessories = ac.duplicate() if ac is Array else []
+	var bo = d.get("buddy_outfits", {})
+	buddy_outfits = bo.duplicate(true) if bo is Dictionary else {}
 	var ps = d.get("placed_stickers", [])
 	placed_stickers = ps.duplicate(true) if ps is Array else []
 	streak_days = int(d.get("streak_days", 0))
 	streak_last_date = str(d.get("streak_last_date", ""))
+	completed_rounds = maxi(0, int(d.get("completed_rounds", 0)))
 	var aid := str(d.get("animal_id", "bunny"))
 	animal_id = aid if aid != "" else "bunny"
 	var mp := int(d.get("memory_pairs", 2))

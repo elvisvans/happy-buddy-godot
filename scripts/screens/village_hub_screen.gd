@@ -14,6 +14,7 @@ var top_bar_controls: Array[Control] = []
 var buddy_rows: Array = [] # Array of Array[Control] (one per row)
 var buddy_labels_by_row: Array = [] # Array of Array[Label] (one per row)
 var buddy_slots: Array[Control] = []
+var meadow_layer: GrowingMeadow.MeadowDecorLayer
 var _pending_greet_id: String = ""
 
 func _init(app: Control) -> void:
@@ -25,6 +26,7 @@ func clear_refs() -> void:
 	buddy_rows.clear()
 	buddy_labels_by_row.clear()
 	buddy_slots.clear()
+	meadow_layer = null
 
 func refresh_progress_badges() -> void:
 	var jukebox := landmarks_by_kind.get("jukebox", null) as ToyWidgets.VillageLandmark
@@ -42,15 +44,25 @@ func build_hub(host: Control) -> void:
 	var is_ph_land: bool = (prof == "phone_land")
 	var is_ipad_land: bool = (prof == "ipad_land")
 
+	var hub_root := Control.new()
+	hub_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hub_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	host.add_child(hub_root)
+
+	# Feature #4: Living Growing Wool-Felt Meadow Decorations behind Hub UI (open hillside margins, zero landmark occlusion!)
+	meadow_layer = GrowingMeadow.MeadowDecorLayer.new()
+	meadow_layer.configure(_app, GameState.meadow_stage())
+	hub_root.add_child(meadow_layer)
+
 	var root_vb := VBoxContainer.new()
 	root_vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root_vb.add_theme_constant_override("separation", 3 if is_ph_land else 5)
 	root_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	host.add_child(root_vb)
+	hub_root.add_child(root_vb)
 
-	# --- TOP BAR: STREAK CHARM + STORYBOOK TITLE + UTILITY BUTTONS (ZERO OVERLAP!) ---
+	# --- TOP BAR: STREAK CHARM + STORYBOOK TITLE + WARDROBE & UTILITY BUTTONS (ZERO OVERLAP!) ---
 	var top_bar := HBoxContainer.new()
-	top_bar.add_theme_constant_override("separation", 6 if is_ph_port else (8 if is_ph_land else 10))
+	top_bar.add_theme_constant_override("separation", 5 if is_ph_port else (7 if is_ph_land else 10))
 	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_vb.add_child(top_bar)
 
@@ -98,8 +110,18 @@ func build_hub(host: Control) -> void:
 		title_mid.add_child(UIFactory.make_label(title_txt, t_sz, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, true))
 		top_bar.add_child(title_mid)
 
-	var util_sz := 44 if is_ph_port else (44 if is_ph_land else (50 if is_ipad_land else 54))
-	var lang_w := 64 if (is_ph_port or is_ph_land) else (72 if is_ipad_land else 78)
+	var util_sz := 40 if is_ph_port else (44 if is_ph_land else (48 if is_ipad_land else 52))
+	var lang_w := 58 if is_ph_port else (64 if is_ph_land else (70 if is_ipad_land else 76))
+
+	var btn_wardrobe := UIFactory.make_icon_circle_button("res://assets/felt/items/hat.png", "W", Color("#fbd6e8"), util_sz)
+	btn_wardrobe.name = "BtnWardrobe"
+	btn_wardrobe.pressed.connect(func():
+		AudioMgr.sfx_pick()
+		WardrobeGacha.open_wardrobe_modal(_app, func(): _app.show_screen("title", false))
+	)
+	top_bar.add_child(btn_wardrobe)
+	top_bar_controls.append(btn_wardrobe)
+
 	var btn_music := UIFactory.make_icon_circle_button("res://assets/ui/music.svg", "M", UIFactory.COL_YELLOW if AudioMgr.music_on else UIFactory.COL_CREAM, util_sz)
 	btn_music.name = "BtnMusic"
 	btn_music.pressed.connect(func(): AudioMgr.sfx_click(); AudioMgr.toggle_music())

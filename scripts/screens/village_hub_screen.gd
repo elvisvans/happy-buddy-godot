@@ -231,7 +231,7 @@ func build_hub(host: Control) -> void:
 			"badge": "",
 			"cb": func(pt: Vector2):
 				AudioMgr.sfx_pick()
-				GameState.mode = "find"
+				GameState.mode = "peekaboo" if GameState.mode == "peekaboo" else "find"
 				open_playboard("room", pt),
 		},
 		{
@@ -434,7 +434,7 @@ func open_playboard(kind: String, launch_origin: Vector2, animate_open: bool = t
 	_app._modal_layer.add_child(center)
 
 	var board_w := minf(896.0, vp.x - (18.0 if is_ph_port else 36.0))
-	var max_port_h := (780.0 if kind == "topic" else 704.0) if is_ph_port else 824.0
+	var max_port_h := (780.0 if kind == "topic" else 764.0) if is_ph_port else 824.0
 	var max_land_h := 610.0 if prof == "desktop" else 576.0
 	var board_h := minf(max_port_h, vp.y - (44.0 if is_ph_port else 56.0)) if is_port else minf(max_land_h, vp.y - (32.0 if is_ph_land else 44.0))
 	var board := PanelContainer.new()
@@ -545,6 +545,85 @@ func open_playboard(kind: String, launch_origin: Vector2, animate_open: bool = t
 			lb.scale = Vector2(1.07, 1.07)
 			lb.create_tween().tween_property(lb, "scale", Vector2.ONE, 0.20).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
+	if is_room:
+		var sub_banner := PanelContainer.new()
+		sub_banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sub_banner.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#edf7fc"), 22, 3, Color("#9bc6df"), 4, ban_pad_x, 6 if (is_ph_port or is_ph_land) else 8, 4))
+		UIFactory.add_stitch_to_panel(sub_banner, Color("#d7ecf7"), 22)
+		vb.add_child(sub_banner)
+
+		var sub_box := HBoxContainer.new()
+		sub_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sub_box.alignment = BoxContainer.ALIGNMENT_CENTER
+		sub_box.add_theme_constant_override("separation", 6 if is_ph_port else 10)
+		sub_banner.add_child(sub_box)
+
+		var sub_defs := [
+			["SubMode_day", _app._t("find_sub_day"), "res://assets/felt/ui/magnifier.png", (GameState.mode == "find" and not GameState.find_flashlight), "find", false],
+			["SubMode_flashlight", _app._t("find_sub_flashlight"), "res://assets/felt/covers/flashlight.png", (GameState.mode == "find" and GameState.find_flashlight), "find", true],
+			["SubMode_peekaboo", _app._t("find_sub_peekaboo"), "res://assets/felt/covers/curtain.png", (GameState.mode == "peekaboo"), "peekaboo", false],
+		]
+		var sub_h := 48.0 if is_ph_port else (44.0 if is_ph_land else 54.0)
+		var sub_ic := 22 if is_ph_port else (24 if is_ph_land else 28)
+		var base_sub_font := 14 if (is_ph_port or is_ph_land) else 16
+		var est_sub_txt_w := maxf(68.0, (board_w - float(b_pad_x * 2) - float(ban_pad_x * 2) - (12.0 if is_ph_port else 20.0)) / 3.0 - float(sub_ic) - 22.0)
+
+		for sd in sub_defs:
+			var s_name: String = sd[0]
+			var s_txt: String = sd[1]
+			var s_icon: String = sd[2]
+			var is_sel_sub: bool = bool(sd[3])
+			var target_mode: String = sd[4]
+			var target_fl: bool = bool(sd[5])
+			var sb := Button.new()
+			sb.name = s_name
+			sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			sb.custom_minimum_size = Vector2(0.0, sub_h)
+			var s_bg := UIFactory.COL_YELLOW if is_sel_sub else Color("#fffaf0")
+			var s_rim := Color("#d96b18") if is_sel_sub else Color("#d8c2a6")
+			UIFactory.style_button(sb, s_bg, 22, s_rim, base_sub_font, 6 if is_sel_sub else 3, true)
+
+			var use_sfsz := base_sub_font
+			var sf := sb.get_theme_font("font")
+			if sf:
+				while use_sfsz > 10 and sf.get_string_size(s_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, use_sfsz).x > est_sub_txt_w:
+					use_sfsz -= 1
+
+			var shb := HBoxContainer.new()
+			shb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			shb.offset_left = 6
+			shb.offset_right = -6
+			shb.offset_top = 2
+			shb.offset_bottom = -4
+			shb.alignment = BoxContainer.ALIGNMENT_CENTER
+			shb.add_theme_constant_override("separation", 4 if is_ph_port else 6)
+			shb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			sb.add_child(shb)
+
+			var sic := UIFactory.make_tex_rect(s_icon, Vector2(sub_ic, sub_ic))
+			sic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			shb.add_child(sic)
+
+			var slbl := UIFactory.make_label(s_txt, use_sfsz, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false)
+			if sf and sf.get_string_size(s_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, use_sfsz).x > est_sub_txt_w:
+				slbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				slbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			slbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			shb.add_child(slbl)
+
+			sb.pressed.connect(func():
+				AudioMgr.sfx_pick()
+				GameState.mode = target_mode
+				GameState.find_flashlight = target_fl
+				open_playboard(kind, launch_origin, false)
+			)
+			sub_box.add_child(sb)
+
+			if is_sel_sub and not animate_open:
+				sb.pivot_offset = Vector2(est_sub_txt_w * 0.5 + 20.0, sub_h * 0.5)
+				sb.scale = Vector2(1.06, 1.06)
+				sb.create_tween().tween_property(sb, "scale", Vector2.ONE, 0.20).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -640,45 +719,32 @@ func _make_playboard_tile(icon_path: String, text_str: String, bg: Color, sz: Ve
 
 
 class ActiveBuddyRing extends Control:
-	# Soft breathing braided golden wool cushion seated cleanly ABOVE the buddy's name label!
-	var _t: float = 0.0
-	var _draw_acc: float = 0.0
+	# Soft breathing wool-plush active cushion seated cleanly ABOVE the buddy's name label!
+	var _tex: TextureRect
 
 	func _ready() -> void:
-		material = FeltPuppets.get_plush_mat()
+		_tex = TextureRect.new()
+		_tex.name = "ActiveCushionTex"
+		_tex.texture = UIFactory.load_tex("res://assets/felt/ui/active_cushion.png")
+		_tex.material = UIFactory.make_plush_item_mat()
+		_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_tex.anchor_left = 0.02
+		_tex.anchor_right = 0.98
+		_tex.anchor_top = 0.70
+		_tex.anchor_bottom = 0.99
+		_tex.offset_left = 0
+		_tex.offset_right = 0
+		_tex.offset_top = 0
+		_tex.offset_bottom = 0
+		add_child(_tex)
+		_tex.resized.connect(_sync_pivot)
+		call_deferred("_sync_pivot")
+		var tw := _tex.create_tween().set_loops()
+		tw.tween_property(_tex, "scale", Vector2(1.045, 1.045), 1.05).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_property(_tex, "scale", Vector2(0.975, 0.975), 1.05).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
-	func _process(delta: float) -> void:
-		_t += delta
-		_draw_acc += delta
-		if _draw_acc >= 0.05:
-			_draw_acc = 0.0
-			queue_redraw()
-
-	func _ellipse_pts(cx: float, cy: float, rx: float, ry: float, segs: int = 32, rot_off: float = 0.0) -> PackedVector2Array:
-		var pts := PackedVector2Array()
-		for i in range(segs):
-			var a := rot_off + TAU * float(i) / float(segs)
-			pts.append(Vector2(cx + cos(a) * rx, cy + sin(a) * ry))
-		return pts
-
-	func _draw() -> void:
-		var cx := size.x * 0.5
-		# Seated slightly higher (0.855) with compact ry (0.118) so cushion stays 100% inside holder above name label!
-		var cy := size.y * 0.855
-		var pulse := 1.0 + sin(_t * 2.8) * 0.032
-		var rx := size.x * 0.45 * pulse
-		var ry := size.y * 0.118 * pulse
-
-		for l in range(3):
-			var k := 1.10 - float(l) * 0.042
-			draw_colored_polygon(_ellipse_pts(cx, cy + 3.8, rx * k, ry * k, 28), Color(0.28, 0.19, 0.11, 0.08 + float(l) * 0.03))
-
-		draw_colored_polygon(_ellipse_pts(cx, cy + 2.8, rx, ry, 32), Color(0.84, 0.58, 0.16, 0.74))
-		draw_colored_polygon(_ellipse_pts(cx, cy, rx, ry, 32), Color(1.0, 0.87, 0.44, 0.84))
-		draw_colored_polygon(_ellipse_pts(cx - rx * 0.05, cy - ry * 0.14, rx * 0.84, ry * 0.76, 30), Color(1.0, 0.96, 0.78, 0.54))
-		draw_colored_polygon(_ellipse_pts(cx, cy, rx * 0.62, ry * 0.56, 26), Color(1.0, 0.81, 0.34, 0.52))
-
-		var outer_st := _ellipse_pts(cx, cy, rx * 0.90, ry * 0.88, 32, _t * 0.16)
-		UIFactory.draw_dashed_yarn_loop(self, outer_st, Color("#d48622", 0.90), 6.5, 4.8, 2.4, true)
-		var inner_st := _ellipse_pts(cx, cy, rx * 0.67, ry * 0.64, 28, -_t * 0.12)
-		UIFactory.draw_dashed_yarn_loop(self, inner_st, Color("#fffaf0", 0.78), 5.0, 4.2, 1.8, true)
+	func _sync_pivot() -> void:
+		if is_instance_valid(_tex):
+			_tex.pivot_offset = _tex.size * 0.5

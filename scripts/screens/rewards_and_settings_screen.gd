@@ -626,26 +626,21 @@ func build_celebrate_screen(host: Control) -> void:
 		else:
 			AudioMgr.speak_bilingual("All done! You are a super helper!", "太棒了！你是最棒的小幫手！")
 
-	var acts: Container
-	if is_port:
-		var acts_center := CenterContainer.new()
-		vb.add_child(acts_center)
-		var g := GridContainer.new()
-		g.columns = 2
-		g.add_theme_constant_override("h_separation", 12)
-		g.add_theme_constant_override("v_separation", 12)
-		acts_center.add_child(g)
-		acts = g
-	else:
-		var hb := HBoxContainer.new()
-		hb.alignment = BoxContainer.ALIGNMENT_CENTER
-		hb.add_theme_constant_override("separation", 14)
-		vb.add_child(hb)
-		acts = hb
+	var is_both := (GameState.lang == "both")
+	var btn_h := 54 if is_ph_port else (56 if is_both else 62)
+	var main_fsz := 17 if (is_ph_port and is_both) else (19 if (is_ph_port or is_both) else 22)
+	var sec_fsz := 15 if (is_ph_port and is_both) else (17 if (is_ph_port or is_both) else 20)
 
-	var btn_h := 56 if is_ph_port else 62
-	var b_again := UIFactory.make_pill_button(_app._t("btn_play_again"), UIFactory.COL_YELLOW, "", 20 if is_ph_port else 22, btn_h)
-	b_again.custom_minimum_size = Vector2(180, btn_h)
+	var acts := HFlowContainer.new()
+	acts.name = "CelebrateActionBar"
+	acts.alignment = FlowContainer.ALIGNMENT_CENTER
+	acts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	acts.add_theme_constant_override("h_separation", 10 if is_ph_port else (10 if is_both else 14))
+	acts.add_theme_constant_override("v_separation", 10)
+	vb.add_child(acts)
+
+	var b_again := UIFactory.make_pill_button(_app._t("btn_play_again"), UIFactory.COL_YELLOW, "", main_fsz, btn_h)
+	b_again.custom_minimum_size = Vector2(156 if is_ph_port else 170, btn_h)
 	b_again.pressed.connect(func():
 		AudioMgr.sfx_pick()
 		if GameState.mode == "memory":
@@ -655,15 +650,21 @@ func build_celebrate_screen(host: Control) -> void:
 	)
 	acts.add_child(b_again)
 
-	var b_st := UIFactory.make_pill_button(_app._t("btn_stickers"), UIFactory.COL_CREAM, "res://assets/ui/stickers.svg", 18 if is_ph_port else 20, btn_h)
+	var b_st := UIFactory.make_pill_button(_app._t("btn_stickers"), UIFactory.COL_CREAM, "res://assets/ui/stickers.svg", sec_fsz, btn_h)
+	b_st.custom_minimum_size = Vector2(0, btn_h)
+	b_st.add_theme_constant_override("h_separation", 6)
 	b_st.pressed.connect(func(): AudioMgr.sfx_click(); _app.show_screen("stickers"))
 	acts.add_child(b_st)
 
-	var b_so := UIFactory.make_pill_button(_app._t("btn_songs"), UIFactory.COL_CREAM, "res://assets/ui/music.svg", 18 if is_ph_port else 20, btn_h)
+	var b_so := UIFactory.make_pill_button(_app._t("btn_songs"), UIFactory.COL_CREAM, "res://assets/ui/music.svg", sec_fsz, btn_h)
+	b_so.custom_minimum_size = Vector2(0, btn_h)
+	b_so.add_theme_constant_override("h_separation", 6)
 	b_so.pressed.connect(func(): AudioMgr.sfx_click(); _app.show_screen("music"))
 	acts.add_child(b_so)
 
-	var b_home := UIFactory.make_pill_button(_app._t("btn_home"), Color("#f5ebdd"), "res://assets/ui/home.svg", 18 if is_ph_port else 20, btn_h)
+	var b_home := UIFactory.make_pill_button(_app._t("btn_home"), Color("#f5ebdd"), "res://assets/ui/home.svg", sec_fsz, btn_h)
+	b_home.custom_minimum_size = Vector2(0, btn_h)
+	b_home.add_theme_constant_override("h_separation", 6)
 	b_home.pressed.connect(func(): AudioMgr.sfx_click(); _app.show_screen("title"))
 	acts.add_child(b_home)
 
@@ -938,39 +939,33 @@ class PlacedStickerNode extends Control:
 
 class QuietBookCanvasFrame extends Control:
 	func _ready() -> void:
-		material = FeltPuppets.get_plush_mat()
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var plush_mat := UIFactory.make_plush_item_mat()
 
-	func _draw_corner_patch(pts: PackedVector2Array, fill: Color, lip: Color, stitch_pts: PackedVector2Array, stitch_col: Color) -> void:
-		var sh_pts := PackedVector2Array()
-		var lip_pts := PackedVector2Array()
-		for p in pts:
-			sh_pts.append(p + Vector2(0.0, 3.5))
-			lip_pts.append(p + Vector2(0.0, 1.8))
-		draw_colored_polygon(sh_pts, Color(0.28, 0.19, 0.14, 0.18))
-		draw_colored_polygon(lip_pts, lip)
-		draw_colored_polygon(pts, fill)
-		var hi_pts := PackedVector2Array()
-		var center := Vector2.ZERO
-		for p in pts:
-			center += p
-		center /= float(maxi(1, pts.size()))
-		for p in pts:
-			hi_pts.append(center + (p - center) * 0.62 + Vector2(-1.0, -1.5))
-		draw_colored_polygon(hi_pts, Color(fill.lightened(0.20).r, fill.lightened(0.20).g, fill.lightened(0.20).b, 0.45))
-		UIFactory.draw_dashed_yarn_loop(self, stitch_pts, stitch_col, 6.0, 4.5, 2.0, false)
+		var bl := TextureRect.new()
+		bl.name = "CornerPatchPink"
+		bl.texture = UIFactory.load_tex("res://assets/felt/ui/corner_patch_pink.png")
+		bl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		bl.offset_left = 4
+		bl.offset_top = -50
+		bl.offset_right = 50
+		bl.offset_bottom = -4
+		bl.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bl.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		bl.material = plush_mat
+		bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(bl)
 
-	func _draw() -> void:
-		var w := size.x
-		var h := size.y
-		if w < 80.0 or h < 80.0:
-			return
-		var patch_r := 44.0
-		var bl := UIFactory.ShapeCanvas.round_polygon(PackedVector2Array([
-			Vector2(4.0, h - 4.0), Vector2(4.0, h - patch_r), Vector2(patch_r, h - 4.0)
-		]), 10.0, 4)
-		_draw_corner_patch(bl, Color("#fbc4d2"), Color("#d68fa1"), PackedVector2Array([Vector2(10.0, h - 32.0), Vector2(32.0, h - 10.0)]), Color("#c26f86"))
-
-		var br := UIFactory.ShapeCanvas.round_polygon(PackedVector2Array([
-			Vector2(w - 4.0, h - 4.0), Vector2(w - patch_r, h - 4.0), Vector2(w - 4.0, h - patch_r)
-		]), 10.0, 4)
-		_draw_corner_patch(br, Color("#bce7c4"), Color("#82ba8d"), PackedVector2Array([Vector2(w - 32.0, h - 10.0), Vector2(w - 10.0, h - 32.0)]), Color("#5e996a"))
+		var br := TextureRect.new()
+		br.name = "CornerPatchMint"
+		br.texture = UIFactory.load_tex("res://assets/felt/ui/corner_patch_mint.png")
+		br.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		br.offset_left = -50
+		br.offset_top = -50
+		br.offset_right = -4
+		br.offset_bottom = -4
+		br.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		br.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		br.material = plush_mat
+		br.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(br)

@@ -133,6 +133,8 @@ var _play_tray_row: Container
 var _play_tray_wrap: Control
 var _play_wood_tray: ToyWidgets.WoodenToyTray
 var _play_find_stage: Control
+var _find_stage_host: Control
+var _flashlight_overlay: FlashlightPeekaboo.MagicFlashlightOverlay
 var _play_garland: ToyWidgets.StarGarland
 var _play_practice_lbl: Label
 var _play_music_btn: Button
@@ -153,13 +155,15 @@ var last_feedback_badge: Control
 func _init(app: Control) -> void:
 	_app = app
 
-func clear_tweens() -> void:
+func clear_tweens(reset_refs: bool = true) -> void:
 	if _hint_tween and _hint_tween.is_valid():
 		_hint_tween.kill()
 	for tw in _find_bob_tweens:
 		if tw and tw.is_valid():
 			tw.kill()
 	_find_bob_tweens.clear()
+	if not reset_refs:
+		return
 	if is_instance_valid(_active_micro_toy):
 		_active_micro_toy.dismiss()
 	_active_micro_toy = null
@@ -167,6 +171,8 @@ func clear_tweens() -> void:
 		_active_cameo.dismiss()
 	_active_cameo = null
 	_play_root = null
+	_find_stage_host = null
+	_flashlight_overlay = null
 	_love_meter = null
 
 func begin_session(zoom_from: Vector2 = Vector2(-1, -1), use_wipe: bool = true) -> void:
@@ -184,18 +190,18 @@ func begin_session(zoom_from: Vector2 = Vector2(-1, -1), use_wipe: bool = true) 
 	_find_used_targets.clear()
 	GameState.question_index = 0
 	GameState.results = []
-	if GameState.mode in ["play", "find"]:
+	if GameState.mode in ["play", "find", "peekaboo"]:
 		for _i in range(GameState.play_questions):
 			GameState.results.append("")
 	else:
 		GameState.practice_total = 0
 		GameState.practice_correct = 0
 
-	if GameState.mode == "find":
+	if GameState.mode in ["find", "peekaboo"]:
 		var sc := GameData.get_find_scene(GameState.scene_id)
 		var all_props: Array = sc["props"].duplicate()
 		all_props.shuffle()
-		_find_active_props = all_props.slice(0, GameState.find_prop_count())
+		_find_active_props = all_props.slice(0, GameState.find_prop_count()) if GameState.mode == "find" else all_props
 
 	_app.show_screen("play", use_wipe, zoom_from)
 
@@ -233,7 +239,7 @@ func build_screen(host: Control) -> void:
 	)
 	hud.add_child(btn_home)
 
-	if GameState.mode in ["play", "find"]:
+	if GameState.mode in ["play", "find", "peekaboo"]:
 		_play_garland = ToyWidgets.StarGarland.new()
 		_play_garland.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_play_garland.custom_minimum_size = Vector2(0, 48 if is_ph_land else 56)
@@ -307,15 +313,22 @@ func build_screen(host: Control) -> void:
 	_app._play_music_btn = _play_music_btn
 
 	# --- LIVE DIORAMA STAGE ---
-	if GameState.mode == "find":
+	if GameState.mode in ["find", "peekaboo"]:
+		_find_stage_host = Control.new()
+		_find_stage_host.clip_contents = true
+		_find_stage_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_find_stage_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_find_stage_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_child(_find_stage_host)
+
 		_play_find_stage = Control.new()
-		_play_find_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		_play_find_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_play_find_stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_play_find_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		vb.add_child(_play_find_stage)
+		_find_stage_host.add_child(_play_find_stage)
 
 		var find_buddy_sz := 92 if is_ph_port else (96 if is_ph_land else 114)
 		var buddy := FeltPuppets.FeltBuddy.new()
+		buddy.z_index = 22
 		buddy.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		buddy.offset_left = 4
 		buddy.offset_top = 4
@@ -325,6 +338,41 @@ func build_screen(host: Control) -> void:
 		buddy.tapped.connect(on_tap_play_buddy)
 		_play_find_stage.add_child(buddy)
 		_app._play_buddy = buddy
+
+		if GameState.mode == "find" and GameState.find_flashlight:
+			_flashlight_overlay = FlashlightPeekaboo.MagicFlashlightOverlay.new()
+			_flashlight_overlay.z_index = 18
+			_flashlight_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_flashlight_overlay.interaction_allowed_cb = func() -> bool:
+				if _locked or is_instance_valid(_active_micro_toy):
+					return false
+				if is_instance_valid(_app._modal_layer) and _app._modal_layer.visible:
+					return false
+				return true
+			_flashlight_overlay.target_spotted.connect(func():
+				AudioMgr.sfx_sparkle()
+				if is_instance_valid(_flashlight_overlay) and is_instance_valid(_app._stage):
+					var tg := _flashlight_overlay.global_position + _flashlight_overlay._watch_target_pos
+					_app._stage.emit_drag_sparkle(tg, Color("#ffe066"))
+			)
+			_find_stage_host.add_child(_flashlight_overlay)
+
+			var fl_badge := TextureRect.new()
+			fl_badge.name = "FlashlightModeBadge"
+			fl_badge.z_index = 20
+			fl_badge.texture = UIFactory.load_tex("res://assets/felt/covers/flashlight.png")
+			fl_badge.material = UIFactory.make_plush_item_mat()
+			fl_badge.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			fl_badge.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			fl_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			fl_badge.set_anchors_preset(Control.PRESET_TOP_LEFT)
+			fl_badge.offset_left = 4 + find_buddy_sz + 6
+			fl_badge.offset_top = 8
+			fl_badge.offset_right = 4 + find_buddy_sz + 50
+			fl_badge.offset_bottom = 52
+			_find_stage_host.add_child(fl_badge)
+		else:
+			_flashlight_overlay = null
 
 		var bub_center := CenterContainer.new()
 		bub_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -541,6 +589,7 @@ func _build_choice_round() -> void:
 			_play_visual_holder.visible = false
 
 	for ch in _play_tray_row.get_children():
+		_play_tray_row.remove_child(ch)
 		ch.queue_free()
 	var n_opts := options.size()
 	var toy_w := 196 if n_opts == 2 else (172 if n_opts == 3 else 154)
@@ -679,11 +728,13 @@ func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Con
 				ch.locked = true
 				if ch != toy_node:
 					ch.fade_away_unchosen()
-	if GameState.mode == "find" and is_instance_valid(_play_find_stage):
+	if GameState.mode in ["find", "peekaboo"] and is_instance_valid(_play_find_stage):
 		for ch in _play_find_stage.get_children():
 			if ch != _app._play_buddy and ch != toy_node and ch is Control:
 				var ctrl: Control = ch as Control
 				ctrl.create_tween().tween_property(ctrl, "modulate:a", 0.30, 0.18)
+	if GameState.mode == "find" and GameState.find_flashlight and is_instance_valid(_flashlight_overlay):
+		_flashlight_overlay.flash_lights_on()
 
 	var item := GameData.get_item(correct_id)
 	var reaction: String = ITEM_REACTION.get(correct_id, "play")
@@ -716,7 +767,7 @@ func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Con
 	if is_instance_valid(toy_node):
 		if toy_node is ToyWidgets.DraggableFeltToy:
 			toy_node.modulate.a = 0.0
-		else:
+		elif not (toy_node is FlashlightPeekaboo.FeltHideCover):
 			toy_node.visible = false
 
 	var on_land := func():
@@ -741,7 +792,7 @@ func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Con
 				_app._play_buddy.play_combo_hop()
 			else:
 				_app._play_buddy.play_celebrate_dance(reaction)
-		if GameState.mode != "find":
+		if not (GameState.mode in ["find", "peekaboo"]):
 			_set_buddy_feeling("sleepy" if reaction == "sleep" else ("love" if reaction in ["hug", "eat"] else "happy"))
 
 		_app._stage.burst_reaction(buddy_pos, reaction, maxi(1, _combo_streak))
@@ -749,7 +800,7 @@ func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Con
 			var praise_origin := Vector2(_app.get_viewport_rect().size.x * 0.5, 76.0)
 			last_feedback_badge = _app._stage.show_floating_badge(praise_origin, _pick_praise_sticker(_combo_streak), sticker_fill, sticker_rim, true, true, get_play_avoid_rects())
 
-		if GameState.mode in ["play", "find"]:
+		if GameState.mode in ["play", "find", "peekaboo"]:
 			var cur_idx := GameState.question_index
 			if cur_idx < GameState.results.size():
 				GameState.results[cur_idx] = "wrong" if _question_missed else "right"
@@ -785,18 +836,20 @@ func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Con
 			var advance_next := func():
 				if _app._current_screen != "play":
 					return
-				if GameState.mode in ["play", "find"]:
+				if GameState.mode in ["play", "find", "peekaboo"]:
 					GameState.question_index += 1
 					if GameState.question_index >= GameState.play_questions:
 						finish_session()
 					elif GameState.mode == "find":
 						build_find_round()
+					elif GameState.mode == "peekaboo":
+						build_peekaboo_round()
 					else:
 						_build_choice_round()
 				else:
 					_build_choice_round()
 
-			var answered_now := (GameState.question_index + 1) if (GameState.mode in ["play", "find"]) else _correct_count_session
+			var answered_now := (GameState.question_index + 1) if (GameState.mode in ["play", "find", "peekaboo"]) else _correct_count_session
 			if MicroToys.should_trigger_mid_break(GameState.mode, answered_now, GameState.play_questions) and is_instance_valid(_play_root):
 				var t_kind := MicroToys.pick_toy_kind(correct_id, _last_micro_toy_kind)
 				_last_micro_toy_kind = t_kind
@@ -826,6 +879,20 @@ func _handle_play_wrong(node: Control, tapped_id: String, is_find: bool) -> void
 	if is_instance_valid(_play_bubble) and not _current_round.is_empty():
 		_play_bubble.set_prompt(_app._tp(_current_round["prompt_en"], _current_round["prompt_zh"]), "oops")
 
+	if GameState.mode == "peekaboo":
+		var tapped := GameData.get_item(tapped_id)
+		var want := GameData.get_item(_current_round["correct_id"])
+		var wrong_en: String = str(GameData.UI_STRINGS["peekaboo_wrong_fmt"]["en"]) % [tapped["en"], want["en"]]
+		var wrong_zh: String = str(GameData.UI_STRINGS["peekaboo_wrong_fmt"]["zh"]) % [tapped["zh"], want["zh"]]
+		AudioMgr.speak_bilingual(wrong_en, wrong_zh)
+		if is_instance_valid(_play_find_stage):
+			var right_cover := _play_find_stage.get_node_or_null("PeekCover_" + str(_current_round["correct_id"]))
+			if right_cover is FlashlightPeekaboo.FeltHideCover:
+				(right_cover as FlashlightPeekaboo.FeltHideCover).start_hint_rustle()
+			if _misses >= 2:
+				AudioMgr.sfx_sparkle()
+		return
+
 	if node is ToyWidgets.DraggableFeltToy:
 		node.play_wrong_wobble()
 	else:
@@ -851,6 +918,8 @@ func _handle_play_wrong(node: Control, tapped_id: String, is_find: bool) -> void
 			var hint_lvl := 2 if _misses >= 2 else 1
 			if hint_lvl >= 2:
 				AudioMgr.sfx_sparkle()
+				if is_find and GameState.find_flashlight and is_instance_valid(_flashlight_overlay):
+					_flashlight_overlay.set_hint_target(right_node.position + right_node.size * 0.5, true)
 			if right_node is ToyWidgets.DraggableFeltToy:
 				right_node.set_hint_guide(hint_lvl)
 			else:
@@ -902,15 +971,19 @@ func _play_prop_reaction(node: Control, item_id: String) -> void:
 		tw.parallel().tween_property(node, "rotation_degrees", 0.0, 0.14)
 
 func build_find_round() -> void:
+	if GameState.mode == "peekaboo":
+		build_peekaboo_round()
+		return
 	if not is_instance_valid(_play_find_stage):
 		return
 	_locked = false
 	_misses = 0
 	_question_missed = false
-	clear_tweens()
+	clear_tweens(false)
 
 	for ch in _play_find_stage.get_children():
 		if ch != _app._play_buddy:
+			_play_find_stage.remove_child(ch)
 			ch.queue_free()
 
 	var unused: Array = []
@@ -924,12 +997,14 @@ func build_find_round() -> void:
 	_find_used_targets.append(target_id)
 
 	var item := GameData.get_item(target_id)
+	var prompt_en: String = (str(GameData.UI_STRINGS["flashlight_hint"]["en"]) % item["en"]) if GameState.find_flashlight else ("Find the %s!" % item["en"])
+	var prompt_zh: String = (str(GameData.UI_STRINGS["flashlight_hint"]["zh"]) % item["zh"]) if GameState.find_flashlight else ("找一找：%s在哪裡？" % item["zh"])
 	_current_round = {
 		"id": "find-" + target_id,
 		"feeling": "happy",
 		"correct_id": target_id,
-		"prompt_en": "Find the %s!" % item["en"],
-		"prompt_zh": "找一找：%s在哪裡？" % item["zh"],
+		"prompt_en": prompt_en,
+		"prompt_zh": prompt_zh,
 		"praise_en": "Yes! You found the %s!" % item["en"],
 		"praise_zh": "找到了！是%s！好棒！" % item["zh"],
 		"word_en": item["en"],
@@ -952,6 +1027,7 @@ func build_find_round() -> void:
 		"phone_land":
 			prop_px = 114 if n_props <= 4 else (102 if n_props <= 6 else 90)
 
+	var target_center := Vector2(-999.0, -999.0)
 	for i in range(n_props):
 		var pid: String = _find_active_props[i]
 		var pit := GameData.get_item(pid)
@@ -962,6 +1038,8 @@ func build_find_round() -> void:
 			pos.y = clampf(pos.y, 6.0, maxf(6.0, stage_sz.y - float(prop_px) - 6.0))
 			if _app._is_phone_port() and pos.x < 98.0 and pos.y < 98.0:
 				pos.x = minf(maxf(4.0, stage_sz.x - float(prop_px) - 4.0), 98.0)
+		if pid == target_id:
+			target_center = pos + Vector2(float(prop_px), float(prop_px)) * 0.5
 
 		var btn := Button.new()
 		btn.name = "Prop_" + pid
@@ -1045,6 +1123,138 @@ func build_find_round() -> void:
 		bob.tween_property(btn, "position:y", base_y - 5.0, 1.15).set_trans(Tween.TRANS_SINE)
 		bob.tween_property(btn, "position:y", base_y + 3.0, 1.15).set_trans(Tween.TRANS_SINE)
 		_find_bob_tweens.append(bob)
+
+	if GameState.find_flashlight and is_instance_valid(_flashlight_overlay):
+		_flashlight_overlay.reset_for_new_round(target_center)
+
+	speak_current_prompt()
+
+func build_peekaboo_round() -> void:
+	if not is_instance_valid(_play_find_stage):
+		return
+	_locked = false
+	_misses = 0
+	_question_missed = false
+	clear_tweens(false)
+
+	for ch in _play_find_stage.get_children():
+		if ch != _app._play_buddy:
+			_play_find_stage.remove_child(ch)
+			ch.queue_free()
+
+	var sc := GameData.get_find_scene(GameState.scene_id)
+	if _find_active_props.is_empty():
+		var all_props: Array = sc["props"].duplicate()
+		all_props.shuffle()
+		_find_active_props = all_props
+
+	var unused: Array = []
+	for pid in _find_active_props:
+		if not (pid in _find_used_targets):
+			unused.append(pid)
+	if unused.is_empty():
+		_find_used_targets.clear()
+		unused = _find_active_props.duplicate()
+	var target_id: String = unused[randi() % unused.size()]
+	_find_used_targets.append(target_id)
+
+	var n_covers := FlashlightPeekaboo.peek_count_for_level(GameState.level)
+	var cover_ids: Array = [target_id]
+	var others: Array = sc["props"].duplicate()
+	others.shuffle()
+	for oid in others:
+		if cover_ids.size() >= n_covers:
+			break
+		if oid != target_id and not (oid in cover_ids):
+			cover_ids.append(oid)
+	cover_ids.shuffle()
+
+	var item := GameData.get_item(target_id)
+	_current_round = {
+		"id": "peekaboo-" + target_id,
+		"feeling": "happy",
+		"correct_id": target_id,
+		"prompt_en": str(GameData.UI_STRINGS["peekaboo_prompt_fmt"]["en"]) % item["en"],
+		"prompt_zh": str(GameData.UI_STRINGS["peekaboo_prompt_fmt"]["zh"]) % item["zh"],
+		"praise_en": str(GameData.UI_STRINGS["peekaboo_praise_fmt"]["en"]) % item["en"],
+		"praise_zh": str(GameData.UI_STRINGS["peekaboo_praise_fmt"]["zh"]) % item["zh"],
+		"word_en": item["en"],
+		"word_zh": item["zh"],
+	}
+	update_prompt_text()
+
+	var stage_sz := _play_find_stage.size
+	if stage_sz.x < 100.0 or stage_sz.y < 100.0:
+		var vp_sz := _app.get_viewport_rect().size
+		if vp_sz.x < 100.0 or vp_sz.y < 100.0:
+			vp_sz = Vector2(1024.0, 768.0)
+		stage_sz = Vector2(vp_sz.x - 32.0, vp_sz.y - 190.0)
+
+	var fallback_buddy_sz := 92.0 if _app._is_phone_port() else (96.0 if _app._layout_profile == "phone_land" else 114.0)
+	var buddy_ctrl := _app._play_buddy as Control
+	var buddy_bottom: float = (buddy_ctrl.position.y + buddy_ctrl.size.y) if (is_instance_valid(buddy_ctrl) and buddy_ctrl.size.y > 20.0) else (4.0 + fallback_buddy_sz)
+	var safe_top := maxf(108.0, buddy_bottom + 8.0)
+
+	var is_port: bool = _app._is_portrait()
+	var cover_style := FlashlightPeekaboo.cover_style_for_room(GameState.scene_id)
+	var cover_w := 180.0
+	var cover_h := 198.0
+	var gap_x := 22.0
+	var gap_y := 18.0
+	var cols := n_covers
+	var rows := 1
+
+	if is_port:
+		cols = 2
+		rows = 1 if n_covers <= 2 else 2
+		gap_x = 16.0 if _app._is_phone_port() else 24.0
+		gap_y = 14.0 if _app._is_phone_port() else 20.0
+		var max_w := (stage_sz.x - 32.0 - gap_x * float(cols - 1)) / float(cols)
+		var max_h := (stage_sz.y - safe_top - 16.0 - gap_y * float(rows - 1)) / float(rows)
+		cover_w = clampf(minf(max_w, max_h * 0.88), 104.0, 210.0)
+		cover_h = cover_w * 1.10
+	else:
+		gap_x = 16.0 if _app._layout_profile == "phone_land" else 24.0
+		var max_w := (stage_sz.x - 36.0 - gap_x * float(n_covers - 1)) / float(n_covers)
+		var max_h := stage_sz.y - safe_top - 16.0
+		cover_w = clampf(minf(max_w, max_h * 0.88), 104.0, 210.0)
+		cover_h = cover_w * 1.10
+
+	var total_h := float(rows) * cover_h + float(rows - 1) * gap_y
+	var start_y := safe_top + maxf(0.0, (stage_sz.y - safe_top - total_h) * 0.45)
+
+	for idx in range(cover_ids.size()):
+		var pid: String = cover_ids[idx]
+		var pit := GameData.get_item(pid)
+		var r := (idx / cols) if is_port else 0
+		var c := (idx % cols) if is_port else idx
+		var items_in_row := mini(cols, cover_ids.size() - r * cols) if is_port else cover_ids.size()
+		var row_w := float(items_in_row) * cover_w + float(items_in_row - 1) * gap_x
+		var row_x := (stage_sz.x - row_w) * 0.5
+		var pos := Vector2(row_x + float(c) * (cover_w + gap_x), start_y + float(r) * (cover_h + gap_y))
+
+		var cover := FlashlightPeekaboo.FeltHideCover.new()
+		cover.name = "PeekCover_" + pid
+		cover.setup(pit, cover_style, idx, GameState.level, Vector2(cover_w, cover_h))
+		cover.position = pos
+		cover.cover_tapped.connect(func(tapped_id: String, cover_node: Control):
+			if _locked or _current_round.is_empty():
+				return
+			if tapped_id == _current_round["correct_id"]:
+				if cover_node is FlashlightPeekaboo.FeltHideCover:
+					(cover_node as FlashlightPeekaboo.FeltHideCover).play_reveal_open()
+				_handle_play_correct(tapped_id, cover_node.global_position + cover_node.size * 0.5, cover_node, false)
+			else:
+				if cover_node is FlashlightPeekaboo.FeltHideCover:
+					(cover_node as FlashlightPeekaboo.FeltHideCover).play_wrong_peek()
+				_handle_play_wrong(cover_node, tapped_id, true)
+		)
+		_play_find_stage.add_child(cover)
+
+		cover.scale = Vector2(0.42, 0.42)
+		var pop := cover.create_tween()
+		pop.tween_interval(float(idx) * 0.06)
+		pop.tween_property(cover, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 	speak_current_prompt()
 
@@ -1174,38 +1384,23 @@ func finish_session(use_wipe: bool = true) -> void:
 
 
 class FeltSeatMat extends Control:
-	# Textured braided wool-felt rug with plush cushion rim, studio dome shading & concentric yarn stitches!
+	# Needle-felted wool-plush floor seat mat under Buddy!
+	var _tex: TextureRect
+
 	func _ready() -> void:
-		material = FeltPuppets.get_plush_mat()
-
-	func _ellipse_pts(cx: float, cy: float, rx: float, ry: float, segs: int = 34) -> PackedVector2Array:
-		var pts := PackedVector2Array()
-		for i in range(segs):
-			var a := TAU * float(i) / float(segs)
-			pts.append(Vector2(cx + cos(a) * rx, cy + sin(a) * ry))
-		return pts
-
-	func _draw() -> void:
-		var cx := size.x * 0.5
-		var cy := size.y * 0.90
-		var rx := size.x * 0.445
-		var ry := size.y * 0.130
-
-		for l in range(3):
-			var k := 1.12 - float(l) * 0.045
-			draw_colored_polygon(_ellipse_pts(cx, cy + 5.0, rx * k, ry * k, 30), Color(0.30, 0.18, 0.10, 0.07 + float(l) * 0.03))
-
-		draw_colored_polygon(_ellipse_pts(cx, cy + 3.8, rx, ry, 36), Color("#d4b189"))
-		draw_colored_polygon(_ellipse_pts(cx, cy, rx, ry, 36), Color("#fbf0dc"))
-		draw_colored_polygon(_ellipse_pts(cx - rx * 0.04, cy - ry * 0.12, rx * 0.88, ry * 0.80, 32), Color("#fff9ee", 0.55))
-		UIFactory.draw_dashed_yarn_loop(self, _ellipse_pts(cx, cy, rx * 0.91, ry * 0.89, 36), Color("#c99d6e", 0.78), 7.0, 5.0, 2.3, true)
-
-		draw_colored_polygon(_ellipse_pts(cx, cy + 2.2, rx * 0.77, ry * 0.77, 34), Color("#dfb49c"))
-		draw_colored_polygon(_ellipse_pts(cx, cy, rx * 0.77, ry * 0.77, 34), Color("#f7dcd0"))
-		draw_colored_polygon(_ellipse_pts(cx - rx * 0.03, cy - ry * 0.08, rx * 0.67, ry * 0.62, 30), Color("#ffefe8", 0.50))
-		UIFactory.draw_dashed_yarn_loop(self, _ellipse_pts(cx, cy, rx * 0.68, ry * 0.67, 32), Color("#fff8ee", 0.82), 5.8, 4.5, 2.0, true)
-
-		draw_colored_polygon(_ellipse_pts(cx, cy + 1.8, rx * 0.52, ry * 0.52, 30), Color("#bfd1aa"))
-		draw_colored_polygon(_ellipse_pts(cx, cy, rx * 0.52, ry * 0.52, 30), Color("#e2efd3"))
-		draw_colored_polygon(_ellipse_pts(cx - rx * 0.02, cy - ry * 0.06, rx * 0.43, ry * 0.40, 26), Color("#f4fae9", 0.62))
-		UIFactory.draw_dashed_yarn_loop(self, _ellipse_pts(cx, cy, rx * 0.42, ry * 0.41, 28), Color("#94ae7d", 0.74), 4.8, 3.8, 1.8, true)
+		_tex = TextureRect.new()
+		_tex.name = "SeatMatTex"
+		_tex.texture = UIFactory.load_tex("res://assets/felt/ui/seat_mat.png")
+		_tex.material = UIFactory.make_plush_item_mat()
+		_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_tex.anchor_left = 0.02
+		_tex.anchor_right = 0.98
+		_tex.anchor_top = 0.72
+		_tex.anchor_bottom = 1.0
+		_tex.offset_left = 0
+		_tex.offset_right = 0
+		_tex.offset_top = 0
+		_tex.offset_bottom = 0
+		add_child(_tex)

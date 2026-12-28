@@ -167,11 +167,13 @@ class LandmarkArt extends Control:
 			add_child(_photo)
 
 	func _draw() -> void:
+		if _photo != null:
+			return
 		var w := size.x
 		var h := size.y
 		var cx := w * 0.5
 		var s := minf(w, h)
-		# Delicate live ambient micro-accents over real needle-felted wool landmark plushies!
+		# Fallback accents only when 3D landmark PNG is unavailable
 		if kind == "cottage":
 			for sm_i in range(3):
 				var ph := fmod(anim_time * 0.45 + float(sm_i) * 0.33, 1.0)
@@ -831,84 +833,98 @@ class ToySpotlightMat extends Control:
 	var hint_mode: bool = false
 	var _alpha: float = 0.0
 	var _t: float = 0.0
+	var _halo: TextureRect
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_halo = TextureRect.new()
+		_halo.name = "SpotlightCushion"
+		_halo.texture = UIFactory.load_tex("res://assets/felt/ui/active_cushion.png")
+		_halo.anchor_left = 0.04
+		_halo.anchor_right = 0.96
+		_halo.anchor_top = 0.62
+		_halo.anchor_bottom = 1.02
+		_halo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_halo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_halo.modulate = Color(1.0, 0.82, 0.35, 0.0)
+		_halo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_halo)
+		resized.connect(_sync_pivot)
+		call_deferred("_sync_pivot")
+
+	func _sync_pivot() -> void:
+		if is_instance_valid(_halo):
+			_halo.pivot_offset = _halo.size * 0.5
 
 	func _process(delta: float) -> void:
 		_t += delta
 		var target := 1.0 if highlight else 0.0
 		if absf(_alpha - target) > 0.008 or _alpha > 0.01:
 			_alpha = lerpf(_alpha, target, clampf(delta * 10.0, 0.0, 1.0))
-			queue_redraw()
-
-	func _draw() -> void:
-		if _alpha <= 0.02:
-			return
-		var cx := size.x * 0.5
-		var cy := size.y * 0.86
-		var pulse := 1.0 + sin(_t * 6.5) * 0.065
-		var rx := size.x * 0.43 * pulse
-		var ry := size.y * 0.14 * pulse
-		var col := Color("#ffd23f") if hint_mode else Color("#ffbe55")
-
-		# Soft multi-ring feathered wool glow
-		for ring in [
-			[1.16, 0.10],
-			[1.00, 0.18],
-			[0.80, 0.24],
-		]:
-			var scale_r: float = ring[0]
-			var ring_a: float = ring[1]
-			var g_pts := PackedVector2Array()
-			for i in range(28):
-				var a := TAU * float(i) / 28.0
-				g_pts.append(Vector2(cx + cos(a) * rx * scale_r, cy + sin(a) * ry * scale_r))
-			draw_colored_polygon(g_pts, Color(col.r, col.g, col.b, ring_a * _alpha))
-
-		# Chunky dashed embroidery yarn stitches around the felt spotlight mat
-		var st_pts := PackedVector2Array()
-		for i in range(32):
-			var a := TAU * float(i) / 32.0
-			st_pts.append(Vector2(cx + cos(a) * rx * 0.96, cy + sin(a) * ry * 0.96))
-		var yarn := Color(col.lightened(0.18).r, col.lightened(0.18).g, col.lightened(0.18).b, 0.88 * _alpha)
-		UIFactory.draw_dashed_yarn_loop(self, st_pts, yarn, 7.5, 5.5, 2.5, true)
+			if is_instance_valid(_halo):
+				var col := Color("#ffd23f") if hint_mode else Color("#ffbe55")
+				_halo.modulate = Color(col.r, col.g, col.b, _alpha * (0.94 if hint_mode else 0.80))
+				var pulse := 1.0 + sin(_t * 6.5) * 0.065
+				_halo.pivot_offset = _halo.size * 0.5
+				_halo.scale = Vector2(pulse, pulse)
 
 
 class GuideStarPointer extends Control:
 	var _t: float = 0.0
+	var _aura: TextureRect
+	var _star: TextureRect
+	var _base_y: float = 0.0
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_aura = TextureRect.new()
+		_aura.name = "GuideStarAura"
+		_aura.texture = UIFactory.load_tex("res://assets/felt/ui/active_cushion.png")
+		_aura.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_aura.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_aura.modulate = Color(1.0, 0.88, 0.35, 0.72)
+		_aura.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_aura)
+
+		_star = TextureRect.new()
+		_star.name = "GuideStarPlush"
+		_star.texture = UIFactory.load_tex("res://assets/felt/ui/star.png")
+		_star.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_star.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_star.material = UIFactory.make_plush_item_mat()
+		_star.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_star)
+
+		resized.connect(_sync_layout)
+		call_deferred("_sync_layout")
+
+	func _sync_layout() -> void:
+		var cx := (size.x if size.x > 10.0 else 100.0) * 0.5
+		var cy := (size.y if size.y > 10.0 else 48.0) * 0.46
+		var star_sz := 34.0
+		var aura_sz := 48.0
+		if is_instance_valid(_aura):
+			_aura.size = Vector2(aura_sz, aura_sz * 0.68)
+			_aura.pivot_offset = _aura.size * 0.5
+			_aura.position = Vector2(cx - aura_sz * 0.5, cy - _aura.size.y * 0.5 + 4.0)
+		if is_instance_valid(_star):
+			_star.size = Vector2(star_sz, star_sz)
+			_star.pivot_offset = Vector2(star_sz * 0.5, star_sz * 0.5)
+			_base_y = cy - star_sz * 0.5
+			_star.position = Vector2(cx - star_sz * 0.5, _base_y)
 
 	func _process(delta: float) -> void:
-		if visible:
-			_t += delta
-			queue_redraw()
-
-	func _draw() -> void:
-		var cx := size.x * 0.5
-		var cy := size.y * 0.46 + sin(_t * 7.5) * 6.5
-		var glow_r := 22.0 + sin(_t * 7.5) * 2.5
-
-		# Soft warm golden halo
-		draw_circle(Vector2(cx, cy), glow_r, Color(1.0, 0.88, 0.30, 0.22))
-		draw_circle(Vector2(cx, cy), glow_r * 0.72, Color(1.0, 0.94, 0.55, 0.28))
-
-		# Soft rounded stitched felt teardrop/finger-cushion pointer below star (zero sharp triangles!)
-		var raw_drop := PackedVector2Array([
-			Vector2(cx - 10.5, cy + 7.0),
-			Vector2(cx + 10.5, cy + 7.0),
-			Vector2(cx + 2.5, cy + 27.0),
-			Vector2(cx - 2.5, cy + 27.0),
-		])
-		var drop_pts := UIFactory.ShapeCanvas.round_polygon(raw_drop, 4.5, 5)
-		var drop_back := UIFactory.ShapeCanvas.offset_polygon(drop_pts, 2.4, Vector2(cx, cy + 16.0))
-		draw_colored_polygon(UIFactory.ShapeCanvas.shift_polygon(drop_back, Vector2(0, 2.0)), Color(0.28, 0.19, 0.14, 0.20))
-		draw_colored_polygon(drop_back, Color("#fff7e8"))
-		draw_colored_polygon(drop_pts, Color("#f29d35"))
-		draw_circle(Vector2(cx - 2.0, cy + 14.0), 4.0, Color("#ffc36b", 0.55))
-
-		# Puffy wool-plush star from assets/felt/ui/star.png
-		var star_tex := UIFactory.load_tex("res://assets/felt/ui/star.png")
-		if star_tex:
-			var ssz := Vector2(34.0, 34.0)
-			draw_texture_rect(star_tex, Rect2(Vector2(cx, cy) - ssz * 0.5 + Vector2(0, 2.5), ssz), false, Color(0.26, 0.16, 0.10, 0.20))
-			draw_texture_rect(star_tex, Rect2(Vector2(cx, cy) - ssz * 0.5, ssz), false, Color.WHITE)
+		if not visible:
+			return
+		_t += delta
+		var bob := sin(_t * 7.5) * 6.5
+		var pulse := 1.0 + sin(_t * 7.5) * 0.08
+		if is_instance_valid(_star):
+			_star.position.y = _base_y + bob
+			_star.scale = Vector2(pulse, pulse)
+		if is_instance_valid(_aura):
+			_aura.scale = Vector2(pulse, pulse)
+			_aura.modulate.a = 0.55 + 0.25 * (sin(_t * 7.5) * 0.5 + 0.5)
 
 
 # ------------------------------------------------------------------------------
@@ -984,10 +1000,48 @@ class FeltRecordPlayer extends Control:
 
 	var _angle: float = 0.0
 	var _arm_t: float = 0.0
+	var _shadow: FeltPuppets.GroundShadow
+	var _deck_tex: TextureRect
+	var _disc_tex: TextureRect
+	var _arm_tex: TextureRect
 	var _btn: Button
 
 	func _ready() -> void:
-		material = FeltPuppets.get_plush_mat()
+		_shadow = FeltPuppets.GroundShadow.new()
+		_shadow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_shadow.configure(0.94, 0.90, 0.20)
+		_shadow.set_surface_tone("wood")
+		_shadow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_shadow)
+
+		_deck_tex = TextureRect.new()
+		_deck_tex.name = "RecordPlayerDeckPlush"
+		_deck_tex.texture = UIFactory.load_tex("res://assets/felt/toys/record_player_deck.png")
+		_deck_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_deck_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_deck_tex.material = UIFactory.make_plush_item_mat()
+		_deck_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_deck_tex)
+
+		_disc_tex = TextureRect.new()
+		_disc_tex.name = "RecordPlayerDiscPlush"
+		_disc_tex.texture = UIFactory.load_tex("res://assets/felt/toys/yarn_disc.png")
+		_disc_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_disc_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_disc_tex.modulate = disc_color.lerp(Color.WHITE, 0.16)
+		_disc_tex.material = UIFactory.make_plush_item_mat()
+		_disc_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_disc_tex)
+
+		_arm_tex = TextureRect.new()
+		_arm_tex.name = "RecordPlayerTonearmPlush"
+		_arm_tex.texture = UIFactory.load_tex("res://assets/felt/toys/tonearm.png")
+		_arm_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_arm_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_arm_tex.material = UIFactory.make_plush_item_mat()
+		_arm_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_arm_tex)
+
 		_btn = Button.new()
 		_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 		_btn.offset_left = -86
@@ -999,123 +1053,59 @@ class FeltRecordPlayer extends Control:
 		_btn.pressed.connect(func(): toggle_play_pressed.emit())
 		add_child(_btn)
 
+		resized.connect(_layout_turntable)
+		call_deferred("_layout_turntable")
+
+	func _layout_turntable() -> void:
+		var w := size.x if size.x > 40.0 else custom_minimum_size.x
+		var h := size.y if size.y > 40.0 else custom_minimum_size.y
+		if w < 40.0:
+			w = 360.0
+			h = 206.0
+		var aspect := 384.0 / 240.0
+		var dw := w
+		var dh := w / aspect
+		if dh > h:
+			dh = h
+			dw = h * aspect
+		var deck_pos := Vector2((w - dw) * 0.5, (h - dh) * 0.5)
+		if is_instance_valid(_deck_tex):
+			_deck_tex.position = deck_pos
+			_deck_tex.size = Vector2(dw, dh)
+		if is_instance_valid(_disc_tex):
+			var disc_d := dh * 0.78
+			_disc_tex.size = Vector2(disc_d, disc_d)
+			_disc_tex.pivot_offset = Vector2(disc_d * 0.5, disc_d * 0.5)
+			_disc_tex.position = deck_pos + Vector2(dw * 0.376 - disc_d * 0.5, dh * 0.498 - disc_d * 0.5)
+		if is_instance_valid(_arm_tex):
+			var arm_h := dh * 0.62
+			var arm_w := arm_h * (160.0 / 256.0)
+			var arm_pivot := Vector2(arm_w * 0.50, arm_h * 0.20)
+			_arm_tex.size = Vector2(arm_w, arm_h)
+			_arm_tex.pivot_offset = arm_pivot
+			_arm_tex.position = deck_pos + Vector2(dw * 0.69, dh * 0.22) - arm_pivot
+			_arm_tex.rotation_degrees = lerpf(-4.0, 26.0, _arm_t)
+
 	func set_state(playing: bool, col: Color, title: String) -> void:
 		is_playing = playing
 		disc_color = col
 		song_title = title
+		if is_instance_valid(_disc_tex):
+			_disc_tex.modulate = col.lerp(Color.WHITE, 0.16)
 		if is_instance_valid(_btn):
 			UIFactory.style_button(_btn, UIFactory.COL_PINK if playing else UIFactory.COL_GREEN, 34, Color(0, 0, 0, 0), 22, 5, true)
 			UIFactory.set_button_felt_icon(_btn, "stop" if playing else "play", 26)
-		queue_redraw()
 
 	func _process(delta: float) -> void:
-		var prev_arm := _arm_t
 		if is_playing:
 			_angle += delta * 2.4
 			_arm_t = minf(1.0, _arm_t + delta * 4.5)
-			queue_redraw()
+			if is_instance_valid(_disc_tex):
+				_disc_tex.rotation = _angle
 		else:
 			_arm_t = maxf(0.0, _arm_t - delta * 4.5)
-			if absf(_arm_t - prev_arm) > 0.001:
-				queue_redraw()
-
-	func _rounded_rect_pts(r: Rect2, rad: float) -> PackedVector2Array:
-		var rr := minf(rad, minf(r.size.x, r.size.y) * 0.5)
-		var pts := PackedVector2Array()
-		var corners := [
-			[Vector2(r.end.x - rr, r.position.y + rr), -PI * 0.5, 0.0],
-			[Vector2(r.end.x - rr, r.end.y - rr), 0.0, PI * 0.5],
-			[Vector2(r.position.x + rr, r.end.y - rr), PI * 0.5, PI],
-			[Vector2(r.position.x + rr, r.position.y + rr), PI, PI * 1.5],
-		]
-		for c in corners:
-			var cen: Vector2 = c[0]
-			var a0: float = c[1]
-			var a1: float = c[2]
-			for s in range(7):
-				var a := lerpf(a0, a1, float(s) / 6.0)
-				pts.append(cen + Vector2(cos(a) * rr, sin(a) * rr))
-		return pts
-
-	func _draw_rounded_rect(r: Rect2, rad: float, col: Color) -> void:
-		draw_colored_polygon(_rounded_rect_pts(r, rad), col)
-
-	func _draw() -> void:
-		var w := size.x
-		var h := size.y
-		# 1. Soft warm feathered cocoa floor shadow beneath record player (rounded, zero draw_rect!)
-		for sh_i in range(4):
-			var pad := float(sh_i) * 4.5
-			var al := 0.10 - float(sh_i) * 0.02
-			_draw_rounded_rect(Rect2(10.0 - pad, 14.0 + float(sh_i) * 2.5, w - 20.0 + pad * 2.0, h - 14.0 + pad * 0.5), 28.0 + pad, Color(0.32, 0.19, 0.10, al))
-
-		# 2. Rounded stuffed honey-wood turntable cabinet + 3D lower lip + top bevel highlight
-		_draw_rounded_rect(Rect2(8, 12, w - 16, h - 16), 26.0, Color("#a86f3d"))
-		_draw_rounded_rect(Rect2(8, 6, w - 16, h - 22), 26.0, Color("#da9f64"))
-		_draw_rounded_rect(Rect2(12, 8, w - 24, h - 28), 23.0, Color("#e4ad74"))
-		draw_line(Vector2(34.0, 11.0), Vector2(w - 34.0, 11.0), Color(1.0, 0.94, 0.80, 0.48), 3.0, true)
-
-		# 3. Recessed quilted cream wool-felt top deck + chunky yarn stitches
-		var deck_r := Rect2(20, 18, w - 40, h - 44)
-		_draw_rounded_rect(Rect2(deck_r.position - Vector2(2, 2), deck_r.size + Vector2(4, 4)), 20.0, Color("#b9814d"))
-		_draw_rounded_rect(deck_r, 18.0, Color("#faeed9"))
-		_draw_rounded_rect(Rect2(deck_r.position + Vector2(4, 4), deck_r.size - Vector2(12, 12)), 15.0, Color("#fff8ec", 0.72))
-		var st_pts := _rounded_rect_pts(Rect2(deck_r.position + Vector2(7, 7), deck_r.size - Vector2(14, 14)), 13.0)
-		UIFactory.draw_dashed_yarn_loop(self, st_pts, Color("#cca67d"), 7.0, 5.5, 2.1, true)
-
-		# 4. Spinning wound-yarn vinyl disc on left-center of deck!
-		var dc := Vector2(w * 0.40, h * 0.48)
-		var dr := minf(w * 0.29, h * 0.36)
-		draw_circle(dc + Vector2(2, 4), dr * 1.04, Color(0.24, 0.16, 0.12, 0.22))
-		draw_circle(dc + Vector2(0, 2.0), dr, disc_color.darkened(0.22))
-		draw_circle(dc, dr, disc_color)
-		draw_circle(dc + Vector2(-dr * 0.12, -dr * 0.14), dr * 0.78, disc_color.lightened(0.12))
-		# Wound-yarn groove rings spinning!
-		for g in [0.86, 0.70, 0.54]:
-			draw_arc(dc, dr * g, _angle, _angle + PI * 1.30, 28, disc_color.lightened(0.25), 2.8, true)
-			draw_arc(dc, dr * g, _angle + PI * 1.45, _angle + PI * 1.92, 12, disc_color.darkened(0.20), 2.2, true)
-		# Cream stitched center label + domed spindle
-		draw_circle(dc, dr * 0.35, Color("#fff7e6"))
-		var lbl_st := PackedVector2Array()
-		for i in range(20):
-			var a := TAU * float(i) / 20.0
-			lbl_st.append(dc + Vector2(cos(a), sin(a)) * (dr * 0.27))
-		UIFactory.draw_dashed_yarn_loop(self, lbl_st, disc_color.darkened(0.24), 4.5, 4.0, 1.8, true)
-		draw_circle(dc + Vector2(0, 1.5), 6.2, Color(0.28, 0.19, 0.14, 0.22))
-		draw_circle(dc, 6.0, Color("#5b3b2e"))
-		draw_circle(dc + Vector2(-1.6, -1.6), 2.2, Color("#966f5d", 0.75))
-
-		# 5. Soft rounded plush speaker grille pad + pulsing wool button dots
-		var sc := Vector2(w * 0.80, h * 0.48)
-		var spk_r := Rect2(sc.x - 26.0, sc.y - 24.0, 52.0, 48.0)
-		_draw_rounded_rect(Rect2(spk_r.position + Vector2(0, 1.5), spk_r.size), 14.0, Color("#e4cfb2"))
-		_draw_rounded_rect(spk_r, 14.0, Color("#f2e3cc"))
-		var pulse := 1.0 + (sin(_angle * 3.0) * 0.16 if is_playing else 0.0)
-		for row in range(-1, 2):
-			for col in range(-1, 2):
-				var dp := sc + Vector2(float(col) * 13.5, float(row) * 11.5)
-				var dot_r := 3.8 * pulse
-				draw_circle(dp + Vector2(0, 1.2), dot_r, Color(0.32, 0.20, 0.12, 0.22))
-				draw_circle(dp, dot_r, Color("#c49a70"))
-				draw_circle(dp + Vector2(-1.0, -1.0), dot_r * 0.36, Color("#f7e5cc", 0.8))
-
-		# 6. Sculpted rounded needle-felted tonearm with shadow swinging onto record
-		var pivot := Vector2(w * 0.78, h * 0.26)
-		var arm_ang := lerpf(0.22, 0.72, _arm_t)
-		var tip := pivot + Vector2(-sin(arm_ang), cos(arm_ang)) * (dr * 1.05)
-		var sh_off := Vector2(2.0, 4.0)
-		draw_circle(pivot + sh_off, 14.5, Color(0.28, 0.19, 0.14, 0.22))
-		draw_line(pivot + sh_off, tip + sh_off, Color(0.28, 0.19, 0.14, 0.20), 8.0, true)
-		draw_circle(tip + sh_off, 9.5, Color(0.28, 0.19, 0.14, 0.22))
-
-		draw_circle(pivot, 14.5, Color("#b07642"))
-		draw_circle(pivot, 11.0, Color("#d49a62"))
-		draw_circle(pivot + Vector2(-2.5, -2.5), 4.2, Color("#f5d7b3", 0.65))
-		draw_line(pivot, tip, Color("#6e4c36"), 7.2, true)
-		draw_line(pivot + Vector2(-1.0, -1.0), tip + Vector2(-1.0, -1.0), Color("#9d755a", 0.65), 2.4, true)
-		draw_circle(tip, 9.2, Color("#d6655c"))
-		draw_circle(tip + Vector2(-1.2, -1.5), 7.6, Color("#f28b82"))
-		draw_circle(tip + Vector2(-2.5, -3.0), 3.0, Color("#ffd1cb", 0.75))
+		if is_instance_valid(_arm_tex):
+			_arm_tex.rotation_degrees = lerpf(-4.0, 26.0, _arm_t)
 
 
 # ------------------------------------------------------------------------------
@@ -1126,11 +1116,12 @@ class YarnDiscButton extends Button:
 	var unlocked: bool = true
 	var is_current: bool = false
 	var title_str: String = ""
+	var _halo_tex: TextureRect
+	var _disc_tex: TextureRect
 
 	func _ready() -> void:
 		custom_minimum_size = Vector2(138, 148)
 		flat = true
-		material = FeltPuppets.get_plush_mat()
 		add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 		add_theme_stylebox_override("hover", StyleBoxEmpty.new())
 		add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
@@ -1145,12 +1136,30 @@ class YarnDiscButton extends Button:
 			create_tween().tween_property(self, "scale", Vector2.ONE, 0.15).set_trans(Tween.TRANS_SINE)
 		)
 
-		var lbl := UIFactory.make_label(title_str, 15, UIFactory.COL_INK if unlocked else UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER, true, true)
-		lbl.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-		lbl.offset_top = -36
-		lbl.offset_bottom = 0
-		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(lbl)
+		if is_current:
+			_halo_tex = TextureRect.new()
+			_halo_tex.name = "CurrentDiscHalo"
+			_halo_tex.texture = UIFactory.load_tex("res://assets/felt/ui/active_cushion.png")
+			_halo_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			_halo_tex.stretch_mode = TextureRect.STRETCH_SCALE
+			_halo_tex.size = Vector2(114, 114)
+			_halo_tex.position = Vector2(138.0 * 0.5 - 57.0, 56.0 - 57.0)
+			_halo_tex.modulate = Color("#ffd23f", 0.85)
+			_halo_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(_halo_tex)
+
+		_disc_tex = TextureRect.new()
+		_disc_tex.name = "YarnDiscPlush"
+		_disc_tex.texture = UIFactory.load_tex("res://assets/felt/toys/yarn_disc.png")
+		_disc_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_disc_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_disc_tex.size = Vector2(98, 98)
+		_disc_tex.position = Vector2(138.0 * 0.5 - 49.0, 56.0 - 49.0)
+		var base := disc_color.lerp(Color.WHITE, 0.14) if unlocked else Color("#cfc4b6", 0.85)
+		_disc_tex.modulate = base
+		_disc_tex.material = UIFactory.make_plush_item_mat()
+		_disc_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_disc_tex)
 
 		if not unlocked:
 			var lock_icon := UIFactory.make_tex_rect("res://assets/felt/ui/lock.png", Vector2(36, 36))
@@ -1158,41 +1167,12 @@ class YarnDiscButton extends Button:
 			lock_icon.position = Vector2(138.0 * 0.5 - 18.0, 56.0 - 18.0)
 			add_child(lock_icon)
 
-	func _draw() -> void:
-		var cx := size.x * 0.5
-		var cy := 56.0
-		var r := 48.0
-		var c := Vector2(cx, cy)
-		if is_current:
-			draw_circle(c, r + 7.5, Color(1.0, 0.84, 0.25, 0.45))
-			var halo_pts := PackedVector2Array()
-			for i in range(28):
-				var a := TAU * float(i) / 28.0
-				halo_pts.append(c + Vector2(cos(a), sin(a)) * (r + 4.5))
-			UIFactory.draw_dashed_yarn_loop(self, halo_pts, Color("#f7be38"), 7.0, 5.0, 2.8, true)
-		# Soft warm feathered vinyl shadow
-		for si in range(3):
-			draw_circle(Vector2(cx, cy + 5.0 + float(si) * 2.0), r + float(si) * 3.0, Color(0.32, 0.19, 0.10, 0.10 - float(si) * 0.025))
-		var base := disc_color if unlocked else Color("#d2c6b8")
-		draw_circle(c + Vector2(0, 2.0), r, base.darkened(0.20))
-		draw_circle(c, r, base)
-		# Top-left studio wool highlight
-		draw_circle(c + Vector2(-r * 0.14, -r * 0.16), r * 0.78, Color(base.lightened(0.14).r, base.lightened(0.14).g, base.lightened(0.14).b, 0.55))
-		# Concentric wound-yarn highlight & groove texture
-		for ring in [0.85, 0.71, 0.57, 0.44]:
-			draw_arc(c, r * ring, -PI * 0.85, PI * 0.15, 22, base.lightened(0.24), 2.5, true)
-			draw_arc(c, r * ring, PI * 0.20, PI * 1.10, 20, base.darkened(0.18), 2.1, true)
-		# Cream stitched center label
-		draw_circle(c, r * 0.35, Color("#fff8ec"))
-		var lbl_pts := PackedVector2Array()
-		for i in range(20):
-			var a := TAU * float(i) / 20.0
-			lbl_pts.append(c + Vector2(cos(a), sin(a)) * (r * 0.29))
-		UIFactory.draw_dashed_yarn_loop(self, lbl_pts, base.darkened(0.22), 4.0, 3.5, 1.7, true)
-		if unlocked:
-			draw_circle(c + Vector2(0, 1.5), 6.2, Color(0.28, 0.19, 0.14, 0.22))
-			draw_circle(c, 6.0, Color("#5b3b2e"))
-			draw_circle(c + Vector2(-1.6, -1.6), 2.2, Color("#966f5d", 0.75))
+		var lbl := UIFactory.make_label(title_str, 15, UIFactory.COL_INK if unlocked else UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER, true, true)
+		lbl.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		lbl.offset_top = -36
+		lbl.offset_bottom = 0
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(lbl)
 
 
 # ------------------------------------------------------------------------------
@@ -1417,26 +1397,37 @@ class FeltMemoryCard extends Control:
 
 class _MemoryMatchHalo extends Control:
 	var _t: float = 0.0
+	var _halo: TextureRect
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_halo = TextureRect.new()
+		_halo.name = "MemoryMatchHaloCushion"
+		_halo.texture = UIFactory.load_tex("res://assets/felt/ui/active_cushion.png")
+		_halo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_halo.offset_left = -8
+		_halo.offset_right = 8
+		_halo.offset_top = -6
+		_halo.offset_bottom = 2
+		_halo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_halo.stretch_mode = TextureRect.STRETCH_SCALE
+		_halo.modulate = Color("#72df90", 0.72)
+		_halo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_halo)
+		resized.connect(_sync_pivot)
+		call_deferred("_sync_pivot")
+
+	func _sync_pivot() -> void:
+		if is_instance_valid(_halo):
+			_halo.pivot_offset = _halo.size * 0.5
 
 	func _process(delta: float) -> void:
-		if visible:
-			_t += delta
-			queue_redraw()
-
-	func _draw() -> void:
-		var w := size.x
-		var h := size.y - 8.0
-		if w <= 10.0 or h <= 10.0:
+		if not visible:
 			return
+		_t += delta
 		var pulse := 0.55 + 0.45 * sin(_t * 4.2)
-		var c := Vector2(w * 0.5, h * 0.5)
-		var rx := w * 0.54
-		var ry := h * 0.54
-		var pts_outer := PackedVector2Array()
-		var pts_inner := PackedVector2Array()
-		for i in range(28):
-			var a := TAU * float(i) / 28.0
-			pts_outer.append(c + Vector2(cos(a) * rx, sin(a) * ry))
-			pts_inner.append(c + Vector2(cos(a) * (rx * 0.88), sin(a) * (ry * 0.88)))
-		draw_colored_polygon(pts_outer, Color(0.45, 0.86, 0.54, 0.16 + 0.10 * pulse))
-		draw_colored_polygon(pts_inner, Color(1.0, 0.88, 0.38, 0.18 + 0.12 * pulse))
+		if is_instance_valid(_halo):
+			_halo.modulate = Color("#72df90", 0.52 + 0.32 * pulse)
+			var sc := 1.0 + 0.03 * pulse
+			_halo.pivot_offset = _halo.size * 0.5
+			_halo.scale = Vector2(sc, sc)

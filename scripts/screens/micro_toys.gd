@@ -19,9 +19,9 @@ const STAR_ITEMS := ["sun", "moon", "star", "rainbow", "cloud", "flower"]
 const DEFAULT_VEHICLES := ["car", "bus", "train", "rocket", "plane", "truck"]
 const PEEKBOX_ANIMALS := ["ani-panda", "ani-fox", "ani-owl", "ani-lion", "ani-frog", "ani-penguin", "ani-koala"]
 
-# Trigger once at midpoint after 5 questions in Daily Play / Find It (and every 5 correct answers in endless Practice!)
+# Trigger once at midpoint after 5 questions in Daily Play / Find It / Peek-a-Boo (and every 5 correct answers in endless Practice!)
 static func should_trigger_mid_break(mode: String, answered_count: int, total_questions: int) -> bool:
-	if mode in ["play", "find"]:
+	if mode in ["play", "find", "peekaboo"]:
 		return answered_count == 5 and answered_count < total_questions
 	if mode == "practice":
 		return answered_count > 0 and (answered_count % 5 == 0)
@@ -507,7 +507,27 @@ class MicroToyOverlay extends Control:
 			key_btn.custom_minimum_size = Vector2(key_w, kh)
 			key_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			key_btn.pivot_offset = Vector2(key_w * 0.5, kh * 0.5)
-			UIFactory.style_button(key_btn, key_cols[i], 20, key_cols[i].darkened(0.22), 18, 6, true)
+			key_btn.flat = true
+			key_btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+			key_btn.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+			key_btn.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
+			key_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+			key_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+			var bar_tex := UIFactory.load_tex("res://assets/felt/toys/xylo_bar.png")
+			if bar_tex != null:
+				var bar_tr := TextureRect.new()
+				bar_tr.name = "XyloBarPlush"
+				bar_tr.texture = bar_tex
+				bar_tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+				bar_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				bar_tr.stretch_mode = TextureRect.STRETCH_SCALE
+				bar_tr.modulate = key_cols[i].lerp(Color.WHITE, 0.14)
+				bar_tr.material = UIFactory.make_plush_item_mat()
+				bar_tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				key_btn.add_child(bar_tr)
+			else:
+				UIFactory.style_button(key_btn, key_cols[i], 20, key_cols[i].darkened(0.22), 18, 6, true)
 
 			var kv := VBoxContainer.new()
 			kv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -523,7 +543,7 @@ class MicroToyOverlay extends Control:
 			sc.add_child(star_ic)
 			kv.add_child(sc)
 
-			var nl := UIFactory.make_label(note_labels[i], 16 if area.x < 460.0 else 19, UIFactory.COL_INK)
+			var nl := UIFactory.make_label(note_labels[i], 16 if area.x < 460.0 else 19, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false, true)
 			nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			kv.add_child(nl)
 
@@ -751,6 +771,9 @@ class BubbleButton extends Button:
 	var charm_tex: Texture2D
 	var popped: bool = false
 	var _t: float = 0.0
+	var _charm_tr: TextureRect
+	var _bubble_tr: TextureRect
+	var _charm_base_y: float = 0.0
 
 	func _ready() -> void:
 		flat = true
@@ -761,31 +784,59 @@ class BubbleButton extends Button:
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		_t = randf() * TAU
 
-	func _process(delta: float) -> void:
-		_t += delta
-		queue_redraw()
+		if charm_tex != null:
+			_charm_tr = TextureRect.new()
+			_charm_tr.name = "BubbleCharmPlush"
+			_charm_tr.texture = charm_tex
+			_charm_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			_charm_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			_charm_tr.material = UIFactory.make_plush_item_mat()
+			_charm_tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(_charm_tr)
 
-	func _draw() -> void:
+		_bubble_tr = TextureRect.new()
+		_bubble_tr.name = "SoapBubbleOverlay"
+		_bubble_tr.texture = UIFactory.load_tex("res://assets/felt/toys/soap_bubble.png")
+		_bubble_tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_bubble_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_bubble_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_bubble_tr.modulate = Color.WHITE.lerp(bubble_color, 0.24)
+		_bubble_tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_bubble_tr)
+
+		resized.connect(_sync_layout)
+		call_deferred("_sync_layout")
+
+	func _sync_layout() -> void:
+		var w := size.x if size.x > 20.0 else custom_minimum_size.x
+		var h := size.y if size.y > 20.0 else custom_minimum_size.y
+		if is_instance_valid(_bubble_tr):
+			_bubble_tr.pivot_offset = Vector2(w * 0.5, h * 0.5)
+		if is_instance_valid(_charm_tr):
+			var c_dim := minf(w, h) * 0.52
+			_charm_tr.size = Vector2(c_dim, c_dim)
+			_charm_base_y = (h - c_dim) * 0.5
+			_charm_tr.position = Vector2((w - c_dim) * 0.5, _charm_base_y)
+
+	func _process(delta: float) -> void:
 		if popped:
 			return
-		var c := size * 0.5
-		var r := minf(size.x, size.y) * 0.44 * (1.0 + sin(_t * 3.8) * 0.035)
-		draw_circle(c + Vector2(0, 5.0), r * 0.96, Color(0.28, 0.19, 0.14, 0.12))
-		draw_circle(c, r, Color(bubble_color.r, bubble_color.g, bubble_color.b, 0.36))
-		# Studio needle-felted wool charm floating gently inside the soap bubble!
-		if charm_tex != null:
-			var cr := r * 0.56
-			var bob := sin(_t * 2.8) * 2.5
-			draw_texture_rect(charm_tex, Rect2(c.x - cr, c.y - cr + bob, cr * 2.0, cr * 2.0), false)
-		draw_arc(c, r, 0.0, TAU, 36, Color(bubble_color.lightened(0.25).r, bubble_color.lightened(0.25).g, bubble_color.lightened(0.25).b, 0.92), 4.5, true)
-		draw_arc(c, r * 0.87, 0.0, TAU, 30, Color(1.0, 1.0, 1.0, 0.62), 2.2, true)
-		draw_circle(c + Vector2(-r * 0.34, -r * 0.34), r * 0.21, Color(1.0, 1.0, 1.0, 0.82))
-		draw_circle(c + Vector2(-r * 0.14, -r * 0.54), r * 0.08, Color(1.0, 1.0, 1.0, 0.70))
+		_t += delta
+		var pulse := 1.0 + sin(_t * 3.8) * 0.035
+		if is_instance_valid(_bubble_tr):
+			_bubble_tr.scale = Vector2(pulse, pulse)
+		if is_instance_valid(_charm_tr):
+			_charm_tr.position.y = _charm_base_y + sin(_t * 2.8) * 2.5
 
 
 class WoolBalloonButton extends Button:
-	var balloon_color: Color = Color("#f78ca8")
+	var balloon_color: Color = Color("#f78ca8"):
+		set(v):
+			balloon_color = v
+			if is_instance_valid(_balloon_tr):
+				_balloon_tr.modulate = v.lerp(Color.WHITE, 0.16)
 	var _t: float = 0.0
+	var _balloon_tr: TextureRect
 
 	func _ready() -> void:
 		flat = true
@@ -794,44 +845,26 @@ class WoolBalloonButton extends Button:
 		add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
 		add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		material = FeltPuppets.get_plush_mat()
+
+		_balloon_tr = TextureRect.new()
+		_balloon_tr.name = "BalloonPlushTex"
+		_balloon_tr.texture = UIFactory.load_tex("res://assets/felt/toys/balloon_plush.png")
+		_balloon_tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_balloon_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_balloon_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_balloon_tr.modulate = balloon_color.lerp(Color.WHITE, 0.16)
+		_balloon_tr.material = UIFactory.make_plush_item_mat()
+		_balloon_tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_balloon_tr)
+
+		resized.connect(_sync_pivot)
+		call_deferred("_sync_pivot")
+
+	func _sync_pivot() -> void:
+		if is_instance_valid(_balloon_tr):
+			_balloon_tr.pivot_offset = Vector2(_balloon_tr.size.x * 0.5, _balloon_tr.size.y * 0.72)
 
 	func _process(delta: float) -> void:
 		_t += delta
-		queue_redraw()
-
-	func _draw() -> void:
-		var cx := size.x * 0.5
-		var cy := size.y * 0.42
-		var rx := size.x * 0.42
-		var ry := size.y * 0.38
-
-		var str_pts := PackedVector2Array()
-		for i in range(9):
-			var frac := float(i) / 8.0
-			var sx := cx + sin(frac * PI * 2.0 + _t * 3.0) * 7.0
-			var sy := cy + ry + 6.0 + frac * (size.y * 0.20)
-			str_pts.append(Vector2(sx, sy))
-		draw_polyline(str_pts, Color("#c99d6e"), 3.2, true)
-
-		var knot := PackedVector2Array([
-			Vector2(cx, cy + ry - 2.0),
-			Vector2(cx - 10.0, cy + ry + 11.0),
-			Vector2(cx + 10.0, cy + ry + 11.0),
-		])
-		draw_colored_polygon(knot, balloon_color.darkened(0.20))
-
-		var body_pts := PackedVector2Array()
-		var lip_pts := PackedVector2Array()
-		var stitch_pts := PackedVector2Array()
-		for i in range(36):
-			var a := TAU * float(i) / 36.0
-			var p := Vector2(cx + cos(a) * rx, cy + sin(a) * ry)
-			body_pts.append(p)
-			lip_pts.append(p + Vector2(0, 5.0))
-			stitch_pts.append(Vector2(cx + cos(a) * rx * 0.87, cy + sin(a) * ry * 0.87))
-		draw_colored_polygon(lip_pts, balloon_color.darkened(0.22))
-		draw_colored_polygon(body_pts, balloon_color)
-		UIFactory.draw_dashed_yarn_loop(self, stitch_pts, Color("#fff7ea", 0.80), 6.0, 4.5, 2.2, true)
-		draw_circle(Vector2(cx - rx * 0.30, cy - ry * 0.28), rx * 0.24, Color(1.0, 0.99, 0.96, 0.52))
-		draw_circle(Vector2(cx - rx * 0.34, cy - ry * 0.32), rx * 0.11, Color(1.0, 1.0, 1.0, 0.72))
+		if is_instance_valid(_balloon_tr):
+			_balloon_tr.rotation_degrees = sin(_t * 2.4) * 3.5

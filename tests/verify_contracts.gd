@@ -65,6 +65,7 @@ func _run_all() -> void:
 	await _test_r6_flagship_polish_invariants(game_data, game_state)
 	await _test_r7_micro_toys_and_buddy_magic(game_data, game_state)
 	await _test_r8_wardrobe_gacha_and_growing_meadow(game_data, game_state)
+	await _test_r9_feature5_and_plush_audit(game_data, game_state)
 
 	# Restore GameState & save file cleanly
 	game_state.apply_dict(state_snapshot)
@@ -1326,3 +1327,552 @@ func _test_r8_wardrobe_gacha_and_growing_meadow(game_data: Node, game_state: Nod
 	main.queue_free()
 	await process_frame
 	await process_frame
+
+# ------------------------------------------------------------------------------
+# R9: Feature #5 (Magic Flashlight & Wool-Felt Peek-a-Boo) + Wool-Plush Audit
+# ------------------------------------------------------------------------------
+func _test_r9_feature5_and_plush_audit(game_data: Node, game_state: Node) -> void:
+	print("[R9] Checking Feature #5 (Magic Flashlight & Peek-a-Boo), TRAD_TO_SIMP, Font Glyphs & 33 Wool-Plush Assets...")
+
+	# 1. TRAD_TO_SIMP uniqueness (source scan), non-empty values & Feature #5 Simplified Chinese conversions
+	var gd_f := FileAccess.open("res://scripts/game_data.gd", FileAccess.READ)
+	if _check(gd_f != null, "Unable to read res://scripts/game_data.gd for TRAD_TO_SIMP duplicate check"):
+		var gd_src := gd_f.get_as_text()
+		gd_f.close()
+		var dict_start := gd_src.find("const TRAD_TO_SIMP :=")
+		var dict_end := gd_src.find("\n}", dict_start)
+		if _check(dict_start >= 0 and dict_end > dict_start, "Could not locate TRAD_TO_SIMP block in game_data.gd"):
+			var block := gd_src.substr(dict_start, dict_end - dict_start)
+			var key_re := RegEx.new()
+			key_re.compile("\"([^\"]+)\":\\s*\"([^\"]*)\"")
+			var seen_src_keys := {}
+			for m in key_re.search_all(block):
+				var tk := m.get_string(1)
+				var tv := m.get_string(2)
+				_check(not seen_src_keys.has(tk), "Duplicate key in TRAD_TO_SIMP source: '%s'" % tk)
+				seen_src_keys[tk] = true
+				_check(tv != "", "Empty value in TRAD_TO_SIMP for key '%s'" % tk)
+	var t2s: Dictionary = game_data.TRAD_TO_SIMP
+	for k in t2s:
+		_check(str(k) != "" and str(t2s[k]) != "", "TRAD_TO_SIMP empty key or value: %s" % str(k))
+
+	var simp_cases := [
+		["魔法手電筒找東西", "魔法手电筒找东西"],
+		["毛氈躲貓貓猜猜看", "毛毡躲猫猫猜猜看"],
+		["拖動手電筒照一照", "拖动手电筒照一照"],
+		["玩遊戲", "玩游戏"],
+		["熱鬧草地", "热闹草地"],
+		["窗簾掀開", "窗帘掀开"],
+		["誰躲在後面呢？", "谁躲在后面呢？"],
+	]
+	for sc in simp_cases:
+		var got: String = game_data.fmt_zh(sc[0], "simp")
+		_check(got == sc[1], "TRAD_TO_SIMP mismatch for '%s': expected '%s', got '%s'" % [sc[0], sc[1], got])
+
+	# 2. Font Glyph Coverage for Feature #5 key characters + all UI_STRINGS (ZH + EN)
+	var font_res := load("res://assets/fonts/jf-openhuninn-2.1.ttf") as FontFile
+	if _check(font_res != null, "Failed to load jf-openhuninn-2.1.ttf for R9"):
+		var probe_chars := "魔法筒猜簾帘掀"
+		for i in range(probe_chars.length()):
+			var ch := probe_chars.substr(i, 1)
+			_check(font_res.has_char(probe_chars.unicode_at(i)), "Subset font missing Feature #5 glyph '%s'" % ch)
+		var missing_ui: Array[String] = []
+		var seen_cp := {}
+		for k in game_data.UI_STRINGS:
+			var ui_txt := str(game_data.UI_STRINGS[k].get("zh", "")) + str(game_data.UI_STRINGS[k].get("en", ""))
+			for i in range(ui_txt.length()):
+				var cp := ui_txt.unicode_at(i)
+				if cp <= 0x20 or seen_cp.has(cp):
+					continue
+				seen_cp[cp] = true
+				if not font_res.has_char(cp):
+					missing_ui.append(ui_txt.substr(i, 1))
+		_check(missing_ui.is_empty(), "Subset font missing %d UI_STRINGS glyphs: %s" % [missing_ui.size(), "".join(missing_ui.slice(0, 20))])
+
+	# 3. Feature #5 Module & Cover Mapping Contracts
+	var fp_script := load("res://scripts/screens/flashlight_peekaboo.gd") as GDScript
+	var micro_toys := load("res://scripts/screens/micro_toys.gd") as GDScript
+	_check(fp_script != null, "Missing or broken module: res://scripts/screens/flashlight_peekaboo.gd")
+	_check(ResourceLoader.exists("res://shaders/flashlight_beam.gdshader"), "Missing res://shaders/flashlight_beam.gdshader")
+	if fp_script == null:
+		return
+
+	var fp_consts := fp_script.get_script_constant_map()
+	var room_styles: Dictionary = fp_consts.get("ROOM_COVER_STYLE", {})
+	for sc in game_data.FIND_SCENES:
+		var sid := str(sc["id"])
+		_check(room_styles.has(sid), "FlashlightPeekaboo.ROOM_COVER_STYLE missing scene '%s'" % sid)
+		var st := str(fp_script.call("cover_style_for_room", sid))
+		_check(st in ["curtain", "bush", "blanket", "tent"], "Invalid cover style '%s' for room '%s'" % [st, sid])
+
+	_check(int(fp_script.call("peek_count_for_level", 1)) == 2, "peek_count_for_level(1) must be 2")
+	_check(int(fp_script.call("peek_count_for_level", 2)) == 3, "peek_count_for_level(2) must be 3")
+	_check(int(fp_script.call("peek_count_for_level", 3)) == 4, "peek_count_for_level(3) must be 4")
+	if micro_toys != null:
+		_check(bool(micro_toys.call("should_trigger_mid_break", "peekaboo", 5, 10)), "MicroToys.should_trigger_mid_break('peekaboo', 5, 10) must be true")
+		_check(not bool(micro_toys.call("should_trigger_mid_break", "peekaboo", 3, 10)), "MicroToys.should_trigger_mid_break('peekaboo', 3, 10) must be false")
+
+	# 4. Wool-Plush Visual Asset Audit (all 33 new PNGs exist & load as valid Texture2D)
+	var new_plush_assets := [
+		"res://assets/felt/covers/blanket.png",
+		"res://assets/felt/covers/bush.png",
+		"res://assets/felt/covers/curtain.png",
+		"res://assets/felt/covers/flashlight.png",
+		"res://assets/felt/covers/tent.png",
+		"res://assets/felt/toys/balloon_plush.png",
+		"res://assets/felt/toys/heart_puff.png",
+		"res://assets/felt/toys/record_player_deck.png",
+		"res://assets/felt/toys/soap_bubble.png",
+		"res://assets/felt/toys/tonearm.png",
+		"res://assets/felt/toys/xylo_bar.png",
+		"res://assets/felt/toys/yarn_ball.png",
+		"res://assets/felt/toys/yarn_disc.png",
+		"res://assets/felt/shapes/circle.png",
+		"res://assets/felt/shapes/diamond.png",
+		"res://assets/felt/shapes/heart.png",
+		"res://assets/felt/shapes/oval.png",
+		"res://assets/felt/shapes/rectangle.png",
+		"res://assets/felt/shapes/square.png",
+		"res://assets/felt/shapes/star.png",
+		"res://assets/felt/shapes/triangle.png",
+		"res://assets/felt/ui/active_cushion.png",
+		"res://assets/felt/ui/arrow.png",
+		"res://assets/felt/ui/back.png",
+		"res://assets/felt/ui/clock_face.png",
+		"res://assets/felt/ui/close.png",
+		"res://assets/felt/ui/corner_patch_mint.png",
+		"res://assets/felt/ui/corner_patch_pink.png",
+		"res://assets/felt/ui/play.png",
+		"res://assets/felt/ui/seat_mat.png",
+		"res://assets/felt/ui/stop.png",
+		"res://assets/felt/landmarks/gacha_capsule.png",
+		"res://assets/felt/landmarks/gacha_machine.png",
+	]
+	_check(new_plush_assets.size() == 33, "Expected 33 audited wool-plush PNG paths")
+	for p in new_plush_assets:
+		_check(FileAccess.file_exists(p) or ResourceLoader.exists(p), "Wool-plush PNG missing: %s" % p)
+		var tex: Texture2D = _ui_factory.call("load_tex", p) as Texture2D
+		_check(tex != null and tex.get_width() > 0 and tex.get_height() > 0, "Failed to load valid Texture2D: %s" % p)
+
+	# 5. Live Widget Plush Texture Instantiation Checks
+	var widget_host := Control.new()
+	widget_host.size = Vector2(1024, 768)
+	root.add_child(widget_host)
+
+	# CoverArt (all 4 cover styles)
+	var cover_art_cls: GDScript = fp_consts.get("CoverArt", null) as GDScript
+	if _check(cover_art_cls != null, "FlashlightPeekaboo.CoverArt missing"):
+		for cstyle in ["curtain", "bush", "blanket", "tent"]:
+			var ca := cover_art_cls.new() as Control
+			ca.set("cover_style", cstyle)
+			ca.size = Vector2(160, 160)
+			widget_host.add_child(ca)
+			await process_frame
+			_check(_has_tex_rect_path(ca, "res://assets/felt/covers/%s.png" % cstyle),
+				"CoverArt('%s') missing plush TextureRect for covers/%s.png" % [cstyle, cstyle])
+			ca.queue_free()
+
+	# FeltHideCover: play_wrong_peek + play_reveal_open
+	var fhc_cls: GDScript = fp_consts.get("FeltHideCover", null) as GDScript
+	if _check(fhc_cls != null, "FlashlightPeekaboo.FeltHideCover missing"):
+		var fhc := fhc_cls.new() as Control
+		fhc.call("setup", game_data.get_item("apple"), "curtain", 0, 1, Vector2(180, 198))
+		widget_host.add_child(fhc)
+		await process_frame
+		_check(_has_tex_rect_path(fhc, "res://assets/felt/covers/curtain.png"), "FeltHideCover missing CoverArt curtain.png")
+		fhc.call("play_wrong_peek")
+		_check(bool(fhc.get("is_busy")) and not bool(fhc.get("is_revealed")), "FeltHideCover.play_wrong_peek() should set is_busy=true without revealing")
+		await create_timer(1.0).timeout
+		_check(not bool(fhc.get("is_busy")), "FeltHideCover.play_wrong_peek() must clear is_busy after recovery")
+		fhc.call("play_reveal_open")
+		_check(bool(fhc.get("is_revealed")), "FeltHideCover.play_reveal_open() must set is_revealed=true")
+		fhc.queue_free()
+
+	# FeltGachaMachine
+	var wg_script := load("res://scripts/screens/wardrobe_gacha.gd") as GDScript
+	var gacha_cls: GDScript = wg_script.get_script_constant_map().get("FeltGachaMachine", null) as GDScript if wg_script else null
+	if _check(gacha_cls != null, "WardrobeGacha.FeltGachaMachine missing"):
+		var gm := gacha_cls.new() as Control
+		widget_host.add_child(gm)
+		await process_frame
+		_check(_has_tex_rect_path(gm, "res://assets/felt/landmarks/gacha_machine.png"), "FeltGachaMachine missing gacha_machine.png")
+		_check(_has_tex_rect_path(gm, "res://assets/felt/landmarks/gacha_capsule.png"), "FeltGachaMachine missing gacha_capsule.png")
+		gm.queue_free()
+
+	# WoolBalloonButton & BubbleButton
+	if micro_toys != null:
+		var mt_consts := micro_toys.get_script_constant_map()
+		var wbb_cls: GDScript = mt_consts.get("WoolBalloonButton", null) as GDScript
+		var bb_cls: GDScript = mt_consts.get("BubbleButton", null) as GDScript
+		if _check(wbb_cls != null, "MicroToys.WoolBalloonButton missing"):
+			var wbb := wbb_cls.new() as Control
+			wbb.size = Vector2(130, 150)
+			widget_host.add_child(wbb)
+			await process_frame
+			_check(_has_tex_rect_path(wbb, "res://assets/felt/toys/balloon_plush.png"), "WoolBalloonButton missing balloon_plush.png")
+			wbb.queue_free()
+		if _check(bb_cls != null, "MicroToys.BubbleButton missing"):
+			var bb := bb_cls.new() as Control
+			bb.size = Vector2(100, 100)
+			widget_host.add_child(bb)
+			await process_frame
+			_check(_has_tex_rect_path(bb, "res://assets/felt/toys/soap_bubble.png"), "BubbleButton missing soap_bubble.png")
+			bb.queue_free()
+
+	# FeltRecordPlayer, YarnDiscButton & ToySpotlightMat
+	var tw_consts := _toy_widgets.get_script_constant_map()
+	var frp_cls: GDScript = tw_consts.get("FeltRecordPlayer", null) as GDScript
+	var ydb_cls: GDScript = tw_consts.get("YarnDiscButton", null) as GDScript
+	var tsm_cls: GDScript = tw_consts.get("ToySpotlightMat", null) as GDScript
+	if _check(frp_cls != null, "ToyWidgets.FeltRecordPlayer missing"):
+		var frp := frp_cls.new() as Control
+		frp.custom_minimum_size = Vector2(360, 206)
+		widget_host.add_child(frp)
+		await process_frame
+		_check(_has_tex_rect_path(frp, "res://assets/felt/toys/record_player_deck.png"), "FeltRecordPlayer missing record_player_deck.png")
+		_check(_has_tex_rect_path(frp, "res://assets/felt/toys/yarn_disc.png"), "FeltRecordPlayer missing yarn_disc.png")
+		_check(_has_tex_rect_path(frp, "res://assets/felt/toys/tonearm.png"), "FeltRecordPlayer missing tonearm.png")
+		frp.queue_free()
+	if _check(ydb_cls != null, "ToyWidgets.YarnDiscButton missing"):
+		var ydb := ydb_cls.new() as Control
+		widget_host.add_child(ydb)
+		await process_frame
+		_check(_has_tex_rect_path(ydb, "res://assets/felt/toys/yarn_disc.png"), "YarnDiscButton missing yarn_disc.png")
+		ydb.queue_free()
+	if _check(tsm_cls != null, "ToyWidgets.ToySpotlightMat missing"):
+		var tsm := tsm_cls.new() as Control
+		widget_host.add_child(tsm)
+		await process_frame
+		_check(_has_tex_rect_path(tsm, "res://assets/felt/ui/active_cushion.png"), "ToySpotlightMat missing active_cushion.png")
+		tsm.queue_free()
+
+	# ActiveBuddyRing, FeltSeatMat, ForegroundFeltFrame, WoolYarnBallProp, HeartWaterRing, QuietBookCanvasFrame
+	var hub_script := load("res://scripts/screens/village_hub_screen.gd") as GDScript
+	var play_script := load("res://scripts/screens/play_session_screen.gd") as GDScript
+	var bm_script := load("res://scripts/screens/buddy_magic.gd") as GDScript
+	var rw_script := load("res://scripts/screens/rewards_and_settings_screen.gd") as GDScript
+	var abr_cls: GDScript = hub_script.get_script_constant_map().get("ActiveBuddyRing", null) as GDScript if hub_script else null
+	var fsm_cls: GDScript = play_script.get_script_constant_map().get("FeltSeatMat", null) as GDScript if play_script else null
+	var fff_cls: GDScript = _felt_stage.get_script_constant_map().get("ForegroundFeltFrame", null) as GDScript
+	var wyb_cls: GDScript = bm_script.get_script_constant_map().get("WoolYarnBallProp", null) as GDScript if bm_script else null
+	var hwr_cls: GDScript = bm_script.get_script_constant_map().get("HeartWaterRing", null) as GDScript if bm_script else null
+	var qcf_cls: GDScript = rw_script.get_script_constant_map().get("QuietBookCanvasFrame", null) as GDScript if rw_script else null
+
+	for cls_pair in [
+		[abr_cls, "ActiveBuddyRing", ["res://assets/felt/ui/active_cushion.png"]],
+		[fsm_cls, "FeltSeatMat", ["res://assets/felt/ui/seat_mat.png"]],
+		[fff_cls, "ForegroundFeltFrame", ["res://assets/felt/ui/corner_patch_mint.png", "res://assets/felt/items/flower.png"]],
+		[wyb_cls, "WoolYarnBallProp", ["res://assets/felt/toys/yarn_ball.png"]],
+		[hwr_cls, "HeartWaterRing", ["res://assets/felt/toys/heart_puff.png"]],
+		[qcf_cls, "QuietBookCanvasFrame", ["res://assets/felt/ui/corner_patch_pink.png", "res://assets/felt/ui/corner_patch_mint.png"]],
+	]:
+		var cls_ref: GDScript = cls_pair[0]
+		var cname: String = cls_pair[1]
+		var req_paths: Array = cls_pair[2]
+		if _check(cls_ref != null, "Missing widget class %s" % cname):
+			var inst := cls_ref.new() as Control
+			inst.size = Vector2(200, 200)
+			widget_host.add_child(inst)
+			await process_frame
+			for rp in req_paths:
+				_check(_has_tex_rect_path(inst, str(rp)), "%s missing plush TextureRect '%s'" % [cname, str(rp)])
+			inst.queue_free()
+
+	# All 8 shapes via UIFactory.make_item_visual, ClockCanvas, and make_felt_symbol_icon
+	for sh_id in ["shape-circle", "shape-square", "shape-triangle", "shape-rectangle", "shape-star", "shape-heart", "shape-oval", "shape-diamond"]:
+		var sh_item: Dictionary = game_data.get_item(sh_id)
+		var sh_vis: Control = _ui_factory.call("make_item_visual", sh_item, 96) as Control
+		var exp_sh := "res://assets/felt/shapes/%s.png" % str(sh_item.get("shape", ""))
+		_check(sh_vis is TextureRect and (sh_vis as TextureRect).texture != null and (sh_vis as TextureRect).texture.resource_path == exp_sh,
+			"make_item_visual('%s') must return plush TextureRect '%s'" % [sh_id, exp_sh])
+		if is_instance_valid(sh_vis):
+			sh_vis.free()
+
+	var clk_cls: GDScript = _ui_factory.get_script_constant_map().get("ClockCanvas", null) as GDScript
+	if _check(clk_cls != null, "UIFactory.ClockCanvas missing"):
+		var clk := clk_cls.new() as Control
+		clk.size = Vector2(124, 124)
+		widget_host.add_child(clk)
+		await process_frame
+		_check(_has_tex_rect_path(clk, "res://assets/felt/ui/clock_face.png"), "ClockCanvas missing ui/clock_face.png")
+		clk.queue_free()
+
+	for sym_k in ["close", "back", "play", "stop", "arrow"]:
+		var sym_ctrl: Control = _ui_factory.call("make_felt_symbol_icon", sym_k, 28) as Control
+		var exp_sym := "res://assets/felt/ui/%s.png" % sym_k
+		_check(sym_ctrl is TextureRect and (sym_ctrl as TextureRect).texture != null and (sym_ctrl as TextureRect).texture.resource_path == exp_sym,
+			"make_felt_symbol_icon('%s') must return plush TextureRect '%s'" % [sym_k, exp_sym])
+		if is_instance_valid(sym_ctrl):
+			sym_ctrl.free()
+
+	widget_host.queue_free()
+	await process_frame
+
+	# 6. Live Main Scene: Room Playboard Sub-Modes (4 viewports + real pointer click), MagicFlashlightOverlay, Peek-a-Boo Layout & Xylophone
+	var main_scene := load("res://scenes/main.tscn") as PackedScene
+	if not _check(main_scene != null, "Failed to load main.tscn for R9"):
+		return
+	var main := main_scene.instantiate() as Control
+	root.size = Vector2i(1024, 768)
+	root.add_child(main)
+	await process_frame
+	await process_frame
+
+	# 6a. Room Playboard sub-mode buttons across 4 viewports (zero clipping / zero overlap) + real pointer click selection
+	for prof in ["desktop", "ipad_land", "ipad_port", "phone_port"]:
+		game_state.set_lang("both")
+		game_state.mode = "find"
+		game_state.find_flashlight = false
+		main.show_screen("title", false)
+		main.call("apply_test_profile", prof)
+		await process_frame
+		main.call("_open_toy_playboard", "room", Vector2(-1, -1), false)
+		await process_frame
+		await process_frame
+
+		var vp: Vector2 = main.get_viewport_rect().size
+		var sub_btns: Array[Button] = []
+		for sname in ["SubMode_day", "SubMode_flashlight", "SubMode_peekaboo"]:
+			var sb := main.find_child(sname, true, false) as Button
+			if _check(is_instance_valid(sb), "[%s] Room Playboard missing %s" % [prof, sname]):
+				var r := sb.get_global_rect()
+				_check(r.size.x >= 60.0 and r.size.y >= 36.0, "[%s] %s collapsed (%s)" % [prof, sname, str(r)])
+				_check(r.position.x >= -1.0 and r.end.x <= vp.x + 1.5 and r.position.y >= -1.0 and r.end.y <= vp.y + 1.5,
+					"[%s] %s clips viewport (%s vs %s)" % [prof, sname, str(r), str(vp)])
+				sub_btns.append(sb)
+		for i in range(sub_btns.size()):
+			for j in range(i + 1, sub_btns.size()):
+				_check(not sub_btns[i].get_global_rect().intersects(sub_btns[j].get_global_rect()),
+					"[%s] SubMode buttons overlap: %s vs %s" % [prof, sub_btns[i].name, sub_btns[j].name])
+
+		if prof == "desktop" and sub_btns.size() == 3:
+			# Real pointer clicks on SubMode_flashlight -> SubMode_peekaboo -> SubMode_day
+			for click_spec in [
+				["SubMode_flashlight", "find", true],
+				["SubMode_peekaboo", "peekaboo", false],
+				["SubMode_day", "find", false],
+			]:
+				var btn := main.find_child(str(click_spec[0]), true, false) as Button
+				if _check(is_instance_valid(btn), "Missing %s before click" % str(click_spec[0])):
+					_push_click(btn.get_global_rect().get_center())
+					await process_frame
+					await process_frame
+					_check(game_state.mode == str(click_spec[1]) and game_state.find_flashlight == bool(click_spec[2]),
+						"Clicking %s expected mode=%s find_flashlight=%s, got mode=%s find_flashlight=%s" % [str(click_spec[0]), str(click_spec[1]), str(click_spec[2]), game_state.mode, str(game_state.find_flashlight)])
+		main.call("_close_modal")
+
+	# 6b. MagicFlashlightOverlay live behavior & input gating
+	game_state.set_lang("zh")
+	game_state.mode = "find"
+	game_state.find_flashlight = true
+	game_state.scene_id = "home"
+	game_state.level = 1
+	main.call("apply_test_profile", "desktop")
+	main.call("_begin_session", Vector2(-1, -1), false)
+	await process_frame
+	await process_frame
+	var play_mod: Variant = main.get("_play_screen")
+	var fl_ov := play_mod.get("_flashlight_overlay") as Control
+	if _check(is_instance_valid(fl_ov), "Flashlight Find-It session must instantiate MagicFlashlightOverlay"):
+		var fl_badge := main.find_child("FlashlightModeBadge", true, false) as TextureRect
+		_check(is_instance_valid(fl_badge) and _has_tex_rect_path(fl_badge, "res://assets/felt/covers/flashlight.png"),
+			"Flashlight Find-It session missing FlashlightModeBadge with covers/flashlight.png")
+		var spotted := [false]
+		fl_ov.connect("target_spotted", func(): spotted[0] = true)
+		var target_local := Vector2(300.0, 260.0)
+		fl_ov.call("reset_for_new_round", target_local)
+		fl_ov.call("set_beam_global", fl_ov.global_position + target_local, true)
+		_check(spotted[0], "MagicFlashlightOverlay.set_beam_global on target must emit target_spotted")
+		fl_ov.call("set_hint_target", target_local, true)
+		var fl_mat := fl_ov.get("_mat") as ShaderMaterial
+		_check(fl_mat != null and float(fl_mat.get_shader_parameter("hint_strength")) > 0.5,
+			"MagicFlashlightOverlay.set_hint_target(true) must set hint_strength shader param")
+		fl_ov.call("flash_lights_on")
+		await create_timer(0.32).timeout
+		_check(float(fl_ov.get("_reveal_flash")) > 0.8, "MagicFlashlightOverlay.flash_lights_on() must animate _reveal_flash to ~1.0")
+		# Input gating when blocked via modal or _locked
+		play_mod.set("_locked", true)
+		_check(not bool(fl_ov.call("_is_interaction_allowed")), "MagicFlashlightOverlay must block input when play session is locked")
+		var beam_before: Vector2 = fl_ov.get("_target_local_pos")
+		var ev_mv := InputEventMouseMotion.new()
+		ev_mv.position = Vector2(50.0, 50.0)
+		fl_ov.call("_input", ev_mv)
+		_check(fl_ov.get("_target_local_pos") == beam_before, "Blocked MagicFlashlightOverlay must ignore _input pointer events")
+		play_mod.set("_locked", false)
+
+	# 6c. Peek-a-Boo 4-viewport zero-overlap layout audit (covers vs find_buddy & cover vs cover)
+	game_state.find_flashlight = false
+	game_state.mode = "peekaboo"
+	game_state.scene_id = "kitchen"
+	game_state.level = 3 # 4 covers (worst-case density)
+	main.call("_begin_session", Vector2(-1, -1), false)
+	await process_frame
+	for prof in ["desktop", "ipad_land", "ipad_port", "phone_port"]:
+		main.call("apply_test_profile", prof)
+		await process_frame
+		await process_frame
+		await process_frame
+
+		var vp: Vector2 = main.get_viewport_rect().size
+		var find_buddy := main.get("_play_buddy") as Control
+		var covers := _find_nodes_by_prefix(main, "PeekCover_")
+		_check(covers.size() == 4, "[%s] Peek-a-Boo level 3 expected 4 PeekCover_* nodes, got %d" % [prof, covers.size()])
+		if is_instance_valid(find_buddy):
+			var b_rect := find_buddy.get_global_rect()
+			for cv in covers:
+				var cr := cv.get_global_rect()
+				_check(not b_rect.intersects(cr), "[%s] %s overlaps find_buddy (%s vs %s)" % [prof, cv.name, str(cr), str(b_rect)])
+				_check(cr.position.x >= -1.0 and cr.end.x <= vp.x + 1.5 and cr.position.y >= -1.0 and cr.end.y <= vp.y + 1.5,
+					"[%s] %s clips viewport (%s vs %s)" % [prof, cv.name, str(cr), str(vp)])
+		for i in range(covers.size()):
+			for j in range(i + 1, covers.size()):
+				_check(not covers[i].get_global_rect().intersects(covers[j].get_global_rect()),
+					"[%s] PeekCovers overlap: %s vs %s" % [prof, covers[i].name, covers[j].name])
+
+	# 6d. Xylophone micro-toy uses toys/xylo_bar.png on every XyloKey
+	game_state.mode = "play"
+	main.call("apply_test_profile", "desktop")
+	main.call("_begin_session", Vector2(-1, -1), false)
+	await process_frame
+	await process_frame
+	play_mod = main.get("_play_screen")
+	var xylo_ov: Control = play_mod.call("launch_micro_toy", "xylophone", "car", func(): pass) as Control
+	await process_frame
+	if _check(is_instance_valid(xylo_ov), "Failed to launch xylophone micro-toy"):
+		var xkeys := _find_nodes_by_prefix(xylo_ov, "XyloKey_")
+		_check(xkeys.size() == 5, "Expected 5 XyloKey_* buttons, got %d" % xkeys.size())
+		for xk in xkeys:
+			_check(_has_tex_rect_path(xk, "res://assets/felt/toys/xylo_bar.png"), "%s missing xylo_bar.png plush TextureRect" % xk.name)
+		xylo_ov.call("dismiss")
+		await process_frame
+
+	# 6e. Q2+ Node-Name Collision Regression (build_find_round -> build_find_round, build_peekaboo_round -> build_peekaboo_round)
+	game_state.set_lang("zh")
+	game_state.mode = "find"
+	game_state.find_flashlight = true
+	game_state.scene_id = "home"
+	game_state.level = 3 # All 8 props -> consecutive rounds guaranteed to share item IDs
+	main.call("apply_test_profile", "desktop")
+	main.call("_begin_session", Vector2(-1, -1), false)
+	await process_frame
+	await process_frame
+	play_mod = main.get("_play_screen")
+	# Advance to Q2+ immediately on the same stage without waiting a frame between rounds
+	play_mod.call("build_find_round")
+	await process_frame
+	var f_stage := play_mod.get("_play_find_stage") as Control
+	var f_round: Dictionary = play_mod.get("_current_round")
+	var f_corr_id := str(f_round.get("correct_id", ""))
+	if _check(is_instance_valid(f_stage) and f_corr_id != "", "Q2+ Find round missing stage or correct_id"):
+		var right_prop := f_stage.get_node_or_null("Prop_" + f_corr_id) as Control
+		_check(is_instance_valid(right_prop), "Q2+ build_find_round renamed Prop_%s (node-name collision regression)" % f_corr_id)
+		var wrong_prop: Control = null
+		for pnode in _find_nodes_by_prefix(f_stage, "Prop_"):
+			if pnode.name != ("Prop_" + f_corr_id):
+				wrong_prop = pnode
+				break
+		if _check(is_instance_valid(wrong_prop), "Q2+ Find round missing wrong Prop_* node"):
+			play_mod.call("_handle_play_wrong", wrong_prop, wrong_prop.name.trim_prefix("Prop_"), true)
+			play_mod.call("_handle_play_wrong", wrong_prop, wrong_prop.name.trim_prefix("Prop_"), true)
+			var fl_ov2 := play_mod.get("_flashlight_overlay") as Control
+			var fl_mat2 := fl_ov2.get("_mat") as ShaderMaterial if is_instance_valid(fl_ov2) else null
+			_check(fl_mat2 != null and float(fl_mat2.get_shader_parameter("hint_strength")) > 0.0,
+				"Q2+ Find-Flashlight _handle_play_wrong (2 misses) must set hint_strength > 0.0")
+
+	game_state.find_flashlight = false
+	game_state.mode = "peekaboo"
+	game_state.scene_id = "kitchen"
+	game_state.level = 3
+	main.call("_begin_session", Vector2(-1, -1), false)
+	await process_frame
+	await process_frame
+	play_mod = main.get("_play_screen")
+	play_mod.call("build_peekaboo_round")
+	await process_frame
+	var p_stage := play_mod.get("_play_find_stage") as Control
+	var p_round: Dictionary = play_mod.get("_current_round")
+	var p_corr_id := str(p_round.get("correct_id", ""))
+	if _check(is_instance_valid(p_stage) and p_corr_id != "", "Q2+ Peek-a-Boo round missing stage or correct_id"):
+		var right_cov := p_stage.get_node_or_null("PeekCover_" + p_corr_id) as Control
+		_check(is_instance_valid(right_cov), "Q2+ build_peekaboo_round renamed PeekCover_%s (node-name collision regression)" % p_corr_id)
+		var wrong_cov: Control = null
+		for cnode in _find_nodes_by_prefix(p_stage, "PeekCover_"):
+			if cnode.name != ("PeekCover_" + p_corr_id):
+				wrong_cov = cnode
+				break
+		if _check(is_instance_valid(wrong_cov) and is_instance_valid(right_cov), "Q2+ Peek-a-Boo round missing wrong PeekCover_* node"):
+			play_mod.call("_handle_play_wrong", wrong_cov, wrong_cov.name.trim_prefix("PeekCover_"), true)
+			var r_tw := right_cov.get("_rustle_tween") as Tween
+			_check(r_tw != null and r_tw.is_valid(), "Q2+ Peek-a-Boo _handle_play_wrong must start rustle tween on PeekCover_%s" % p_corr_id)
+
+	# 6f. Rapid Overlapping show_floating_badge() Regression (clean tween completion, zero freed-lambda errors)
+	var stage_ref := main.get("_stage") as Control
+	if _check(is_instance_valid(stage_ref), "Main missing _stage for floating badge regression"):
+		for bi in range(5):
+			stage_ref.call("show_floating_badge", Vector2(400.0, 200.0), "Badge %d" % bi)
+		await create_timer(0.28).timeout
+		var badge_layer := stage_ref.call("get_badge_layer") as Control
+		_check(is_instance_valid(badge_layer) and badge_layer.get_child_count() <= 1,
+			"Overlapping show_floating_badge() should fade & free superseded badges cleanly (got %d children)" % (badge_layer.get_child_count() if is_instance_valid(badge_layer) else -1))
+
+	# 6g. CelebrateActionBar Bounds Regression across 4 viewports with lang="both" (zero right-edge clipping)
+	game_state.set_lang("both")
+	game_state.mode = "play"
+	game_state.last_reward = {"type": "accessory", "item": game_data.get_accessory("acc_star")}
+	for prof in ["desktop", "ipad_land", "ipad_port", "phone_port"]:
+		main.show_screen("celebrate", false)
+		main.call("apply_test_profile", prof)
+		await process_frame
+		await process_frame
+		var vp_sz: Vector2 = main.get_viewport_rect().size
+		var bar := main.find_child("CelebrateActionBar", true, false) as Control
+		if _check(is_instance_valid(bar), "[%s] Celebrate screen missing CelebrateActionBar" % prof):
+			var bar_btns: Array = []
+			for ch in bar.get_children():
+				if ch is Button:
+					bar_btns.append(ch)
+			_check(bar_btns.size() == 4, "[%s] CelebrateActionBar expected 4 buttons, got %d" % [prof, bar_btns.size()])
+			for bb in bar_btns:
+				var b_rect: Rect2 = (bb as Control).get_global_rect()
+				_check(b_rect.position.x >= -1.0 and b_rect.end.x <= vp_sz.x + 1.5 and b_rect.end.y <= vp_sz.y + 1.5,
+					"[%s] CelebrateActionBar button '%s' clips viewport (%s vs %s)" % [prof, (bb as Button).text, str(b_rect), str(vp_sz)])
+	game_state.last_reward = {}
+
+	# Restore clean defaults for snapshot
+	game_state.find_flashlight = false
+	game_state.mode = "play"
+	main.queue_free()
+	await process_frame
+	await process_frame
+
+func _has_tex_rect_path(n: Node, expected_path: String) -> bool:
+	if n is TextureRect:
+		var t: Texture2D = (n as TextureRect).texture
+		if t != null and t.resource_path == expected_path:
+			return true
+	for ch in n.get_children():
+		if _has_tex_rect_path(ch, expected_path):
+			return true
+	return false
+
+func _find_nodes_by_prefix(n: Node, prefix: String) -> Array[Control]:
+	var out: Array[Control] = []
+	if n is Control and String(n.name).begins_with(prefix):
+		out.append(n as Control)
+	for ch in n.get_children():
+		out.append_array(_find_nodes_by_prefix(ch, prefix))
+	return out
+
+func _push_click(pt: Vector2) -> void:
+	var ev_d := InputEventMouseButton.new()
+	ev_d.button_index = MOUSE_BUTTON_LEFT
+	ev_d.pressed = true
+	ev_d.position = pt
+	ev_d.global_position = pt
+	root.push_input(ev_d)
+	var ev_u := InputEventMouseButton.new()
+	ev_u.button_index = MOUSE_BUTTON_LEFT
+	ev_u.pressed = false
+	ev_u.position = pt
+	ev_u.global_position = pt
+	root.push_input(ev_u)

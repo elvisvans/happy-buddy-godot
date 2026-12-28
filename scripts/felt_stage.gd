@@ -527,12 +527,14 @@ func show_floating_badge(origin: Vector2, text_str: String, fill_col: Color = Co
 			if ex_c.has_meta("fade_out_started"):
 				continue
 			ex_c.set_meta("fade_out_started", true)
+			if ex_c.has_meta("_badge_tween"):
+				var prev_tw := ex_c.get_meta("_badge_tween") as Tween
+				if prev_tw and prev_tw.is_valid():
+					prev_tw.kill()
 			var ftw := ex_c.create_tween()
+			ex_c.set_meta("_badge_tween", ftw)
 			ftw.tween_property(ex_c, "modulate:a", 0.0, 0.12)
-			ftw.finished.connect(func():
-				if is_instance_valid(ex_c):
-					ex_c.queue_free()
-			)
+			ftw.tween_callback(ex_c.queue_free)
 
 	var badge := PanelContainer.new()
 	badge.set_meta("is_floating_badge", true)
@@ -615,7 +617,8 @@ func show_floating_badge(origin: Vector2, text_str: String, fill_col: Color = Co
 	badge.scale = Vector2(0.55, 0.55)
 	badge.rotation_degrees = randf_range(-4.5, 4.5)
 
-	var tw := create_tween()
+	var tw := badge.create_tween()
+	badge.set_meta("_badge_tween", tw)
 	tw.tween_property(badge, "scale", Vector2(1.10, 1.10), 0.11).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(badge, "global_position:y", py - float_up, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(badge, "scale", Vector2.ONE, 0.09)
@@ -623,10 +626,7 @@ func show_floating_badge(origin: Vector2, text_str: String, fill_col: Color = Co
 	tw.tween_property(badge, "global_position:y", py - float_up - 22.0, 0.28).set_trans(Tween.TRANS_SINE)
 	tw.parallel().tween_property(badge, "modulate:a", 0.0, 0.28)
 	tw.parallel().tween_property(badge, "scale", Vector2(0.90, 0.90), 0.28)
-	tw.finished.connect(func():
-		if is_instance_valid(badge):
-			badge.queue_free()
-	)
+	tw.tween_callback(badge.queue_free)
 	return badge
 
 # 3-Beat Snappy & Joyful Interactive Item Delivery & Toy-on-Buddy Play!
@@ -1185,45 +1185,106 @@ class ChapterAtmosphere extends Control:
 
 # ------------------------------------------------------------------------------
 # FOREGROUND HAND-STITCHED WOOL-FELT FRAMING PLANE (1.45x Parallax!)
-# Subtle non-blocking corner tufts & warm diorama vignette corners for true 3-plane depth
+# Subtle non-blocking corner wool decals for true 3-plane depth without gameplay overlap
 # ------------------------------------------------------------------------------
 class ForegroundFeltFrame extends Control:
 	var scene_key: String = "meadow"
 	var is_outdoor: bool = true
+	var _outdoor_group: Control
+	var _bl_patch: TextureRect
+	var _br_patch: TextureRect
+	var _bl_accent: TextureRect
+	var _br_accent: TextureRect
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_outdoor_group = Control.new()
+		_outdoor_group.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_outdoor_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_outdoor_group)
+
+		var plush_mat := UIFactory.make_plush_item_mat()
+
+		# Bottom-left subtle mint wool corner patch (flipped horizontally so right-angle fits bottom-left!)
+		_bl_patch = TextureRect.new()
+		_bl_patch.name = "FgCornerPatchLeft"
+		_bl_patch.texture = UIFactory.load_tex("res://assets/felt/ui/corner_patch_mint.png")
+		_bl_patch.flip_h = true
+		_bl_patch.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		_bl_patch.offset_left = -10
+		_bl_patch.offset_top = -62
+		_bl_patch.offset_right = 62
+		_bl_patch.offset_bottom = 10
+		_bl_patch.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_bl_patch.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_bl_patch.material = plush_mat
+		_bl_patch.modulate = Color(1.0, 1.0, 1.0, 0.78)
+		_bl_patch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_outdoor_group.add_child(_bl_patch)
+
+		_bl_accent = TextureRect.new()
+		_bl_accent.name = "FgCornerLeafLeft"
+		_bl_accent.texture = UIFactory.load_tex("res://assets/felt/items/leaf.png")
+		_bl_accent.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		_bl_accent.offset_left = 4
+		_bl_accent.offset_top = -34
+		_bl_accent.offset_right = 34
+		_bl_accent.offset_bottom = -4
+		_bl_accent.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_bl_accent.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_bl_accent.material = plush_mat
+		_bl_accent.modulate = Color(1.0, 1.0, 1.0, 0.85)
+		_bl_accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_outdoor_group.add_child(_bl_accent)
+
+		# Bottom-right subtle mint wool corner patch + plush flower decal
+		_br_patch = TextureRect.new()
+		_br_patch.name = "FgCornerPatchRight"
+		_br_patch.texture = UIFactory.load_tex("res://assets/felt/ui/corner_patch_mint.png")
+		_br_patch.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		_br_patch.offset_left = -62
+		_br_patch.offset_top = -62
+		_br_patch.offset_right = 10
+		_br_patch.offset_bottom = 10
+		_br_patch.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_br_patch.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_br_patch.material = plush_mat
+		_br_patch.modulate = Color(1.0, 1.0, 1.0, 0.78)
+		_br_patch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_outdoor_group.add_child(_br_patch)
+
+		_br_accent = TextureRect.new()
+		_br_accent.name = "FgCornerFlowerRight"
+		_br_accent.texture = UIFactory.load_tex("res://assets/felt/items/flower.png")
+		_br_accent.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		_br_accent.offset_left = -36
+		_br_accent.offset_top = -36
+		_br_accent.offset_right = -4
+		_br_accent.offset_bottom = -4
+		_br_accent.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_br_accent.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_br_accent.material = plush_mat
+		_br_accent.modulate = Color(1.0, 1.0, 1.0, 0.85)
+		_br_accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_outdoor_group.add_child(_br_accent)
+
+		_apply_scene_style()
 
 	func set_scene_key(k: String, outdoor: bool) -> void:
 		scene_key = k
 		is_outdoor = outdoor
-		queue_redraw()
+		_apply_scene_style()
 
-	func _draw() -> void:
-		var w := size.x
-		var h := size.y
+	func _apply_scene_style() -> void:
+		if not is_instance_valid(_outdoor_group):
+			return
+		_outdoor_group.visible = is_outdoor
 		if is_outdoor:
-			# Soft stitched wool-felt foreground tufts peeking gently at bottom-left & bottom-right corners!
-			var turf := Color("#6eb9c4") if scene_key == "buddy_shark" else (Color("#7da664") if scene_key in ["room_zoo", "buddy_dino"] else Color("#749e58"))
-			var stitch := Color("#e4f6f8") if scene_key == "buddy_shark" else Color("#e8f0d8")
-			# Left corner curved mound
-			draw_circle(Vector2(10.0, h + 26.0), 86.0, Color(0.24, 0.22, 0.11, 0.14))
-			draw_circle(Vector2(6.0, h + 30.0), 82.0, turf)
-			draw_arc(Vector2(6.0, h + 30.0), 74.0, -PI * 0.52, -0.08, 12, Color(stitch.r, stitch.g, stitch.b, 0.55), 2.2, true)
-			# Tiny embroidered cream/pink corner blossom on left mound
-			_draw_tiny_flower(Vector2(36.0, h - 18.0), 6.5, Color("#ffd972"))
-			# Right corner curved mound
-			draw_circle(Vector2(w - 10.0, h + 26.0), 86.0, Color(0.24, 0.22, 0.11, 0.14))
-			draw_circle(Vector2(w - 6.0, h + 30.0), 82.0, turf)
-			draw_arc(Vector2(w - 6.0, h + 30.0), 74.0, PI + 0.08, PI * 1.52, 12, Color(stitch.r, stitch.g, stitch.b, 0.55), 2.2, true)
-			_draw_tiny_flower(Vector2(w - 38.0, h - 18.0), 6.5, Color("#ffb3c6"))
-		else:
-			# Subtle warm shadowbox tabletop edge corners for indoor rooms
-			draw_circle(Vector2(0.0, h + 20.0), 72.0, Color(0.32, 0.20, 0.12, 0.08))
-			draw_circle(Vector2(w, h + 20.0), 72.0, Color(0.32, 0.20, 0.12, 0.08))
-
-	func _draw_tiny_flower(c: Vector2, r: float, col: Color) -> void:
-		for i in range(5):
-			var a := TAU * float(i) / 5.0
-			draw_circle(c + Vector2(cos(a), sin(a)) * (r * 0.72), r * 0.52, col)
-		draw_circle(c, r * 0.42, Color("#fff6d6"))
+			var patch_tint := Color("#a8ebee", 0.76) if scene_key == "buddy_shark" else Color(1.0, 1.0, 1.0, 0.78)
+			if is_instance_valid(_bl_patch):
+				_bl_patch.modulate = patch_tint
+			if is_instance_valid(_br_patch):
+				_br_patch.modulate = patch_tint
 
 
 class TapRippleLayer extends Control:

@@ -13,20 +13,42 @@ class FeltGachaMachine extends Control:
 
 	var _spinning: bool = false
 	var _done: bool = false
-	var _t: float = 0.0
-	var _tumble_t: float = 0.0
-	var _crank_deg: float = 0.0
-	var _pop_t: float = 0.0
+	var _shadow: FeltPuppets.GroundShadow
+	var _machine_tex: TextureRect
+	var _capsule_tex: TextureRect
+	var _idle_tween: Tween
 	var _btn: Button
 
-	const CAPSULE_COLS := [
-		Color("#ff9ec4"), Color("#ffe066"), Color("#8cd9ff"),
-		Color("#9ee8b5"), Color("#cfb4ff"), Color("#ffb57a"),
-	]
-
 	func _ready() -> void:
-		custom_minimum_size = Vector2(198, 206)
-		material = FeltPuppets.get_plush_mat()
+		if custom_minimum_size == Vector2.ZERO:
+			custom_minimum_size = Vector2(198, 206)
+
+		_shadow = FeltPuppets.GroundShadow.new()
+		_shadow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_shadow.configure(0.84, 0.90, 0.22)
+		_shadow.set_surface_tone("grass")
+		_shadow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_shadow)
+
+		_machine_tex = TextureRect.new()
+		_machine_tex.name = "GachaMachinePlush"
+		_machine_tex.texture = UIFactory.load_tex("res://assets/felt/landmarks/gacha_machine.png")
+		_machine_tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_machine_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_machine_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_machine_tex.material = UIFactory.make_plush_item_mat()
+		_machine_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_machine_tex)
+
+		_capsule_tex = TextureRect.new()
+		_capsule_tex.name = "GachaCapsulePlush"
+		_capsule_tex.texture = UIFactory.load_tex("res://assets/felt/landmarks/gacha_capsule.png")
+		_capsule_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_capsule_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_capsule_tex.material = UIFactory.make_plush_item_mat()
+		_capsule_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_capsule_tex.visible = false
+		add_child(_capsule_tex)
 
 		_btn = Button.new()
 		_btn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -39,121 +61,88 @@ class FeltGachaMachine extends Control:
 		_btn.pressed.connect(spin)
 		add_child(_btn)
 
+		resized.connect(_sync_layout)
+		call_deferred("_sync_layout")
+		_start_idle_bob()
+
+	func _sync_layout() -> void:
+		var w := size.x if size.x > 40.0 else custom_minimum_size.x
+		var h := size.y if size.y > 40.0 else custom_minimum_size.y
+		if w < 40.0:
+			w = 198.0
+			h = 206.0
+		pivot_offset = Vector2(w * 0.5, h * 0.5)
+		if is_instance_valid(_machine_tex):
+			_machine_tex.pivot_offset = Vector2(w * 0.5, h * 0.55)
+		if is_instance_valid(_capsule_tex):
+			var cap_sz := minf(w, h) * 0.24
+			_capsule_tex.size = Vector2(cap_sz, cap_sz)
+			_capsule_tex.pivot_offset = Vector2(cap_sz * 0.5, cap_sz * 0.5)
+			if not _spinning:
+				var s := minf(w, h)
+				var ox := (w - s) * 0.5
+				var oy := (h - s) * 0.5
+				_capsule_tex.position = Vector2(ox + s * 0.507 - cap_sz * 0.5, oy + s * 0.850 - cap_sz * 0.5)
+
+	func _start_idle_bob() -> void:
+		if not is_instance_valid(_machine_tex):
+			return
+		if _idle_tween and _idle_tween.is_valid():
+			_idle_tween.kill()
+		_idle_tween = create_tween().set_loops()
+		_idle_tween.tween_property(_machine_tex, "position:y", -3.0, 0.95).set_trans(Tween.TRANS_SINE)
+		_idle_tween.tween_property(_machine_tex, "position:y", 2.0, 0.95).set_trans(Tween.TRANS_SINE)
+
 	func spin() -> void:
 		if _spinning or _done:
 			return
 		_spinning = true
+		if _idle_tween and _idle_tween.is_valid():
+			_idle_tween.kill()
+		_sync_layout()
 		AudioMgr.sfx_gacha_turn()
-		pivot_offset = size * 0.5
+
+		var w := size.x if size.x > 40.0 else custom_minimum_size.x
+		var h := size.y if size.y > 40.0 else custom_minimum_size.y
+		var s := minf(w, h)
+		var ox := (w - s) * 0.5
+		var oy := (h - s) * 0.5
+		var cap_sz := s * 0.24
+		var chute_start := Vector2(ox + s * 0.507 - cap_sz * 0.5, oy + s * 0.835 - cap_sz * 0.5)
+		var chute_end := Vector2(ox + s * 0.507 - cap_sz * 0.5, oy + s * 0.925 - cap_sz * 0.5)
+
+		if is_instance_valid(_capsule_tex):
+			_capsule_tex.position = chute_start
+			_capsule_tex.scale = Vector2(0.25, 0.25)
+			_capsule_tex.rotation_degrees = -18.0
+			_capsule_tex.visible = false
 
 		var tw := create_tween()
-		# Crank turns + cabinet wiggles excitedly while 6 wool capsules tumble!
-		tw.tween_property(self, "_crank_deg", 180.0, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		# Springy wobble + shake as the wool gacha machine dispenses a capsule!
+		tw.tween_property(_machine_tex, "rotation_degrees", -9.0, 0.14).set_trans(Tween.TRANS_SINE)
 		tw.parallel().tween_property(self, "scale", Vector2(1.08, 0.94), 0.14)
-		tw.parallel().tween_property(self, "_tumble_t", 1.0, 0.45)
-		tw.tween_property(self, "_crank_deg", 360.0, 0.22).set_trans(Tween.TRANS_SINE)
-		tw.parallel().tween_property(self, "scale", Vector2(0.96, 1.06), 0.14)
-		tw.tween_callback(func(): AudioMgr.sfx_pop(3))
-		# Wool capsule drops out chute and pops!
-		tw.tween_property(self, "_pop_t", 1.0, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		tw.parallel().tween_property(self, "scale", Vector2(1.12, 0.92), 0.14)
-		tw.tween_property(self, "scale", Vector2.ONE, 0.12)
+		tw.tween_property(_machine_tex, "rotation_degrees", 10.0, 0.16).set_trans(Tween.TRANS_SINE)
+		tw.parallel().tween_property(self, "scale", Vector2(0.95, 1.06), 0.16)
+		tw.tween_property(_machine_tex, "rotation_degrees", -6.0, 0.14).set_trans(Tween.TRANS_SINE)
+		tw.tween_property(_machine_tex, "rotation_degrees", 0.0, 0.12).set_trans(Tween.TRANS_SINE)
+		tw.parallel().tween_property(self, "scale", Vector2(1.10, 0.92), 0.12)
+		tw.tween_callback(func():
+			AudioMgr.sfx_pop(3)
+			if is_instance_valid(_capsule_tex):
+				_capsule_tex.visible = true
+		)
+		# Wool capsule pops out of the chute!
+		if is_instance_valid(_capsule_tex):
+			tw.tween_property(_capsule_tex, "position", chute_end, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_capsule_tex, "scale", Vector2(1.22, 1.22), 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_capsule_tex, "rotation_degrees", 12.0, 0.26)
+			tw.parallel().tween_property(self, "scale", Vector2.ONE, 0.16)
+		else:
+			tw.tween_property(self, "scale", Vector2.ONE, 0.16)
 		tw.tween_callback(func():
 			_done = true
 			opened.emit()
 		)
-
-	func _process(delta: float) -> void:
-		_t += delta
-		queue_redraw()
-
-	func _rounded_rect_pts(x0: float, y0: float, x1: float, y1: float, r: float) -> PackedVector2Array:
-		var raw := PackedVector2Array([
-			Vector2(x0, y0), Vector2(x1, y0), Vector2(x1, y1), Vector2(x0, y1)
-		])
-		return UIFactory.ShapeCanvas.round_polygon(raw, r, 5)
-
-	func _draw() -> void:
-		var w := size.x if size.x > 40.0 else 198.0
-		var h := size.y if size.y > 40.0 else 206.0
-		var cx := w * 0.5
-		var bob := sin(_t * 3.0) * (2.5 if not _spinning else 0.0)
-
-		# Warm grounded wool contact shadow
-		var sh := PackedVector2Array()
-		for i in range(28):
-			var a := TAU * float(i) / 28.0
-			sh.append(Vector2(cx + cos(a) * w * 0.36, h * 0.94 + sin(a) * h * 0.055))
-		draw_colored_polygon(sh, Color(0.28, 0.19, 0.14, 0.22))
-
-		# 1. Cozy Coral-Red Wool-Felt Lower Cabinet
-		var bx0 := w * 0.19
-		var bx1 := w * 0.81
-		var by0 := h * 0.50 + bob
-		var by1 := h * 0.91 + bob
-		var body_pts := _rounded_rect_pts(bx0, by0, bx1, by1, 20.0)
-		draw_colored_polygon(UIFactory.ShapeCanvas.shift_polygon(body_pts, Vector2(0, 4.0)), Color("#c45b68"))
-		draw_colored_polygon(body_pts, Color("#f28b97"))
-		UIFactory.draw_dashed_yarn_loop(self, _rounded_rect_pts(bx0 + 7, by0 + 7, bx1 - 7, by1 - 7, 14.0), Color("#fff5e6", 0.80), 6.0, 4.5, 2.0, true)
-
-		# 2. Clear Glossy Rounded Dome filled with 6 Puffy Wool Capsules
-		var dome_c := Vector2(cx, h * 0.33 + bob)
-		var dome_r := minf(w, h) * 0.28
-		draw_circle(dome_c + Vector2(0, 3.0), dome_r + 4.0, Color("#d4b48f"))
-		draw_circle(dome_c, dome_r + 3.0, Color("#fff7e8"))
-		draw_circle(dome_c, dome_r - 2.0, Color("#e8f6ff", 0.85))
-
-		# 6 plump 3D two-tone wool-felt gacha capsules inside dome
-		var base_offsets := [
-			Vector2(-21, 16), Vector2(0, 21), Vector2(21, 16),
-			Vector2(-15, -4), Vector2(15, -3), Vector2(0, -17),
-		]
-		for i in range(6):
-			var off: Vector2 = base_offsets[i]
-			if _spinning:
-				var ang := _t * 11.0 + float(i) * 1.15
-				off = Vector2(cos(ang) * 20.0, sin(ang * 1.3) * 17.0)
-			else:
-				off.y += sin(_t * 2.8 + float(i)) * 1.8
-			var cp := dome_c + off
-			var cr := 12.2
-			var col: Color = CAPSULE_COLS[i]
-			# Subtle drop shadow + cream bottom sphere
-			draw_circle(cp + Vector2(0, 2.0), cr, Color(0.32, 0.22, 0.16, 0.18))
-			draw_circle(cp, cr, Color("#fff8ea"))
-			# Crisp top pastel hemisphere dome
-			var hemi := PackedVector2Array()
-			for si in range(15):
-				var a := PI + PI * float(si) / 14.0
-				hemi.append(cp + Vector2(cos(a) * cr, sin(a) * cr))
-			draw_colored_polygon(hemi, col)
-			# Center capsule seam + specular highlight
-			draw_line(cp + Vector2(-cr + 1.0, 0.0), cp + Vector2(cr - 1.0, 0.0), col.darkened(0.22), 1.8, true)
-			draw_circle(cp + Vector2(-3.8, -4.4), 3.0, Color(1, 1, 1, 0.78))
-
-		# Dome glass specular highlight + cozy coral lid cap
-		draw_arc(dome_c, dome_r - 7.0, -PI * 0.85, -PI * 0.42, 14, Color(1, 1, 1, 0.78), 4.5, true)
-		var lid_pts := _rounded_rect_pts(cx - dome_r * 0.54, dome_c.y - dome_r - 9.0, cx + dome_r * 0.54, dome_c.y - dome_r + 8.0, 8.0)
-		draw_colored_polygon(lid_pts, Color("#f28b97"))
-		draw_circle(Vector2(cx, dome_c.y - dome_r - 11.0), 8.5, Color("#ffe066"))
-
-		# 3. Cream Belly Plate + Spinning Golden Wooden Crank Dial
-		var dial_c := Vector2(cx, h * 0.65 + bob)
-		draw_circle(dial_c + Vector2(0, 2.5), 22.0, Color("#c78e4e"))
-		draw_circle(dial_c, 22.0, Color("#fff5dc"))
-		var rad := deg_to_rad(_crank_deg)
-		var dir := Vector2(cos(rad), sin(rad))
-		draw_line(dial_c - dir * 15.0, dial_c + dir * 15.0, Color("#e8a846"), 9.0, true)
-		draw_circle(dial_c, 6.5, Color("#ffd15c"))
-
-		# 4. Bottom Chute + Popping Surprise Capsule!
-		var chute := _rounded_rect_pts(cx - 22.0, h * 0.79 + bob, cx + 22.0, h * 0.89 + bob, 8.0)
-		draw_colored_polygon(chute, Color("#734242"))
-		if _pop_t > 0.02:
-			var pop_y := lerpf(h * 0.83, h * 0.90, _pop_t)
-			var pop_r := 13.0 + _pop_t * 6.0
-			draw_circle(Vector2(cx, pop_y), pop_r, Color("#ffe066"))
-			draw_circle(Vector2(cx - 4.0, pop_y - 4.0), 4.5, Color(1, 1, 1, 0.78))
 
 
 # ==============================================================================

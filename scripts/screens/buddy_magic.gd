@@ -62,42 +62,47 @@ class LoveMeter extends PanelContainer:
 
 
 class WoolYarnBallProp extends Control:
-	var ball_color: Color = Color("#ff8eb0")
+	var ball_color: Color = Color("#ff8eb0"):
+		set(v):
+			ball_color = v
+			if is_instance_valid(_tex_rect):
+				_tex_rect.modulate = v.lerp(Color.WHITE, 0.22)
+	var _tex_rect: TextureRect
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		material = FeltPuppets.get_plush_mat()
-
-	func _draw() -> void:
-		var c := size * 0.5
-		var r := minf(size.x, size.y) * 0.42
-		draw_circle(c + Vector2(0, 4.0), r, Color(0.28, 0.19, 0.14, 0.18))
-		draw_circle(c, r, ball_color)
-		draw_arc(c, r * 0.72, 0.2, 2.5, 16, ball_color.lightened(0.28), 3.0, true)
-		draw_arc(c, r * 0.52, 2.2, 4.9, 16, ball_color.darkened(0.20), 2.8, true)
-		draw_arc(c, r * 0.86, 3.6, 5.9, 16, Color(1.0, 0.96, 0.98, 0.65), 2.4, true)
-		draw_circle(c + Vector2(-r * 0.26, -r * 0.26), r * 0.22, Color(1.0, 0.99, 0.98, 0.45))
+		_tex_rect = TextureRect.new()
+		_tex_rect.name = "YarnBallPlush"
+		_tex_rect.texture = UIFactory.load_tex("res://assets/felt/toys/yarn_ball.png")
+		_tex_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_tex_rect.modulate = ball_color.lerp(Color.WHITE, 0.22)
+		_tex_rect.material = UIFactory.make_plush_item_mat()
+		_tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_tex_rect)
 
 
 class HeartWaterRing extends Control:
-	var ring_color: Color = Color("#ff9ec4")
+	var ring_color: Color = Color("#ff9ec4"):
+		set(v):
+			ring_color = v
+			if is_instance_valid(_tex_rect):
+				_tex_rect.modulate = Color.WHITE.lerp(v, 0.45)
+	var _tex_rect: TextureRect
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _draw() -> void:
-		var c := size * 0.5
-		var s := minf(size.x, size.y) * 0.34
-		var pts := PackedVector2Array()
-		for i in range(28):
-			var t := TAU * float(i) / 28.0
-			var hx := 16.0 * pow(sin(t), 3.0)
-			var hy := -(13.0 * cos(t) - 5.0 * cos(2.0 * t) - 2.0 * cos(3.0 * t) - cos(4.0 * t))
-			pts.append(c + Vector2(hx, hy) * (s / 17.0))
-		if pts.size() >= 3:
-			pts.append(pts[0])
-			draw_polyline(pts, ring_color, 4.2, true)
-			draw_polyline(pts, Color(1.0, 1.0, 1.0, 0.65), 1.8, true)
+		_tex_rect = TextureRect.new()
+		_tex_rect.name = "HeartPuffPlush"
+		_tex_rect.texture = UIFactory.load_tex("res://assets/felt/toys/heart_puff.png")
+		_tex_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_tex_rect.modulate = Color.WHITE.lerp(ring_color, 0.45)
+		_tex_rect.material = UIFactory.make_plush_item_mat()
+		_tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_tex_rect)
 
 
 class FriendCameo extends Control:

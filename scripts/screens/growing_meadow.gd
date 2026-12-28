@@ -252,7 +252,9 @@ class MeadowPropButton extends Button:
 			"pinwheel":
 				_wool_tex = UIFactory.load_tex("res://assets/felt/items/swing.png")
 			"tent":
-				_wool_tex = UIFactory.load_tex("res://assets/felt/items/carousel.png")
+				_wool_tex = UIFactory.load_tex("res://assets/felt/covers/tent.png")
+				if _wool_tex == null:
+					_wool_tex = UIFactory.load_tex("res://assets/felt/items/carousel.png")
 			"star_tree":
 				_wool_tex = UIFactory.load_tex("res://assets/felt/items/tree.png")
 				_wool_top_tex = UIFactory.load_tex("res://assets/felt/items/star-item.png")
@@ -278,7 +280,7 @@ class MeadowPropButton extends Button:
 		var cx := w * 0.5
 		_draw_shadow(cx, h * 0.86, w * 0.30, h * 0.10)
 
-		# Use genuine studio needle-felted wool PNGs (drawn statically once -> silky 60 FPS on WebGL!)
+		# Genuine studio needle-felted wool PNGs (drawn statically once -> silky 60 FPS on WebGL!)
 		if _wool_tex != null:
 			var pad := w * 0.08
 			var rect := Rect2(pad, pad * 0.7, w - pad * 2.0, h - pad * 1.8)
@@ -287,51 +289,3 @@ class MeadowPropButton extends Button:
 				var s_sz := w * 0.40
 				var s_rect := Rect2(cx - s_sz * 0.5, h * 0.02, s_sz, s_sz)
 				draw_texture_rect(_wool_top_tex, s_rect, false)
-			return
-
-		match prop_kind:
-			"mushroom":
-				# Puffy stitched wool-felt red-cap mushroom with 3D underside rim
-				var stem := UIFactory.ShapeCanvas.round_polygon(PackedVector2Array([
-					Vector2(cx - 10, h * 0.84), Vector2(cx - 8, h * 0.48),
-					Vector2(cx + 8, h * 0.48), Vector2(cx + 10, h * 0.84),
-				]), 4.0, 3)
-				draw_colored_polygon(UIFactory.ShapeCanvas.shift_polygon(stem, Vector2(0, 2.5)), Color("#d9c2a2"))
-				draw_colored_polygon(stem, Color("#fff4df"))
-				var cap := PackedVector2Array()
-				for i in range(19):
-					var a := PI + PI * float(i) / 18.0
-					cap.append(Vector2(cx + cos(a) * w * 0.39, h * 0.56 + sin(a) * h * 0.37))
-				draw_colored_polygon(UIFactory.ShapeCanvas.shift_polygon(cap, Vector2(0, 3.0)), Color("#bf4a50"))
-				draw_colored_polygon(cap, Color("#ef7278"))
-				draw_circle(Vector2(cx - 10, h * 0.41), 5.2, Color("#fff7e8"))
-				draw_circle(Vector2(cx + 9, h * 0.44), 4.6, Color("#fff7e8"))
-				draw_circle(Vector2(cx + 1, h * 0.30), 4.0, Color("#fff7e8"))
-				UIFactory.draw_dashed_yarn_loop(self, cap, Color("#fff2dd", 0.72), 5.0, 4.0, 1.6, true)
-			"pinwheel":
-				# Soft wooden dowel + stitched pastel 4-blade wool pinwheel
-				draw_line(Vector2(cx, h * 0.86), Vector2(cx, h * 0.44), Color("#b58555"), 5.0, true)
-				draw_line(Vector2(cx - 1, h * 0.85), Vector2(cx - 1, h * 0.45), Color("#deb587"), 2.0, true)
-				var pc := Vector2(cx, h * 0.42)
-				var bcols := [Color("#ff9eb5"), Color("#ffe066"), Color("#8cd9ff"), Color("#9ee8b5")]
-				for i in range(4):
-					var a := _t * 2.5 + TAU * float(i) / 4.0
-					var tip := pc + Vector2(cos(a), sin(a)) * 21.0
-					var side := pc + Vector2(cos(a + 0.78), sin(a + 0.78)) * 14.0
-					var blade := PackedVector2Array([pc, tip, side])
-					draw_colored_polygon(UIFactory.ShapeCanvas.shift_polygon(blade, Vector2(0, 2.0)), bcols[i].darkened(0.20))
-					draw_colored_polygon(blade, bcols[i])
-				draw_circle(pc, 5.8, Color("#c78e4e"))
-				draw_circle(pc, 4.5, Color("#fff8e8"))
-			_:
-				# Cozy striped needle-felted wool camping teepee with yarn stitching!
-				var tri := UIFactory.ShapeCanvas.round_polygon(PackedVector2Array([
-					Vector2(cx, h * 0.17), Vector2(cx - w * 0.39, h * 0.85), Vector2(cx + w * 0.39, h * 0.85)
-				]), 5.0, 3)
-				draw_colored_polygon(UIFactory.ShapeCanvas.shift_polygon(tri, Vector2(0, 3.0)), Color("#c99d56"))
-				draw_colored_polygon(tri, Color("#ffe39e"))
-				var stripe := PackedVector2Array([Vector2(cx, h * 0.19), Vector2(cx - w * 0.16, h * 0.85), Vector2(cx + w * 0.16, h * 0.85)])
-				draw_colored_polygon(stripe, Color("#f797ae"))
-				var door := PackedVector2Array([Vector2(cx, h * 0.54), Vector2(cx - 10, h * 0.85), Vector2(cx + 10, h * 0.85)])
-				draw_colored_polygon(door, Color("#6e4939"))
-				UIFactory.draw_dashed_yarn_loop(self, tri, Color("#fff8ea", 0.78), 5.0, 4.0, 1.6, true)

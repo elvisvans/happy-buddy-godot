@@ -36,7 +36,8 @@ var streak_last_date: String = ""
 var completed_rounds: int = 0
 
 # Runtime session state
-var mode: String = "play" # "play" (daily) | "practice" | "find" | "memory"
+var mode: String = "play" # "play" (daily) | "practice" | "find" | "peekaboo" | "memory"
+var find_flashlight: bool = false # True = Cozy starry-night Magic Flashlight Find It!
 var animal_id: String = "bunny"
 var category_id: String = "all"
 var scene_id: String = "home"

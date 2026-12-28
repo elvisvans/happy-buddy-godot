@@ -236,7 +236,7 @@ func _process(delta: float) -> void:
 		if vp.x > 10.0 and vp.y > 10.0:
 			var mp := get_viewport().get_mouse_position()
 			var norm := Vector2((mp.x / vp.x) * 2.0 - 1.0, (mp.y / vp.y) * 2.0 - 1.0)
-			_stage.set_parallax(norm * (0.75 if (_current_screen == "play" and GameState.mode == "find") else 0.45))
+			_stage.set_parallax(norm * (0.75 if (_current_screen == "play" and GameState.mode in ["find", "peekaboo"]) else 0.45))
 	else:
 		_stage.set_parallax(Vector2.ZERO)
 
@@ -304,7 +304,7 @@ func show_screen(screen_name: String, use_wipe: bool = true, zoom_from: Vector2 
 				_stage.set_scene("meadow", instant_bg)
 				_hub_screen.build_hub(_screen_host)
 			"play":
-				if GameState.mode == "find":
+				if GameState.mode in ["find", "peekaboo"]:
 					_stage.set_scene("room_" + GameState.scene_id, instant_bg)
 				else:
 					_stage.set_scene(FeltStage.get_buddy_scene_key(GameState.animal_id), instant_bg)

@@ -368,16 +368,32 @@ static func style_scroll_container(sc: ScrollContainer) -> void:
 		vbar.custom_minimum_size = Vector2(14, 0)
 
 static func make_felt_symbol_icon(kind: String, size_px: int = 28, tint: Color = COL_INK) -> Control:
-	if kind == "star":
-		var tr := TextureRect.new()
-		tr.texture = load_tex("res://assets/felt/ui/star.png")
-		tr.custom_minimum_size = Vector2(size_px, size_px)
-		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		if tint != COL_INK and tint != Color.WHITE:
-			tr.modulate = tint
-		return tr
+	var icon_map := {
+		"star": "res://assets/felt/ui/star.png",
+		"close": "res://assets/felt/ui/close.png",
+		"back": "res://assets/felt/ui/back.png",
+		"play": "res://assets/felt/ui/play.png",
+		"stop": "res://assets/felt/ui/stop.png",
+		"arrow": "res://assets/felt/ui/arrow.png",
+	}
+	if icon_map.has(kind):
+		var tex := load_tex(str(icon_map[kind]))
+		if tex != null:
+			var tr := TextureRect.new()
+			tr.texture = tex
+			tr.custom_minimum_size = Vector2(size_px, size_px)
+			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			tr.material = make_plush_item_mat()
+			if kind == "arrow":
+				if tint != Color.WHITE:
+					tr.modulate = tint
+			elif kind == "star":
+				if tint != COL_INK and tint != Color.WHITE:
+					tr.modulate = tint
+			# Pre-colored cocoa/cream symbols (close, back, play, stop) stay crisp without dark COL_INK modulation!
+			return tr
 	var sym := FeltSymbolCanvas.new()
 	sym.kind = kind
 	sym.tint = tint
@@ -584,8 +600,12 @@ static func make_item_visual(item: Dictionary, size_px: int = 112, border_px: fl
 		return vb
 
 	if itype == "shape":
+		var shape_name: String = str(item.get("shape", "circle"))
+		var shape_path := "res://assets/felt/shapes/" + shape_name + ".png"
+		if ResourceLoader.exists(shape_path):
+			return make_tex_rect(shape_path, Vector2(size_px, size_px), true, border_px)
 		var sc := ShapeCanvas.new()
-		sc.shape_name = item.get("shape", "circle")
+		sc.shape_name = shape_name
 		sc.fill_color = item.get("color", Color("#ff7b7b"))
 		sc.custom_minimum_size = Vector2(size_px, size_px)
 		sc.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -625,7 +645,6 @@ static func make_question_visual(visual: Dictionary) -> Control:
 		clk.hour = int(visual.get("hour", 3))
 		clk.custom_minimum_size = Vector2(124, 124)
 		clk.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		clk.material = FeltPuppets.get_plush_mat()
 		panel.add_child(clk)
 	elif vtype == "count":
 		var cnt: int = int(visual.get("count", 3))
@@ -1063,50 +1082,108 @@ class ShapeCanvas extends Control:
 		UIFactory.draw_dashed_yarn_loop(self, st_pts, thread, clampf(r * 0.16, 5.0, 8.0), clampf(r * 0.12, 3.8, 6.0), clampf(r * 0.055, 1.8, 2.5), true)
 
 
-# Puffy stuffed wool-felt Clock cushion cohesive with assets/felt/items/clock.png
-class ClockCanvas extends Control:
-	var hour: int = 3
+# Studio wool-plush Clock face (assets/felt/ui/clock_face.png) + dynamic stitched felt hands overlay
+class ClockHandsOverlay extends Control:
+	var owner_clock: ClockCanvas
 
-	func _draw_hand(from: Vector2, to: Vector2, width: float, col: Color) -> void:
+	func _draw() -> void:
+		if owner_clock == null:
+			return
+		var w := size.x
+		var h := size.y
+		var s := minf(w, h)
+		if s < 20.0:
+			return
+		var ox := (w - s) * 0.5
+		var oy := (h - s) * 0.5
+		var c := Vector2(ox + s * 0.50, oy + s * 0.578)
+		var face_r := s * 0.225
+
+		owner_clock._draw_hand(self, c, c + Vector2(0.0, -face_r * 0.78), 4.4, Color("#4a90d9"))
+		var ha := -PI * 0.5 + TAU * float(owner_clock.hour % 12) / 12.0
+		owner_clock._draw_hand(self, c, c + Vector2(cos(ha), sin(ha)) * (face_r * 0.54), 5.6, Color("#e55b5b"))
+
+		draw_circle(c + Vector2(0.0, 1.6), 5.8, Color(0.28, 0.19, 0.14, 0.24))
+		draw_circle(c, 5.4, Color("#5b3b2e"))
+		draw_circle(c + Vector2(-1.2, -1.2), 2.2, Color("#856050", 0.75))
+		draw_line(c + Vector2(-1.6, -1.6), c + Vector2(1.6, 1.6), Color("#fff5e6", 0.55), 1.2, true)
+		draw_line(c + Vector2(1.6, -1.6), c + Vector2(-1.6, 1.6), Color("#fff5e6", 0.55), 1.2, true)
+
+
+class ClockCanvas extends Control:
+	var hour: int = 3:
+		set(v):
+			hour = v
+			if is_instance_valid(_hands_overlay):
+				_hands_overlay.queue_redraw()
+			queue_redraw()
+
+	var _face_tex: Texture2D
+	var _face_rect: TextureRect
+	var _hands_overlay: ClockHandsOverlay
+
+	func _ready() -> void:
+		_face_tex = UIFactory.load_tex("res://assets/felt/ui/clock_face.png")
+		if _face_tex != null:
+			_face_rect = TextureRect.new()
+			_face_rect.name = "ClockFacePlush"
+			_face_rect.texture = _face_tex
+			_face_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			_face_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			_face_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			_face_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_face_rect.material = UIFactory.make_plush_item_mat()
+			add_child(_face_rect)
+
+			_hands_overlay = ClockHandsOverlay.new()
+			_hands_overlay.name = "ClockHandsOverlay"
+			_hands_overlay.owner_clock = self
+			_hands_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			_hands_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_hands_overlay.material = FeltPuppets.get_plush_mat()
+			add_child(_hands_overlay)
+		else:
+			material = FeltPuppets.get_plush_mat()
+
+	func _draw_hand(canvas: CanvasItem, from: Vector2, to: Vector2, width: float, col: Color) -> void:
 		var sh := Color(0.28, 0.19, 0.14, 0.22)
 		var sh_off := Vector2(0.0, 2.2)
-		draw_line(from + sh_off, to + sh_off, sh, width + 1.0, true)
-		draw_circle(from + sh_off, (width + 1.0) * 0.5, sh)
-		draw_circle(to + sh_off, (width + 1.0) * 0.5, sh)
+		canvas.draw_line(from + sh_off, to + sh_off, sh, width + 1.0, true)
+		canvas.draw_circle(from + sh_off, (width + 1.0) * 0.5, sh)
+		canvas.draw_circle(to + sh_off, (width + 1.0) * 0.5, sh)
 
-		draw_line(from, to, col, width, true)
-		draw_circle(from, width * 0.5, col)
-		draw_circle(to, width * 0.5, col)
+		canvas.draw_line(from, to, col, width, true)
+		canvas.draw_circle(from, width * 0.5, col)
+		canvas.draw_circle(to, width * 0.5, col)
 
 		var hi := col.lightened(0.28)
 		var hi_off := Vector2(-0.5, -0.8)
-		draw_line(from + hi_off, to + hi_off, Color(hi.r, hi.g, hi.b, 0.55), width * 0.36, true)
+		canvas.draw_line(from + hi_off, to + hi_off, Color(hi.r, hi.g, hi.b, 0.55), width * 0.36, true)
 
 	func _draw() -> void:
+		if _face_tex != null:
+			return
 		var c := size * 0.5
 		var r := minf(size.x, size.y) * 0.43
 
-		# 1. Soft drop shadow + thick apricot/terracotta wool cushion body
+		# Fallback procedural clock if clock_face.png is unavailable
 		draw_circle(c + Vector2(0.0, 4.5), r * 1.02, Color(0.28, 0.19, 0.14, 0.22))
 		draw_circle(c + Vector2(0.0, 2.4), r, Color("#c97936"))
 		draw_circle(c, r, Color("#eba157"))
 		draw_circle(c + Vector2(-r * 0.10, -r * 0.12), r * 0.86, Color("#f4b672", 0.55))
 
-		# Outer rim cream yarn stitch ring
 		var rim_pts := PackedVector2Array()
 		for i in range(40):
 			var a := TAU * float(i) / 40.0
 			rim_pts.append(c + Vector2(cos(a), sin(a)) * (r * 0.89))
 		UIFactory.draw_dashed_yarn_loop(self, rim_pts, Color("#fff3df"), 5.5, 4.5, 1.8, true)
 
-		# 2. Recessed warm cream quilted felt clock face with soft pillow shading
 		var face_r := r * 0.77
 		draw_circle(c, face_r + 1.5, Color(0.32, 0.20, 0.12, 0.20))
 		draw_circle(c, face_r, Color("#f7ebd6"))
 		draw_circle(c + Vector2(-r * 0.04, -r * 0.06), face_r * 0.90, Color("#fff6e6", 0.65))
 		draw_circle(c + Vector2(-r * 0.08, -r * 0.10), face_r * 0.74, Color("#fffdf7", 0.55))
 
-		# 3. Stitched felt hour ticks (12/3/6/9 thicker like clock.png)
 		for i in range(12):
 			var a := -PI * 0.5 + TAU * float(i) / 12.0
 			var is_cardinal := (i % 3 == 0)
@@ -1118,12 +1195,10 @@ class ClockCanvas extends Control:
 			draw_circle(p1, tick_w * 0.5, tick_col)
 			draw_circle(p2, tick_w * 0.5, tick_col)
 
-		# 4. Rounded plush felt minute & hour hands with soft drop shadow
-		_draw_hand(c, c + Vector2(0.0, -face_r * 0.72), 5.0, Color("#4a90d9"))
+		_draw_hand(self, c, c + Vector2(0.0, -face_r * 0.72), 5.0, Color("#4a90d9"))
 		var ha := -PI * 0.5 + TAU * float(hour % 12) / 12.0
-		_draw_hand(c, c + Vector2(cos(ha), sin(ha)) * (face_r * 0.50), 6.6, Color("#e55b5b"))
+		_draw_hand(self, c, c + Vector2(cos(ha), sin(ha)) * (face_r * 0.50), 6.6, Color("#e55b5b"))
 
-		# 5. Domed center wool button + tiny cream stitch cross
 		draw_circle(c + Vector2(0.0, 2.0), 7.4, Color(0.28, 0.19, 0.14, 0.24))
 		draw_circle(c, 7.2, Color("#5b3b2e"))
 		draw_circle(c + Vector2(-1.6, -1.6), 3.0, Color("#856050", 0.75))

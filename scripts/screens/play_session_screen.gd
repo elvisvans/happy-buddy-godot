@@ -190,6 +190,8 @@ func begin_session(zoom_from: Vector2 = Vector2(-1, -1), use_wipe: bool = true) 
 	_find_used_targets.clear()
 	GameState.question_index = 0
 	GameState.results = []
+	GameState.pending_reward_choices = []
+	GameState.last_reward = {}
 	if GameState.mode in ["play", "find", "peekaboo"]:
 		for _i in range(GameState.play_questions):
 			GameState.results.append("")
@@ -1381,7 +1383,7 @@ func finish_session(use_wipe: bool = true) -> void:
 			rights += 1
 	GameState.bump_streak()
 	GameState.record_completed_round()
-	GameState.try_unlock_reward(rights)
+	GameState.try_prepare_reward_choices(rights)
 	_app.show_screen("celebrate", use_wipe)
 
 

@@ -75,20 +75,35 @@ func build_hub(host: Control) -> void:
 	UIFactory.add_stitch_to_panel(streak_pill, Color("#fff4d2"), 22)
 	var shb := HBoxContainer.new()
 	shb.add_theme_constant_override("separation", 4 if is_ph_port else 6)
-	var s_ic := "res://assets/ui/fire.svg" if GameState.streak_days > 0 else "res://assets/ui/star.svg"
+	var s_ic := "res://assets/ui/star.svg"
 	var s_ic_sz := 16 if is_ph_port else 21
 	shb.add_child(UIFactory.make_tex_rect(s_ic, Vector2(s_ic_sz, s_ic_sz), true, 1.8))
 
-	# Compact bilingual streak copy on narrow phone portrait so top bar NEVER crowds Music/Lang/Settings
+	# Warm cumulative "days played together" copy (never resets or scolds; welcomes back warmly after a break!)
+	var days_n: int = GameState.total_play_days
+	var returning: bool = GameState.is_returning_after_break()
 	var s_txt: String
 	if is_ph_port and GameState.lang == "both":
-		s_txt = ("Day %d" % GameState.streak_days) if GameState.streak_days > 0 else GameData.fmt_zh("今天首玩", GameState.zh_script)
+		if days_n <= 0:
+			s_txt = GameData.fmt_zh("一起玩吧", GameState.zh_script)
+		elif returning:
+			s_txt = GameData.fmt_zh("歡迎回來·%d天" % days_n, GameState.zh_script)
+		else:
+			s_txt = GameData.fmt_zh("已玩 %d 天" % days_n, GameState.zh_script)
 	else:
-		s_txt = _app._fmt_num("streak_fmt", GameState.streak_days) if GameState.streak_days > 0 else _app._t("first_play_today")
+		if days_n <= 0:
+			s_txt = _app._t("first_play_today")
+		elif returning:
+			s_txt = _app._fmt_num("welcome_back_fmt", days_n)
+		elif days_n == 1:
+			s_txt = _app._t("played_day_one")
+		else:
+			s_txt = _app._fmt_num("streak_fmt", days_n)
 	var s_fsz := 13 if is_ph_port else (14 if is_ph_land else 15)
 	if GameState.lang == "both" and not is_ph_port and prof != "desktop":
-		s_fsz = 13
+		s_fsz = 12 if returning else 13
 	var streak_lbl := UIFactory.make_label(s_txt, s_fsz, UIFactory.COL_INK)
+	streak_lbl.name = "PlayDaysLabel"
 	shb.add_child(streak_lbl)
 	streak_pill.add_child(shb)
 	top_bar.add_child(streak_pill)

@@ -319,21 +319,29 @@ func _build_sticker_play_canvas(parent_vb: VBoxContainer) -> void:
 	else:
 		for st in unlocked_list:
 			var b := Button.new()
+			b.name = "TraySticker_" + str(st["id"])
 			b.custom_minimum_size = Vector2(106, 92)
 			UIFactory.style_button(b, Color("#fffaf0"), 18, Color("#e2c29c"), 14, 4, false)
-			var img := UIFactory.make_tex_rect(st["src"], Vector2(88, 74))
+			var is_felt_st := str(st["src"]).begins_with("res://assets/felt/")
+			var img := UIFactory.make_tex_rect(st["src"], Vector2(78, 72) if is_felt_st else Vector2(88, 74), is_felt_st)
 			img.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-			img.offset_left = -44
-			img.offset_right = 44
-			img.offset_top = -37
-			img.offset_bottom = 37
+			var iw := 39 if is_felt_st else 44
+			var ih := 36 if is_felt_st else 37
+			img.offset_left = -iw
+			img.offset_right = iw
+			img.offset_top = -ih
+			img.offset_bottom = ih
 			b.add_child(img)
 			var cap_st: Dictionary = st
 			b.pressed.connect(func():
-				AudioMgr.sfx_star()
-				GameState.add_placed_sticker(cap_st["id"], randf_range(0.22, 0.78), randf_range(0.24, 0.72))
-				AudioMgr.speak_bilingual(cap_st["en"] + "!", cap_st["zh"] + "！")
-				_app.show_screen("stickers", false)
+				var added := GameState.add_placed_sticker(cap_st["id"], randf_range(0.22, 0.78), randf_range(0.24, 0.72))
+				if added:
+					AudioMgr.sfx_star()
+					AudioMgr.speak_bilingual(cap_st["en"] + "!", cap_st["zh"] + "！")
+					_app.show_screen("stickers", false)
+				else:
+					AudioMgr.sfx_boing()
+					_app._stage.show_floating_badge(b.global_position + Vector2(b.size.x * 0.5, -28.0), _app._t("canvas_full"), Color("#fff0e4"), Color("#e89a72"), false)
 			)
 			srow.add_child(b)
 
@@ -386,10 +394,12 @@ func _build_sticker_flip_album(parent_vb: VBoxContainer) -> void:
 		book_bar = hb
 	parent_vb.add_child(book_bar)
 
-	for i in range(GameData.STICKER_BOOKS.size()):
-		var bk: Dictionary = GameData.STICKER_BOOKS[i]
+	var books := GameData.all_sticker_books()
+	for i in range(books.size()):
+		var bk: Dictionary = books[i]
 		var is_sel := (i == sticker_book_idx)
 		var bt := UIFactory.make_pill_button(_app._tp(bk["en"], bk["zh"]), UIFactory.COL_PINK if is_sel else UIFactory.COL_CREAM, "", 15 if is_ph_port else 17, 44 if is_ph_port else 46)
+		bt.name = "StickerBookTab_%d" % i
 		var ci: int = i
 		bt.pressed.connect(func(): AudioMgr.sfx_click(); sticker_book_idx = ci; _app.show_screen("stickers", false))
 		book_bar.add_child(bt)
@@ -407,10 +417,11 @@ func _build_sticker_flip_album(parent_vb: VBoxContainer) -> void:
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(grid)
 
-	var cur_book: Dictionary = GameData.STICKER_BOOKS[clampi(sticker_book_idx, 0, GameData.STICKER_BOOKS.size() - 1)]
+	var cur_book: Dictionary = books[clampi(sticker_book_idx, 0, books.size() - 1)]
 	for st in cur_book["stickers"]:
 		var unlocked := GameState.is_sticker_unlocked(st["id"])
 		var card := Button.new()
+		card.name = "AlbumSticker_" + str(st["id"])
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.custom_minimum_size = Vector2(0, 152)
 		var bg := UIFactory.COL_CREAM if unlocked else Color(0.95, 0.92, 0.86, 0.72)
@@ -430,7 +441,8 @@ func _build_sticker_flip_album(parent_vb: VBoxContainer) -> void:
 		var ic := CenterContainer.new()
 		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		if unlocked:
-			ic.add_child(UIFactory.make_tex_rect(st["src"], Vector2(134, 94)))
+			var is_felt_st := str(st["src"]).begins_with("res://assets/felt/")
+			ic.add_child(UIFactory.make_tex_rect(st["src"], Vector2(94, 94) if is_felt_st else Vector2(134, 94), is_felt_st))
 		else:
 			var lock_img := UIFactory.make_tex_rect("res://assets/ui/lock.svg", Vector2(52, 52), true, 2.5)
 			lock_img.modulate = Color(1, 1, 1, 0.65)
@@ -488,32 +500,101 @@ func _open_sticker_viewer(st: Dictionary) -> void:
 	AudioMgr.speak_bilingual(st["en"] + "!", st["zh"] + "！")
 
 # ==============================================================================
-# 3. CELEBRATION SCREEN (Tap-to-Open Wool-Felt Gift Box)
+# 3. CELEBRATION SCREEN (Self-Pick Visible Gift Choices — No Random Gacha!)
 # ==============================================================================
+func _build_claimed_reward_card(reward_holder: Control, claimed_reward: Dictionary, buddy: FeltPuppets.FeltBuddy, animate: bool) -> PanelContainer:
+	for ch in reward_holder.get_children():
+		ch.queue_free()
+
+	var card := PanelContainer.new()
+	card.name = "PickedRewardCard"
+	card.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fff8db"), 28, 3, UIFactory.COL_ORANGE, 7, 26, 14, 6))
+	UIFactory.add_stitch_to_panel(card, Color("#fff8db"), 28)
+	reward_holder.add_child(card)
+
+	var rvb := VBoxContainer.new()
+	rvb.alignment = BoxContainer.ALIGNMENT_CENTER
+	rvb.add_theme_constant_override("separation", 8)
+	card.add_child(rvb)
+
+	var it: Dictionary = claimed_reward.get("item", {})
+	var rtype: String = str(claimed_reward.get("type", ""))
+	if rtype == "sticker":
+		rvb.add_child(UIFactory.make_label(_app._t("new_sticker"), 21, Color("#cf601d")))
+		var rc := CenterContainer.new()
+		var is_felt_st := str(it.get("src", "")).begins_with("res://assets/felt/")
+		rc.add_child(UIFactory.make_tex_rect(str(it.get("src", "")), Vector2(116, 110) if is_felt_st else Vector2(158, 114), is_felt_st))
+		rvb.add_child(rc)
+		rvb.add_child(UIFactory.make_label(_app._tp(str(it.get("en", "")), str(it.get("zh", ""))), 20, UIFactory.COL_INK))
+		var stick_btn := UIFactory.make_pill_button(_app._t("btn_stick_now"), UIFactory.COL_YELLOW, "res://assets/ui/sparkles.svg", 17, 44)
+		stick_btn.name = "BtnStickNow"
+		stick_btn.pressed.connect(func():
+			AudioMgr.sfx_pick()
+			sticker_tab = "canvas"
+			_app.show_screen("stickers")
+		)
+		var scc := CenterContainer.new()
+		scc.add_child(stick_btn)
+		rvb.add_child(scc)
+	elif rtype == "accessory":
+		rvb.add_child(UIFactory.make_label(_app._t("new_accessory"), 21, Color("#cf601d")))
+		var rc := CenterContainer.new()
+		rc.add_child(UIFactory.make_tex_rect(str(it.get("src", "")), Vector2(102, 102), true))
+		rvb.add_child(rc)
+		rvb.add_child(UIFactory.make_label(_app._tp(str(it.get("en", "")), str(it.get("zh", ""))), 20, UIFactory.COL_INK))
+		var wear_btn := UIFactory.make_pill_button(_app._t("btn_wear_now"), UIFactory.COL_PINK, "", 18, 44)
+		wear_btn.name = "BtnWearNow"
+		var cap_acc_id: String = str(it.get("id", ""))
+		wear_btn.pressed.connect(func():
+			AudioMgr.sfx_star()
+			GameState.equip_buddy_accessory(GameState.animal_id, cap_acc_id)
+			if is_instance_valid(buddy):
+				buddy.apply_outfit(GameState.get_buddy_outfit(GameState.animal_id), true)
+				buddy.play_hop()
+				_app._stage.burst_stars(buddy.global_position + buddy.size * 0.5, 18, Color("#ffe066"))
+				_app._stage.burst_hearts(buddy.global_position + buddy.size * 0.5, 8)
+		)
+		var wcc := CenterContainer.new()
+		wcc.add_child(wear_btn)
+		rvb.add_child(wcc)
+	else:
+		rvb.add_child(UIFactory.make_label(_app._t("new_song"), 21, Color("#cf601d")))
+		var rc := CenterContainer.new()
+		rc.add_child(UIFactory.make_tex_rect("res://assets/ui/music.svg", Vector2(82, 82), true, 4.0))
+		rvb.add_child(rc)
+		rvb.add_child(UIFactory.make_label(_app._tp(str(it.get("en", "")), str(it.get("zh", ""))), 20, UIFactory.COL_INK))
+
+	if animate and not GameState.reduce_motion:
+		card.scale = Vector2(0.45, 0.45)
+		card.pivot_offset = Vector2(130, 90)
+		card.create_tween().tween_property(card, "scale", Vector2.ONE, 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	return card
+
 func build_celebrate_screen(host: Control) -> void:
 	AudioMgr.sfx_celebrate()
 	_app._stage.burst_confetti(_app.get_viewport_rect().size.x)
 
+	var is_memory := (GameState.mode == "memory")
+	var is_ph_port: bool = _app._is_phone_port()
+	var is_ph_land: bool = (_app._layout_profile == "phone_land")
+
 	var vb := VBoxContainer.new()
 	vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_theme_constant_override("separation", 12)
+	vb.add_theme_constant_override("separation", 6 if is_ph_land else 10)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	host.add_child(vb)
 
 	var b_center := CenterContainer.new()
 	vb.add_child(b_center)
 	var buddy := FeltPuppets.FeltBuddy.new()
-	buddy.custom_minimum_size = Vector2(170, 166)
+	buddy.custom_minimum_size = Vector2(124, 120) if is_ph_land else (Vector2(148, 144) if is_ph_port else Vector2(166, 162))
 	buddy.setup(GameState.animal_id, "happy", true, true, "grass")
 	b_center.add_child(buddy)
 	buddy.play_celebrate_dance("play")
 
-	var is_memory := (GameState.mode == "memory")
-	var is_port: bool = _app._is_portrait()
-	var is_ph_port: bool = _app._is_phone_port()
 	var title_txt: String = _app._t("memory_win_title") if is_memory else _app._t("all_done")
-	vb.add_child(UIFactory.make_label(title_txt, 30 if is_ph_port else 38, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, true, true))
+	vb.add_child(UIFactory.make_label(title_txt, 24 if is_ph_land else (28 if is_ph_port else 36), UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, true, true))
 
 	if is_memory:
 		var pairs_n := GameState.memory_pairs
@@ -521,104 +602,116 @@ func build_celebrate_screen(host: Control) -> void:
 		var en_msg := GameData.t("memory_win_msg_fmt", "en", GameState.zh_script) % [pairs_n, moves_n]
 		var zh_msg := GameData.t("memory_win_msg_fmt", "zh", GameState.zh_script) % [moves_n, pairs_n]
 		var win_msg := en_msg if GameState.lang == "en" else (zh_msg + " / " + en_msg if GameState.lang == "both" else zh_msg)
-		vb.add_child(UIFactory.make_label(win_msg, 20 if is_ph_port else 24, Color("#2f8f54"), HORIZONTAL_ALIGNMENT_CENTER, true, true))
+		vb.add_child(UIFactory.make_label(win_msg, 17 if is_ph_land else (19 if is_ph_port else 23), Color("#2f8f54"), HORIZONTAL_ALIGNMENT_CENTER, true, true))
 	else:
 		var rights := 0
 		for r in GameState.results:
 			if r == "right":
 				rights += 1
-		vb.add_child(UIFactory.make_label("%d / %d" % [rights, GameState.play_questions], 26 if is_ph_port else 30, Color("#2f8f54"), HORIZONTAL_ALIGNMENT_CENTER, false, true))
+		vb.add_child(UIFactory.make_label("%d / %d" % [rights, GameState.play_questions], 22 if is_ph_land else (25 if is_ph_port else 29), Color("#2f8f54"), HORIZONTAL_ALIGNMENT_CENTER, false, true))
 
 	var reward_holder := CenterContainer.new()
+	reward_holder.name = "RewardHolder"
 	vb.add_child(reward_holder)
 
-	var reward := GameState.last_reward
-	if not reward.is_empty():
+	var choices: Array = GameState.pending_reward_choices
+	var reward: Dictionary = GameState.last_reward
+	if not choices.is_empty():
 		var gift_vb := VBoxContainer.new()
+		gift_vb.name = "GiftChoiceTray"
 		gift_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-		gift_vb.add_theme_constant_override("separation", 6)
+		gift_vb.add_theme_constant_override("separation", 8 if is_ph_land else 10)
 		reward_holder.add_child(gift_vb)
 
-		gift_vb.add_child(UIFactory.make_label(_app._t("gacha_prompt"), 20 if is_ph_port else 22, Color("#d45c2a"), HORIZONTAL_ALIGNMENT_CENTER, false, true))
-		var g_center := CenterContainer.new()
-		gift_vb.add_child(g_center)
-		var gacha := WardrobeGacha.FeltGachaMachine.new()
-		gacha.name = "CelebrateGacha"
-		gacha.custom_minimum_size = Vector2(182, 190) if is_ph_port else Vector2(198, 206)
-		g_center.add_child(gacha)
+		gift_vb.add_child(UIFactory.make_label(_app._t("pick_gift_prompt"), 18 if is_ph_land else (20 if is_ph_port else 23), Color("#d45c2a"), HORIZONTAL_ALIGNMENT_CENTER, true, true))
+
+		var row := HBoxContainer.new()
+		row.name = "GiftChoiceRow"
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 8 if is_ph_port else (12 if is_ph_land else 16))
+		gift_vb.add_child(row)
+
+		var card_w := 142 if is_ph_port else (168 if is_ph_land else 188)
+		var card_h := 162 if is_ph_port else (140 if is_ph_land else 184)
+		var st_img_sz := Vector2(96, 72) if is_ph_port else (Vector2(98, 68) if is_ph_land else Vector2(126, 90))
+		var ac_img_sz := Vector2(74, 74) if is_ph_port else (Vector2(68, 68) if is_ph_land else Vector2(88, 88))
+		var name_fsz := 13 if is_ph_port else (14 if is_ph_land else 16)
+		var tag_fsz := 11 if is_ph_port else 12
+
+		for idx in range(choices.size()):
+			var ch_dict: Dictionary = choices[idx]
+			var rtype: String = str(ch_dict.get("type", "sticker"))
+			var it: Dictionary = ch_dict.get("item", {})
+			var is_acc := (rtype == "accessory")
+
+			var btn := Button.new()
+			btn.name = "GiftChoiceCard_%d" % idx
+			btn.set_meta("choice_type", rtype)
+			btn.set_meta("choice_id", str(it.get("id", "")))
+			btn.custom_minimum_size = Vector2(card_w, card_h)
+			var card_bg := Color("#fff2f7") if is_acc else Color("#fff9ea")
+			var card_rim := Color("#e884ac") if is_acc else UIFactory.COL_ORANGE
+			UIFactory.style_button(btn, card_bg, 24, card_rim, name_fsz, 6, true)
+
+			var cv := VBoxContainer.new()
+			cv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			cv.offset_left = 8; cv.offset_right = -8; cv.offset_top = 8; cv.offset_bottom = -8
+			cv.alignment = BoxContainer.ALIGNMENT_CENTER
+			cv.add_theme_constant_override("separation", 4)
+			cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			btn.add_child(cv)
+
+			var tag_wrap := CenterContainer.new()
+			tag_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var tag_pill := PanelContainer.new()
+			tag_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var tag_col := Color("#ffd9ea") if is_acc else Color("#ffe9b8")
+			tag_pill.add_theme_stylebox_override("panel", UIFactory.make_box(tag_col, 12, 1, card_rim, 2, 8, 2, 2))
+			var tag_lbl := UIFactory.make_label(_app._t("gift_tag_accessory" if is_acc else "gift_tag_sticker"), tag_fsz, UIFactory.COL_INK)
+			tag_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			tag_pill.add_child(tag_lbl)
+			tag_wrap.add_child(tag_pill)
+			cv.add_child(tag_wrap)
+
+			var ic := CenterContainer.new()
+			ic.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var src_p := str(it.get("src", ""))
+			var use_plush := is_acc or src_p.begins_with("res://assets/felt/")
+			ic.add_child(UIFactory.make_tex_rect(src_p, ac_img_sz if use_plush else st_img_sz, use_plush))
+			cv.add_child(ic)
+
+			var nl := UIFactory.make_label(_app._tp(str(it.get("en", "")), str(it.get("zh", ""))), name_fsz, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, true)
+			nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			cv.add_child(nl)
+
+			var cap_idx: int = idx
+			btn.pressed.connect(func():
+				var claimed := GameState.claim_reward_choice(cap_idx)
+				if claimed.is_empty():
+					return
+				AudioMgr.sfx_celebrate()
+				AudioMgr.sfx_star()
+				_app._stage.punch_zoom(0.05)
+				_app._stage.burst_confetti(_app.get_viewport_rect().size.x)
+				_app._stage.burst_stars(reward_holder.global_position + reward_holder.size * 0.5, 28, Color("#ffe066"))
+				if is_instance_valid(buddy):
+					buddy.play_celebrate_dance("play")
+				var cit: Dictionary = claimed.get("item", {})
+				AudioMgr.speak_bilingual(
+					"Yay! You picked %s!" % str(cit.get("en", "a gift")),
+					"太棒了！你選了%s！" % str(cit.get("zh", "新禮物"))
+				)
+				_build_claimed_reward_card(reward_holder, claimed, buddy, true)
+			)
+			row.add_child(btn)
 
 		if is_memory:
-			AudioMgr.speak_bilingual("Yay! You matched all the cards! Spin the gacha machine!", "太棒了！全部配對成功！快來轉轉毛氈扭蛋機！")
+			AudioMgr.speak_bilingual("Yay! You matched all the cards! Pick a gift you like!", "太棒了！全部配對成功！選一個你最喜歡的禮物吧！")
 		else:
-			AudioMgr.speak_bilingual("All done! Spin the gacha machine for a surprise!", "太棒了！快來轉轉毛氈扭蛋機！")
-
-		var captured_reward: Dictionary = reward.duplicate(true)
-		gacha.opened.connect(func():
-			# Consume last_reward immediately so rotating/rebuilding Celebrate NEVER re-opens the same prize!
-			GameState.last_reward = {}
-			AudioMgr.sfx_celebrate()
-			AudioMgr.sfx_star()
-			_app._stage.punch_zoom(0.06)
-			_app._stage.burst_confetti(_app.get_viewport_rect().size.x)
-			_app._stage.burst_stars(reward_holder.global_position + reward_holder.size * 0.5, 28, Color("#ffe066"))
-			buddy.play_celebrate_dance("play")
-			for ch in reward_holder.get_children():
-				ch.queue_free()
-
-			var card := PanelContainer.new()
-			card.name = "GachaRewardCard"
-			card.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fff8db"), 28, 3, UIFactory.COL_ORANGE, 7, 26, 16, 6))
-			UIFactory.add_stitch_to_panel(card, Color("#fff8db"), 28)
-			reward_holder.add_child(card)
-
-			var rvb := VBoxContainer.new()
-			rvb.alignment = BoxContainer.ALIGNMENT_CENTER
-			rvb.add_theme_constant_override("separation", 8)
-			card.add_child(rvb)
-
-			var it: Dictionary = captured_reward["item"]
-			var rtype: String = str(captured_reward["type"])
-			if rtype == "sticker":
-				rvb.add_child(UIFactory.make_label(_app._t("new_sticker"), 22, Color("#cf601d")))
-				var rc := CenterContainer.new()
-				rc.add_child(UIFactory.make_tex_rect(it["src"], Vector2(165, 120)))
-				rvb.add_child(rc)
-				rvb.add_child(UIFactory.make_label(_app._tp(it["en"], it["zh"]), 20, UIFactory.COL_INK))
-				AudioMgr.speak_bilingual("Wow! You got a new sticker!", "哇！轉出了一張新貼紙！")
-			elif rtype == "accessory":
-				rvb.add_child(UIFactory.make_label(_app._t("new_accessory"), 22, Color("#cf601d")))
-				var rc := CenterContainer.new()
-				rc.add_child(UIFactory.make_tex_rect(str(it.get("src", "")), Vector2(106, 106), true))
-				rvb.add_child(rc)
-				rvb.add_child(UIFactory.make_label(_app._tp(it["en"], it["zh"]), 20, UIFactory.COL_INK))
-				var wear_btn := UIFactory.make_pill_button(_app._t("btn_wear_now"), UIFactory.COL_PINK, "", 18, 46)
-				wear_btn.name = "BtnWearNow"
-				var cap_acc_id: String = str(it["id"])
-				wear_btn.pressed.connect(func():
-					AudioMgr.sfx_star()
-					GameState.equip_buddy_accessory(GameState.animal_id, cap_acc_id)
-					if is_instance_valid(buddy):
-						buddy.apply_outfit(GameState.get_buddy_outfit(GameState.animal_id), true)
-						buddy.play_hop()
-						_app._stage.burst_stars(buddy.global_position + buddy.size * 0.5, 18, Color("#ffe066"))
-						_app._stage.burst_hearts(buddy.global_position + buddy.size * 0.5, 8)
-				)
-				var wcc := CenterContainer.new()
-				wcc.add_child(wear_btn)
-				rvb.add_child(wcc)
-				AudioMgr.speak_bilingual("Wow! A new dress-up accessory!", "哇！轉出了可愛的新毛氈配件！")
-			else:
-				rvb.add_child(UIFactory.make_label(_app._t("new_song"), 22, Color("#cf601d")))
-				var rc := CenterContainer.new()
-				rc.add_child(UIFactory.make_tex_rect("res://assets/ui/music.svg", Vector2(86, 86), true, 4.0))
-				rvb.add_child(rc)
-				rvb.add_child(UIFactory.make_label(_app._tp(it["en"], it["zh"]), 22, UIFactory.COL_INK))
-				AudioMgr.speak_bilingual("Wow! You unlocked a new song!", "哇！解鎖了一首新歌曲！")
-
-			card.scale = Vector2(0.4, 0.4)
-			card.pivot_offset = Vector2(130, 90)
-			card.create_tween().tween_property(card, "scale", Vector2.ONE, 0.36).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		)
+			AudioMgr.speak_bilingual("All done! Pick a gift you like!", "太棒了！選一個你最喜歡的禮物吧！")
+	elif not reward.is_empty():
+		_build_claimed_reward_card(reward_holder, reward, buddy, false)
 	else:
 		var all_done := GameState.next_locked_sticker().is_empty() and GameState.next_locked_music().is_empty() and GameState.next_locked_accessory().is_empty()
 		var msg: String = _app._t("all_prizes_done") if all_done else (_app._t("memory_hint") if is_memory else _app._fmt_num("keep_trying_prize", GameState.unlock_min))
@@ -788,7 +881,6 @@ func build_settings_screen(host: Control) -> void:
 
 	list_vb.add_child(_make_setting_block(_app._t("set_reset"), [
 		[_app._t("reset_stickers"), false, func(): open_parent_gate(func(): GameState.reset_stickers(); _app.show_screen("settings", false))],
-		[_app._t("reset_songs"), false, func(): open_parent_gate(func(): GameState.reset_music(); _app.show_screen("settings", false))],
 		[_app._t("reset_accessories"), false, func(): open_parent_gate(func(): GameState.reset_accessories(); _app.show_screen("settings", false))],
 	]))
 
@@ -1190,7 +1282,7 @@ class PlacedStickerNode extends Control:
 		card.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fff7e8"), 22, 3, Color("#dec09b"), 6, 12, 10, 6))
 		UIFactory.add_stitch_to_panel(card, Color("#f4e2c6"), 22)
 		add_child(card)
-		card.add_child(UIFactory.make_tex_rect(sticker_def.get("src", ""), Vector2(118, 86)))
+		card.add_child(UIFactory.make_tex_rect(sticker_def.get("src", ""), Vector2(118, 86), str(sticker_def.get("src", "")).begins_with("res://assets/felt/")))
 
 		mouse_entered.connect(func():
 			_hovered = true

@@ -90,6 +90,15 @@ const FEELING_INFO := {
 	"surprised": {"en": "Surprised", "zh": "驚訝", "icon": "res://assets/items/surprised.svg", "color": Color("#ffe599")},
 }
 
+const BASE_STICKERS := [
+	{"id": "base-sun", "en": "Sunny", "zh": "大太陽", "src": "res://assets/felt/items/sun.png", "free": true},
+	{"id": "base-rainbow", "en": "Rainbow", "zh": "彩虹", "src": "res://assets/felt/items/rainbow.png", "free": true},
+	{"id": "base-flower", "en": "Flower", "zh": "小花", "src": "res://assets/felt/items/flower.png", "free": true},
+	{"id": "base-star", "en": "Star", "zh": "星星", "src": "res://assets/felt/items/star-item.png", "free": true},
+	{"id": "base-butterfly", "en": "Butterfly", "zh": "蝴蝶", "src": "res://assets/felt/items/ani-butterfly.png", "free": true},
+	{"id": "base-tree", "en": "Tree", "zh": "大樹", "src": "res://assets/felt/items/tree.png", "free": true},
+]
+
 const STICKER_BOOKS := [
 	{
 		"id": 1, "en": "Book 1 · Friends", "zh": "第 1 本 · 好朋友",
@@ -237,6 +246,7 @@ const TRAD_TO_SIMP := {
 	"許": "许", "軌": "轨", "軟": "软", "蔭": "荫", "著": "着",
 	"屬": "属", "碼": "码", "暫": "暂", "餘": "余", "儲": "储", "輸": "输", "預": "预",
 	"週": "周", "彙": "汇", "議": "议", "態": "态", "統": "统", "報": "报",
+	"礎": "础", "獲": "获", "創": "创",
 }
 
 const MEMORY_ITEM_POOL: Array[String] = [
@@ -249,10 +259,12 @@ const UI_STRINGS := {
 	"app_kicker": {"en": "For little helpers", "zh": "給小小好幫手"},
 	"app_title": {"en": "Happy Buddy", "zh": "快樂夥伴"},
 	"pick_mode_hint": {"en": "Tap a mode to play!", "zh": "點一個模式開始玩！"},
-	"first_play_today": {"en": "First play today", "zh": "今天第一次玩"},
-	"streak_fmt": {"en": "%d-day streak", "zh": "連續玩了 %d 天"},
+	"first_play_today": {"en": "Let's play today!", "zh": "今天一起玩吧"},
+	"streak_fmt": {"en": "Played %d days", "zh": "一起玩了 %d 天"},
+	"played_day_one": {"en": "Played 1 day", "zh": "一起玩了 1 天"},
+	"welcome_back_fmt": {"en": "Welcome back! %d days", "zh": "歡迎回來！已玩 %d 天"},
 	"mode_daily": {"en": "Daily Play", "zh": "每日挑戰"},
-	"mode_daily_desc": {"en": "%d questions · unlock prizes", "zh": "%d 題闖關 · 解鎖貼紙歌曲"},
+	"mode_daily_desc": {"en": "%d questions · collect prizes", "zh": "%d 題闖關 · 收集貼紙配件"},
 	"mode_practice": {"en": "Practice", "zh": "自由練習"},
 	"mode_practice_desc": {"en": "Free play · no limit", "zh": "輕鬆玩 · 隨時換主題"},
 	"mode_find": {"en": "Find It", "zh": "找東西"},
@@ -260,7 +272,7 @@ const UI_STRINGS := {
 	"mode_memory": {"en": "Memory", "zh": "記憶配對"},
 	"memory_title": {"en": "Memory Match", "zh": "記憶配對"},
 	"memory_sub_fmt": {"en": "Tap two cards to match! %d/%d", "zh": "翻兩張找一樣的！已配對 %d/%d"},
-	"memory_hint": {"en": "Medium & Big boards unlock a sticker or song!", "zh": "中等和進階配對成功可以解鎖新貼紙或歌曲！"},
+	"memory_hint": {"en": "Medium & Big boards unlock a sticker or dress-up!", "zh": "中等和進階配對成功可以收集新貼紙或配件！"},
 	"memory_size_2": {"en": "2 Pairs", "zh": "2 對"},
 	"memory_size_3": {"en": "3 Pairs", "zh": "3 對"},
 	"memory_size_6": {"en": "6 Pairs", "zh": "6 對"},
@@ -300,9 +312,14 @@ const UI_STRINGS := {
 	"try_again": {"en": "Try again!", "zh": "再試一次喔！"},
 	"all_done": {"en": "All done! Great job!", "zh": "太棒了！全部完成！"},
 	"great_friend": {"en": "You're a super helper!", "zh": "你是最棒的小幫手！"},
-	"new_sticker": {"en": "New sticker unlocked!", "zh": "解鎖新貼紙啦！"},
+	"new_sticker": {"en": "New sticker gift!", "zh": "獲得新貼紙啦！"},
 	"new_song": {"en": "New song unlocked!", "zh": "解鎖新歌曲啦！"},
 	"tap_open_gift": {"en": "Tap the gift box to open!", "zh": "點一點打開驚喜禮物盒！"},
+	"pick_gift_prompt": {"en": "Pick 1 gift you like!", "zh": "選一個你最喜歡的禮物吧！"},
+	"gift_tag_sticker": {"en": "Sticker", "zh": "貼紙"},
+	"gift_tag_accessory": {"en": "Dress-Up", "zh": "變裝配件"},
+	"btn_stick_now": {"en": "Put on Canvas!", "zh": "貼到畫布上！"},
+	"sticker_book_base": {"en": "Starter · Felt", "zh": "基礎 · 毛氈貼紙"},
 	"village_hint": {"en": "Tap a friend or a toy house!", "zh": "點一隻毛氈夥伴，或走進小屋玩！"},
 	"start_play": {"en": "Let's Go!", "zh": "出發去玩！"},
 	"drag_hint": {"en": "Tap or drag a toy to your buddy!", "zh": "點一點，或拖給夥伴玩！"},
@@ -330,10 +347,10 @@ const UI_STRINGS := {
 	"wardrobe_title": {"en": "Buddy Wardrobe", "zh": "夥伴變裝衣櫃"},
 	"wardrobe_sub": {"en": "Tap wool accessories to dress up your buddy!", "zh": "點一點毛氈配件，幫夥伴打扮得超可愛！"},
 	"wardrobe_clear": {"en": "Take Off", "zh": "全部脫下"},
-	"wardrobe_locked_hint": {"en": "Play & spin the Gacha to unlock!", "zh": "玩遊戲轉扭蛋就能解鎖喔！"},
-	"gacha_prompt": {"en": "Tap to spin the Wool Gacha!", "zh": "點一點轉開羊毛氈扭蛋機！"},
-	"gacha_spin_btn": {"en": "Spin!", "zh": "轉扭蛋！"},
-	"new_accessory": {"en": "New dress-up item!", "zh": "轉到新變裝配件啦！"},
+	"wardrobe_locked_hint": {"en": "Finish a game and pick this gift!", "zh": "玩完遊戲就能自己選這個禮物喔！"},
+	"gacha_prompt": {"en": "Pick 1 gift you like!", "zh": "選一個你最喜歡的禮物吧！"},
+	"gacha_spin_btn": {"en": "Pick!", "zh": "選這個！"},
+	"new_accessory": {"en": "New dress-up gift!", "zh": "獲得新變裝配件啦！"},
 	"btn_wear_now": {"en": "Wear Now!", "zh": "立刻戴上！"},
 	"peekaboo_fmt": {"en": "Peek-a-boo! %s!", "zh": "躲貓貓！找到%s啦！"},
 	"find_sub_day": {"en": "Daytime Find", "zh": "白天找一找"},
@@ -348,24 +365,25 @@ const UI_STRINGS := {
 	"reset_accessories": {"en": "Reset Wardrobe", "zh": "重置變裝配件"},
 	"quiet_book_play": {"en": "Sticker Canvas", "zh": "自由貼貼樂"},
 	"quiet_book_album": {"en": "Sticker Album", "zh": "貼紙收藏冊"},
-	"canvas_empty": {"en": "Tap any unlocked sticker below to stick it here!", "zh": "點下面的貼紙貼到草地上，還能拖來拖去喔！"},
+	"canvas_empty": {"en": "Tap any sticker below to decorate your meadow!", "zh": "點下面的貼紙貼到草地上，還能拖來拖去喔！"},
+	"canvas_full": {"en": "Your canvas is super full! Tap Clear to make a new one!", "zh": "畫布貼得好滿囉！點清空就能再創作一張喔！"},
 	"canvas_clear": {"en": "Clear", "zh": "清空畫布"},
 	"dance_party_title": {"en": "Music Box Party", "zh": "毛氈音樂派對"},
 	"dance_party_hint": {"en": "Tap a yarn disc to spin & dance!", "zh": "點一張彩色唱片放上去，大家一起跳舞！"},
 	"choose_level_short": {"en": "Difficulty", "zh": "選難度"},
 	"choose_topic_short": {"en": "Topic", "zh": "選主題"},
 	"choose_room_short": {"en": "Room", "zh": "選房間"},
-	"keep_trying_prize": {"en": "Get %d+ right to unlock a new prize!", "zh": "答對 %d 題以上就能解鎖新獎品喔！"},
-	"all_prizes_done": {"en": "You unlocked every sticker and song!", "zh": "所有貼紙和歌曲都收集完啦！"},
+	"keep_trying_prize": {"en": "Get %d+ right to pick a new gift!", "zh": "答對 %d 題以上就能挑選新禮物喔！"},
+	"all_prizes_done": {"en": "You collected every sticker and dress-up!", "zh": "所有貼紙和配件都收集完啦！"},
 	"btn_play_again": {"en": "Play Again", "zh": "再玩一次"},
 	"btn_new_friend": {"en": "New Friend", "zh": "換新夥伴"},
 	"btn_home": {"en": "Home", "zh": "回首頁"},
 	"sticker_book_title": {"en": "Sticker Book", "zh": "貼紙簿"},
-	"sticker_hint": {"en": "Finish Daily Play or Find It to unlock stickers!", "zh": "完成每日挑戰或找東西，就能收集貼紙喔！"},
+	"sticker_hint": {"en": "Finish a game to pick more sticker gifts!", "zh": "玩完遊戲就能自己挑選更多貼紙禮物喔！"},
 	"song_book_title": {"en": "Song Book", "zh": "歌曲庫"},
 	"bg_music_section": {"en": "Background Music (Free)", "zh": "背景音樂（隨時聽）"},
 	"unlock_music_section": {"en": "Unlockable Songs", "zh": "解鎖歌曲"},
-	"song_hint": {"en": "Tap an unlocked song to play or stop!", "zh": "點已解鎖的歌曲就能播放或停止！"},
+	"song_hint": {"en": "All 14 songs are ready! Tap a yarn disc to play!", "zh": "14 首歌曲全部開放！點一張唱片就能聽！"},
 	"now_playing": {"en": "Playing", "zh": "播放中"},
 	"locked": {"en": "Locked", "zh": "尚未解鎖"},
 	"tap_to_play": {"en": "Play", "zh": "播放"},
@@ -525,12 +543,41 @@ func get_find_scene(scene_id: String) -> Dictionary:
 func get_item(item_id: String) -> Dictionary:
 	return ITEMS.get(item_id, {"id": item_id, "en": item_id.capitalize(), "zh": item_id, "type": "word"})
 
-func all_stickers() -> Array:
+func all_base_stickers() -> Array:
+	return BASE_STICKERS.duplicate()
+
+func all_unlock_stickers() -> Array:
 	var out: Array = []
 	for b in STICKER_BOOKS:
 		for s in b["stickers"]:
 			out.append(s)
 	return out
+
+func all_stickers() -> Array:
+	var out: Array = []
+	for s in BASE_STICKERS:
+		out.append(s)
+	for b in STICKER_BOOKS:
+		for s in b["stickers"]:
+			out.append(s)
+	return out
+
+func all_sticker_books() -> Array:
+	var out: Array = [{
+		"id": 0,
+		"en": UI_STRINGS["sticker_book_base"]["en"],
+		"zh": UI_STRINGS["sticker_book_base"]["zh"],
+		"stickers": BASE_STICKERS,
+	}]
+	for b in STICKER_BOOKS:
+		out.append(b)
+	return out
+
+func get_sticker(sid: String) -> Dictionary:
+	for s in all_stickers():
+		if s["id"] == sid:
+			return s
+	return {}
 
 func all_music() -> Array:
 	var out: Array = []

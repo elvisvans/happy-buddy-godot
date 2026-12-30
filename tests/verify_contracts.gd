@@ -46,7 +46,7 @@ func _run_all() -> void:
 		_finish()
 		return
 
-	# Snapshot GameState & raw save file so tests are non-destructive
+	# Snapshot GameState, raw save file & backup file so tests are non-destructive
 	var save_existed := FileAccess.file_exists(game_state.SAVE_PATH)
 	var save_bytes := PackedByteArray()
 	if save_existed:
@@ -54,6 +54,13 @@ func _run_all() -> void:
 		if rf:
 			save_bytes = rf.get_buffer(rf.get_length())
 			rf.close()
+	var bak_existed := FileAccess.file_exists(game_state.SAVE_BACKUP_PATH)
+	var bak_bytes := PackedByteArray()
+	if bak_existed:
+		var rbf := FileAccess.open(game_state.SAVE_BACKUP_PATH, FileAccess.READ)
+		if rbf:
+			bak_bytes = rbf.get_buffer(rbf.get_length())
+			rbf.close()
 	var state_snapshot: Dictionary = game_state.to_dict()
 	game_state.unlock_play_limit(true)
 
@@ -69,8 +76,11 @@ func _run_all() -> void:
 	await _test_r9_feature5_and_plush_audit(game_data, game_state)
 	await _test_r10_en_female_voice_pack_and_easy3(game_data, game_state, audio_mgr)
 	await _test_r11_parent_gate_lock_dashboard_eyecare(game_data, game_state)
+	_test_r12_save_schema_version_and_migration(game_state)
+	await _test_r13_open_music_and_cumulative_days(game_data, game_state)
+	await _test_r14_self_pick_gifts_base_stickers_and_canvas(game_data, game_state)
 
-	# Restore GameState & save file cleanly
+	# Restore GameState, save file & backup file cleanly
 	game_state.apply_dict(state_snapshot)
 	if save_existed:
 		var wf := FileAccess.open(game_state.SAVE_PATH, FileAccess.WRITE)
@@ -79,6 +89,13 @@ func _run_all() -> void:
 			wf.close()
 	elif FileAccess.file_exists(game_state.SAVE_PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(game_state.SAVE_PATH))
+	if bak_existed:
+		var wbf := FileAccess.open(game_state.SAVE_BACKUP_PATH, FileAccess.WRITE)
+		if wbf:
+			wbf.store_buffer(bak_bytes)
+			wbf.close()
+	elif FileAccess.file_exists(game_state.SAVE_BACKUP_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(game_state.SAVE_BACKUP_PATH))
 
 	_finish()
 
@@ -356,9 +373,10 @@ func _test_r1_runtime_memory_flow(game_data: Node, game_state: Node) -> void:
 			_check(not bool(main.get("_memory_locked")), "Board must unlock after mismatch flip-back")
 			_check(not bool(p0[0].get("flipped")) and not bool(p1[0].get("flipped")), "Mismatched cards must flip back face-down")
 
-			# 3. Win 2-pair board -> unlocks first reward immediately (sticker first!), celebrate hides keep_trying_prize
+			# 3. Win 2-pair board -> prepares visible self-pick gift choices (no random auto-unlock), celebrate hides keep_trying_prize
 			game_state.unlocked_stickers.clear()
 			game_state.unlocked_music.clear()
+			game_state.unlocked_accessories.clear()
 			_tap_memory_card(p0[0])
 			_tap_memory_card(p0[1])
 			_tap_memory_card(p1[0])
@@ -370,9 +388,14 @@ func _test_r1_runtime_memory_flow(game_data: Node, game_state: Node) -> void:
 				if str(main.get("_current_screen")) == "celebrate":
 					break
 			_check(str(main.get("_current_screen")) == "celebrate", "Winning 2-pair Memory board must transition to celebrate screen")
-			_check(not game_state.last_reward.is_empty(), "Winning 2-pair Memory board must immediately unlock a reward for toddler pacing")
-			_check(str(game_state.last_reward.get("type", "")) == "sticker" and game_state.unlocked_stickers.size() == 1,
-				"First-ever reward must unlock Sticker #1 (got %s, stickers=%d)" % [str(game_state.last_reward.get("type", "")), game_state.unlocked_stickers.size()])
+			_check(game_state.pending_reward_choices.size() >= 2, "Winning 2-pair Memory board must present visible self-pick gift choices (got %d)" % game_state.pending_reward_choices.size())
+			_check(main.find_child("CelebrateGacha", true, false) == null, "Celebrate screen must NOT render random CelebrateGacha")
+			var pick_btn0 := main.find_child("GiftChoiceCard_0", true, false) as Button
+			if _check(is_instance_valid(pick_btn0), "Celebrate screen must render visible GiftChoiceCard_0"):
+				pick_btn0.emit_signal("pressed")
+				await process_frame
+				_check(not game_state.last_reward.is_empty() and game_state.pending_reward_choices.is_empty(),
+					"Picking GiftChoiceCard_0 must claim chosen gift and clear pending_reward_choices")
 			var lbl_texts := _collect_label_texts(main)
 			var keep_trying_zh: String = str(game_data.t("keep_trying_prize", "zh", game_state.zh_script)).replace("%d", str(game_state.unlock_min))
 			var keep_trying_en: String = str(game_data.t("keep_trying_prize", "en", game_state.zh_script)).replace("%d", str(game_state.unlock_min))
@@ -397,9 +420,10 @@ func _test_r1_runtime_memory_flow(game_data: Node, game_state: Node) -> void:
 			await create_timer(1.05).timeout
 			_check(str(main.get("_current_screen")) == "title", "Leaving Memory before win timer fires must cancel transition to celebrate")
 
-			# 5. Win 3-pair board -> unlocks a reward when prizes remain
+			# 5. Win 3-pair board -> prepares visible gift choices when prizes remain
 			game_state.unlocked_stickers.clear()
 			game_state.unlocked_music.clear()
+			game_state.unlocked_accessories.clear()
 			game_state.mode = "memory"
 			game_state.set("memory_pairs", 3)
 			main.show_screen("memory", false)
@@ -420,7 +444,7 @@ func _test_r1_runtime_memory_flow(game_data: Node, game_state: Node) -> void:
 					if str(main.get("_current_screen")) == "celebrate":
 						break
 				_check(str(main.get("_current_screen")) == "celebrate", "Winning 3-pair board must reach celebrate screen")
-				_check(not game_state.last_reward.is_empty(), "Winning 3-pair Memory board must unlock a reward via unlock_any_reward()")
+				_check(game_state.pending_reward_choices.size() >= 2, "Winning 3-pair Memory board must prepare visible gift choices")
 
 	# 6. Regression: Memory Match HUD formatting in lang="both", "en", and "zh" + _memory_lang_btn toggle
 	game_state.set_lang("both")
@@ -782,6 +806,10 @@ func _test_r6_flagship_polish_invariants(game_data: Node, game_state: Node) -> v
 			all_text += str(r.get("prompt_en", "")) + str(r.get("prompt_zh", "")) + str(r.get("praise_en", "")) + str(r.get("praise_zh", ""))
 		for acc in game_data.all_accessories():
 			all_text += str(acc.get("en", "")) + str(acc.get("zh", ""))
+		for st in game_data.all_stickers():
+			all_text += str(st.get("en", "")) + str(st.get("zh", ""))
+		for bk in game_data.all_sticker_books():
+			all_text += str(bk.get("en", "")) + str(bk.get("zh", ""))
 		var checked_cp := {}
 		var missing_chars: Array[String] = []
 		for i in range(all_text.length()):
@@ -898,7 +926,7 @@ func _test_r6_flagship_polish_invariants(game_data: Node, game_state: Node) -> v
 				var fb_rect := feed_badge.get_global_rect()
 				_check(not fb_rect.intersects(b_rect), "Feed feedback badge overlaps Buddy (%s vs %s)" % [str(fb_rect), str(b_rect)])
 
-	# R6.6 — First-Round Reward Unlock (Find It + Daily Play) + Immediate Hub Counter Sync + Save/Reload Persistence
+	# R6.6 — First-Round Self-Pick Reward Unlock (Find It + Daily Play) + Immediate Hub Counter Sync + Save/Reload Persistence
 	game_state.unlocked_stickers.clear()
 	game_state.unlocked_music.clear()
 	game_state.unlocked_accessories.clear()
@@ -908,11 +936,22 @@ func _test_r6_flagship_polish_invariants(game_data: Node, game_state: Node) -> v
 	game_state.results = ["right", "wrong", "wrong", "wrong", "wrong", "wrong", "wrong", "wrong", "wrong", "wrong"]
 	play_mod.call("finish_session", false)
 	await process_frame
-	_check(not game_state.last_reward.is_empty(), "Completing first-ever Find It round must ALWAYS unlock first reward")
-	_check(game_state.unlocked_stickers.size() == 1, "First-ever reward must unlock Sticker 1/29, got %d" % game_state.unlocked_stickers.size())
-	_check(game_state.sticker_progress() == "1/%d" % game_data.all_stickers().size(), "Expected sticker_progress 1/29, got %s" % game_state.sticker_progress())
+	_check(game_state.pending_reward_choices.size() >= 2, "Completing first-ever Find It round must ALWAYS offer visible gift choices")
+	var st_choice_idx := -1
+	for ci in range(game_state.pending_reward_choices.size()):
+		if str((game_state.pending_reward_choices[ci] as Dictionary).get("type", "")) == "sticker":
+			st_choice_idx = ci
+			break
+	_check(st_choice_idx >= 0, "First-ever gift choices must include at least one sticker choice")
+	var pick_st_btn := main.find_child("GiftChoiceCard_%d" % st_choice_idx, true, false) as Button
+	if _check(is_instance_valid(pick_st_btn), "Celebrate screen missing GiftChoiceCard_%d" % st_choice_idx):
+		pick_st_btn.emit_signal("pressed")
+		await process_frame
+	_check(game_state.unlocked_stickers.size() == 1, "Picking first sticker gift must unlock 1 earned sticker, got %d" % game_state.unlocked_stickers.size())
+	var expected_prog := "%d/%d" % [game_data.BASE_STICKERS.size() + 1, game_data.all_stickers().size()]
+	_check(game_state.sticker_progress() == expected_prog, "Expected sticker_progress %s, got %s" % [expected_prog, game_state.sticker_progress()])
 
-	# Return to Village Hub -> Stickers badge MUST immediately display "1/29"
+	# Return to Village Hub -> Stickers badge MUST immediately display updated count (base + 1)
 	main.show_screen("title", false)
 	await process_frame
 	var hub_ref: Variant = main.get("_hub_screen")
@@ -922,21 +961,21 @@ func _test_r6_flagship_polish_invariants(game_data: Node, game_state: Node) -> v
 	_check(is_instance_valid(qb_lm) and str(qb_lm.get("badge_text")) == game_state.sticker_progress(),
 		"Village Hub Stickers landmark must immediately reflect '%s', got '%s'" % [game_state.sticker_progress(), str(qb_lm.get("badge_text")) if is_instance_valid(qb_lm) else "null"])
 
-	# Unlock a 2nd reward while staying on Village Hub -> Songs badge live-updates via GameState.state_changed!
+	# Unlock a 2nd reward while staying on Village Hub -> awards 1st Accessory (since all 14 songs are open!)
 	game_state.unlock_any_reward()
 	await process_frame
-	_check(game_state.unlocked_music.size() == 1, "Second reward should unlock first Song (1/8), got %d" % game_state.unlocked_music.size())
-	_check(is_instance_valid(jb_lm) and str(jb_lm.get("badge_text")) == game_state.music_progress(),
-		"Village Hub Songs landmark must live-sync to '%s', got '%s'" % [game_state.music_progress(), str(jb_lm.get("badge_text")) if is_instance_valid(jb_lm) else "null"])
+	_check(game_state.unlocked_accessories.size() == 1, "Second reward should unlock first Accessory (1/8) now that songs are open, got %d" % game_state.unlocked_accessories.size())
+	_check(is_instance_valid(jb_lm) and str(jb_lm.get("badge_text")) == game_state.music_progress() and not ("/" in str(jb_lm.get("badge_text"))),
+		"Village Hub Songs landmark must show playable count without locked fraction ('%s'), got '%s'" % [game_state.music_progress(), str(jb_lm.get("badge_text")) if is_instance_valid(jb_lm) else "null"])
 
 	# Verify save_all -> wipe memory -> load_all persistence!
 	var expected_st: Array = game_state.unlocked_stickers.duplicate()
-	var expected_mu: Array = game_state.unlocked_music.duplicate()
+	var expected_ac: Array = game_state.unlocked_accessories.duplicate()
 	game_state.unlocked_stickers.clear()
-	game_state.unlocked_music.clear()
+	game_state.unlocked_accessories.clear()
 	game_state.load_all()
 	_check(game_state.unlocked_stickers == expected_st, "Reloaded unlocked_stickers mismatch: %s vs %s" % [str(game_state.unlocked_stickers), str(expected_st)])
-	_check(game_state.unlocked_music == expected_mu, "Reloaded unlocked_music mismatch: %s vs %s" % [str(game_state.unlocked_music), str(expected_mu)])
+	_check(game_state.unlocked_accessories == expected_ac, "Reloaded unlocked_accessories mismatch: %s vs %s" % [str(game_state.unlocked_accessories), str(expected_ac)])
 
 	# R6.7 — All Screens Switch Cleanly Without Error
 	var screen_host := main.get("_screen_host") as Control
@@ -1161,7 +1200,7 @@ func _test_r8_wardrobe_gacha_and_growing_meadow(game_data: Node, game_state: Nod
 		_check(tex != null, "Accessory '%s' failed to load Texture2D: %s" % [str(acc.get("id", "")), src])
 		_check(str(acc.get("slot", "")) in ["head", "face", "neck"], "Accessory '%s' has invalid slot" % str(acc.get("id", "")))
 
-	# 2. Toddler cadence: Game 1 -> Sticker, Game 2 -> Song, Game 3 -> Accessory!
+	# 2. Toddler cadence (songs freely open!): Game 1 -> Sticker, Game 2 -> Accessory, Game 3 -> Sticker or Accessory
 	game_state.unlocked_stickers.clear()
 	game_state.unlocked_music.clear()
 	game_state.unlocked_accessories.clear()
@@ -1172,9 +1211,9 @@ func _test_r8_wardrobe_gacha_and_growing_meadow(game_data: Node, game_state: Nod
 	var r2: Dictionary = game_state.unlock_any_reward()
 	var r3: Dictionary = game_state.unlock_any_reward()
 	_check(str(r1.get("type", "")) == "sticker", "Game 1 reward must be sticker, got %s" % str(r1))
-	_check(str(r2.get("type", "")) == "music", "Game 2 reward must be music, got %s" % str(r2))
-	_check(str(r3.get("type", "")) == "accessory", "Game 3 reward must be accessory, got %s" % str(r3))
-	_check(game_state.unlocked_accessories.size() == 1, "Expected 1 unlocked accessory after Game 3")
+	_check(str(r2.get("type", "")) == "accessory", "Game 2 reward must be accessory (all songs open!), got %s" % str(r2))
+	_check(str(r3.get("type", "")) in ["sticker", "accessory"], "Game 3 reward must be sticker or accessory (never locked music), got %s" % str(r3))
+	_check(game_state.unlocked_accessories.size() >= 1, "Expected >=1 unlocked accessory after Game 3")
 
 	# 3. Multi-slot outfit equip, toggle, and full disk save/load persistence
 	game_state.unlocked_accessories.append("acc_glasses")
@@ -1270,28 +1309,32 @@ func _test_r8_wardrobe_gacha_and_growing_meadow(game_data: Node, game_state: Nod
 					"Clicking acc_flower in WardrobeModal must equip it on active buddy")
 		main.call("_close_modal")
 
-	# 4d. Celebrate screen with Gacha Machine -> spin -> reveal accessory + Wear Now!
-	game_state.last_reward = {"type": "accessory", "item": game_data.get_accessory("acc_star")}
+	# 4d. Celebrate screen with Visible Self-Pick Gift Choices (NO random gacha!) -> pick accessory + Wear Now!
+	game_state.unlocked_accessories.erase("acc_star")
+	game_state.last_reward = {}
+	game_state.pending_reward_choices = [
+		{"type": "sticker", "item": game_data.get_sticker("p1-2")},
+		{"type": "accessory", "item": game_data.get_accessory("acc_star")},
+	]
 	main.show_screen("celebrate", false)
 	await process_frame
 	await process_frame
-	var gacha := main.find_child("CelebrateGacha", true, false) as Control
-	if _check(is_instance_valid(gacha), "Celebrate screen must render WardrobeGacha.FeltGachaMachine"):
-		gacha.call("spin")
-		var revealed := false
-		for _w in range(30):
-			await create_timer(0.05).timeout
-			if main.find_child("GachaRewardCard", true, false) != null:
-				revealed = true
-				break
-		_check(revealed, "Spinning CelebrateGacha must reveal GachaRewardCard!")
-		_check(game_state.last_reward.is_empty(), "Opening CelebrateGacha must consume/clear GameState.last_reward so rebuilds never repeat the prize!")
+	_check(main.find_child("CelebrateGacha", true, false) == null, "Celebrate screen must NOT show random CelebrateGacha anymore")
+	var pick_acc_btn := main.find_child("GiftChoiceCard_1", true, false) as Button
+	if _check(is_instance_valid(pick_acc_btn), "Celebrate screen must render visible GiftChoiceCard_1 for acc_star"):
+		pick_acc_btn.emit_signal("pressed")
+		await process_frame
+		await process_frame
+		_check(main.find_child("PickedRewardCard", true, false) != null, "Picking GiftChoiceCard_1 must reveal PickedRewardCard")
+		_check(game_state.pending_reward_choices.is_empty(), "Picking a gift must clear pending_reward_choices so rebuilds never allow double-claiming!")
+		_check("acc_star" in game_state.unlocked_accessories, "Picking acc_star must unlock it")
+		_check(not ("p1-2" in game_state.unlocked_stickers), "Unchosen gift p1-2 must stay locked")
 		var wear_now := main.find_child("BtnWearNow", true, false) as Button
 		if _check(is_instance_valid(wear_now), "Accessory reveal card must show BtnWearNow"):
 			wear_now.emit_signal("pressed")
 			await process_frame
 			_check(game_state.get_buddy_outfit("cat").get("head", "") == "acc_star",
-				"Clicking BtnWearNow must equip newly won acc_star immediately!")
+				"Clicking BtnWearNow must equip newly picked acc_star immediately!")
 
 	# 5. Random sticker selection & zero duplicate unlocks across 15 fresh draws (NEVER stuck on Anpanman p1-1!)
 	var seen_first_stickers := {}
@@ -2131,6 +2174,556 @@ func _test_r11_parent_gate_lock_dashboard_eyecare(game_data: Node, game_state: N
 	for card_name in ["DashCard1_Weekly", "DashCard2_Vocab", "DashCard3_Domains", "DashCard4_CoPlay"]:
 		_check(main.find_child(card_name, true, false) != null, "Progress Dashboard missing %s" % card_name)
 	rw_mod.set("settings_tab", "settings")
+
+	main.queue_free()
+	await process_frame
+	await process_frame
+
+# ------------------------------------------------------------------------------
+# R12: Save Schema Version, Legacy Key Preservation, Backup & Lossless Migration
+# ------------------------------------------------------------------------------
+func _test_r12_save_schema_version_and_migration(game_state: Node) -> void:
+	print("[R12] Checking schema_version, legacy v1 lossless migration, backup & corrupt-save protection...")
+
+	# 1. Legacy storage key & path must remain unchanged
+	_check(game_state.WEB_SAVE_KEY == "hb-godot-save-v1", "WEB_SAVE_KEY must remain 'hb-godot-save-v1'")
+	_check(game_state.SAVE_PATH == "user://happy_buddy_save.json", "SAVE_PATH must remain 'user://happy_buddy_save.json'")
+	_check(game_state.SAVE_SCHEMA_VERSION == 2, "SAVE_SCHEMA_VERSION expected 2, got %d" % int(game_state.SAVE_SCHEMA_VERSION))
+	_check(game_state.SAVE_BACKUP_PATH != "" and game_state.SAVE_BACKUP_PATH != game_state.SAVE_PATH,
+		"SAVE_BACKUP_PATH must be a distinct path from SAVE_PATH")
+	_check(game_state.WEB_SAVE_BACKUP_KEY != "" and game_state.WEB_SAVE_BACKUP_KEY != game_state.WEB_SAVE_KEY,
+		"WEB_SAVE_BACKUP_KEY must be distinct from WEB_SAVE_KEY")
+
+	# 2. Construct a full legacy v1 save WITHOUT schema_version covering every persisted field
+	var legacy_dict := {
+		"play_questions": 15,
+		"unlock_min": 12,
+		"show_choice_labels": true,
+		"lang": "both",
+		"zh_script": "simp",
+		"zh_dialect": "cantonese",
+		"speak_style": "word",
+		"en_voice_mode": "cat",
+		"parent_gate": false,
+		"parent_pin": "6789",
+		"limit_enabled": true,
+		"limit_max_rounds": 5,
+		"limit_max_minutes": 20,
+		"limit_cooldown_minutes": 30,
+		"limit_rounds_used": 2,
+		"limit_play_seconds": 345,
+		"limit_locked_until_unix": 0,
+		"night_warm_mode": true,
+		"reduce_motion": true,
+		"weekly_play_log": {"2026-12-28": {"seconds": 480, "rounds": 2}},
+		"vocab_mastery": {
+			"zh": {"apple": {"seen": 3, "right": 2, "last_day": "2026-12-28"}},
+			"en": {"banana": {"seen": 5, "right": 4, "last_day": "2026-12-28"}},
+		},
+		"domain_stats": {"life": {"played": 8, "right": 7}},
+		"unlocked_stickers": ["p1-1", "p1-3", "p2-7"],
+		"unlocked_music": ["m-twinkle", "m-bingo"],
+		"unlocked_accessories": ["acc_crown", "acc_star"],
+		"buddy_outfits": {"cat": {"head": "acc_crown", "neck": "acc_star"}},
+		"placed_stickers": [
+			{"id": "p1-1", "x": 0.25, "y": 0.40},
+			{"id": "p2-7", "x": 0.72, "y": 0.65},
+		],
+		"streak_days": 9,
+		"streak_last_date": "2026-12-28",
+		"completed_rounds": 14,
+		"animal_id": "cat",
+		"memory_pairs": 6,
+	}
+	_check(not legacy_dict.has("schema_version"), "Test fixture must omit schema_version")
+	_check(game_state.detect_schema_version(legacy_dict) == 1, "Unversioned legacy save must be detected as version 1")
+	_check(game_state.needs_migration(legacy_dict) == true, "Unversioned legacy save must require migration")
+
+	# Clean existing files before testing fresh legacy migration
+	if FileAccess.file_exists(game_state.SAVE_BACKUP_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(game_state.SAVE_BACKUP_PATH))
+	var legacy_raw := JSON.stringify(legacy_dict)
+	var lf := FileAccess.open(game_state.SAVE_PATH, FileAccess.WRITE)
+	lf.store_string(legacy_raw)
+	lf.close()
+
+	# Reset in-memory state to defaults first to prove load_all() restores every field from disk
+	game_state.apply_dict({
+		"play_questions": 10, "unlock_min": 5, "show_choice_labels": false, "lang": "zh",
+		"zh_script": "trad", "zh_dialect": "mandarin", "speak_style": "sentence", "en_voice_mode": "buddy",
+		"parent_gate": true, "parent_pin": "1234", "limit_enabled": false, "limit_max_rounds": 3,
+		"limit_max_minutes": 15, "limit_cooldown_minutes": 15, "limit_rounds_used": 0, "limit_play_seconds": 0,
+		"limit_locked_until_unix": 0, "night_warm_mode": false, "reduce_motion": false,
+		"weekly_play_log": {}, "vocab_mastery": {"zh": {}, "en": {}}, "domain_stats": {},
+		"unlocked_stickers": [], "unlocked_music": [], "unlocked_accessories": [], "buddy_outfits": {},
+		"placed_stickers": [], "streak_days": 0, "streak_last_date": "", "completed_rounds": 0,
+		"animal_id": "bunny", "memory_pairs": 2,
+	})
+
+	# Load legacy save -> must create backup, migrate losslessly, and stamp schema_version
+	game_state.load_all()
+	_check(game_state.last_migration_status == "migrated",
+		"Legacy load_all() expected status 'migrated', got '%s'" % str(game_state.last_migration_status))
+	_check(FileAccess.file_exists(game_state.SAVE_BACKUP_PATH), "Migration must create backup at SAVE_BACKUP_PATH")
+	var bak_read := FileAccess.open(game_state.SAVE_BACKUP_PATH, FileAccess.READ)
+	var bak_text := bak_read.get_as_text() if bak_read else ""
+	if bak_read:
+		bak_read.close()
+	_check(bak_text == legacy_raw, "Backup file must preserve the exact raw pre-migration legacy JSON")
+
+	# Verify EVERY single setting, collection, placement, parent lock & analytics record survived
+	_check(game_state.play_questions == 15 and game_state.unlock_min == 12, "Legacy play_questions/unlock_min lost")
+	_check(game_state.show_choice_labels == true and game_state.lang == "both", "Legacy show_choice_labels/lang lost")
+	_check(game_state.zh_script == "simp" and game_state.zh_dialect == "cantonese", "Legacy zh_script/zh_dialect lost")
+	_check(game_state.speak_style == "word" and game_state.en_voice_mode == "cat", "Legacy speak_style/en_voice_mode lost")
+	_check(game_state.parent_gate == false and game_state.parent_pin == "6789", "Legacy parent_gate/parent_pin lost")
+	_check(game_state.limit_enabled == true and game_state.limit_max_rounds == 5 and game_state.limit_max_minutes == 20 and game_state.limit_cooldown_minutes == 30,
+		"Legacy limit config lost")
+	_check(game_state.limit_rounds_used == 2 and game_state.limit_play_seconds == 345, "Legacy limit usage counters lost")
+	_check(game_state.night_warm_mode == true and game_state.reduce_motion == true, "Legacy eye-care settings lost")
+	_check(int(game_state.weekly_play_log.get("2026-12-28", {}).get("seconds", 0)) == 480, "Legacy weekly_play_log lost")
+	_check(int(game_state.vocab_mastery.get("zh", {}).get("apple", {}).get("right", 0)) == 2, "Legacy vocab_mastery.zh lost")
+	_check(int(game_state.vocab_mastery.get("en", {}).get("banana", {}).get("right", 0)) == 4, "Legacy vocab_mastery.en lost")
+	_check(int(game_state.domain_stats.get("life", {}).get("right", 0)) == 7, "Legacy domain_stats lost")
+	_check(game_state.unlocked_stickers == ["p1-1", "p1-3", "p2-7"], "Legacy unlocked_stickers lost")
+	_check(game_state.unlocked_music == ["m-twinkle", "m-bingo"], "Legacy unlocked_music lost")
+	_check(game_state.unlocked_accessories == ["acc_crown", "acc_star"], "Legacy unlocked_accessories lost")
+	_check(str(game_state.buddy_outfits.get("cat", {}).get("head", "")) == "acc_crown", "Legacy buddy_outfits lost")
+	_check(game_state.placed_stickers.size() == 2 and str(game_state.placed_stickers[1].get("id", "")) == "p2-7" and is_equal_approx(float(game_state.placed_stickers[0].get("x", 0.0)), 0.25),
+		"Legacy placed_stickers lost")
+	_check(game_state.streak_days == 9 and game_state.streak_last_date == "2026-12-28" and game_state.completed_rounds == 14,
+		"Legacy streak/completed_rounds lost")
+	_check(game_state.total_play_days == 9 and game_state.last_play_date == "2026-12-28",
+		"v1->v2 migration must preserve cumulative total_play_days >= old streak_days (got %d, last=%s)" % [game_state.total_play_days, game_state.last_play_date])
+	_check(game_state.animal_id == "cat" and game_state.memory_pairs == 6, "Legacy animal_id/memory_pairs lost")
+
+	# Verify persisted save on disk now includes schema_version == 2 and NO speculative future fields
+	var sf := FileAccess.open(game_state.SAVE_PATH, FileAccess.READ)
+	var saved_raw := sf.get_as_text() if sf else ""
+	if sf:
+		sf.close()
+	var saved_parsed = JSON.parse_string(saved_raw)
+	if _check(saved_parsed is Dictionary, "Migrated save file must parse as JSON Dictionary"):
+		_check(saved_parsed.has("schema_version") and int(saved_parsed["schema_version"]) == 2,
+			"Migrated save file must carry schema_version == 2")
+		_check(int(saved_parsed.get("total_play_days", 0)) == 9 and str(saved_parsed.get("last_play_date", "")) == "2026-12-28",
+			"Migrated v2 save must persist total_play_days & last_play_date")
+		for forbidden_key in ["today_adventure", "adventure_progress", "zh_cantonese", "zh_mandarin", "assisted_count", "hint_assisted"]:
+			_check(not saved_parsed.has(forbidden_key), "Save must not pre-add speculative future key '%s'" % forbidden_key)
+
+	# Reloading the already-migrated v2 save must be idempotent (no re-migration)
+	game_state.load_all()
+	_check(game_state.last_migration_status == "none", "Reloading versioned v2 save should not re-migrate")
+
+	# 3. Migration failure path: keep old save in memory & on disk, do NOT overwrite with blank data
+	var lf2 := FileAccess.open(game_state.SAVE_PATH, FileAccess.WRITE)
+	lf2.store_string(legacy_raw)
+	lf2.close()
+	game_state.set("_migration_override", func(_d: Dictionary, _v: int) -> Dictionary:
+		return {"ok": false, "error": "simulated_migration_error"}
+	)
+	game_state.unlocked_stickers = []
+	game_state.load_all()
+	game_state.set("_migration_override", Callable())
+	_check(game_state.last_migration_status == "failed_kept_old",
+		"Failed migration expected status 'failed_kept_old', got '%s'" % str(game_state.last_migration_status))
+	_check(game_state.unlocked_stickers == ["p1-1", "p1-3", "p2-7"] and game_state.placed_stickers.size() == 2,
+		"On migration failure, GameState must still keep using the old save data in memory")
+	var sf_fail := FileAccess.open(game_state.SAVE_PATH, FileAccess.READ)
+	var raw_after_fail := sf_fail.get_as_text() if sf_fail else ""
+	if sf_fail:
+		sf_fail.close()
+	_check(raw_after_fail == legacy_raw, "On migration failure, SAVE_PATH must NOT be overwritten with blank data")
+
+	# 4. Corrupt saves must NEVER overwrite the existing valid backup and must NOT write blank data
+	for bad_payload in ["{this is broken json!!!", "[1, 2, 3]", "{}"]:
+		var cf := FileAccess.open(game_state.SAVE_PATH, FileAccess.WRITE)
+		cf.store_string(bad_payload)
+		cf.close()
+		game_state.unlocked_stickers = []
+		game_state.load_all()
+		_check(game_state.last_migration_status == "corrupt_kept_backup",
+			"Corrupt save '%s' should fall back cleanly to valid backup, got '%s'" % [bad_payload, str(game_state.last_migration_status)])
+		var bak_after := FileAccess.open(game_state.SAVE_BACKUP_PATH, FileAccess.READ)
+		var bak_after_txt := bak_after.get_as_text() if bak_after else ""
+		if bak_after:
+			bak_after.close()
+		_check(bak_after_txt == legacy_raw, "Corrupt save '%s' must NOT overwrite existing valid backup!" % bad_payload)
+		var cur_save_f := FileAccess.open(game_state.SAVE_PATH, FileAccess.READ)
+		var cur_save_txt := cur_save_f.get_as_text() if cur_save_f else ""
+		if cur_save_f:
+			cur_save_f.close()
+		_check(cur_save_txt == bad_payload, "Corrupt save '%s' must NOT overwrite SAVE_PATH with blank defaults" % bad_payload)
+		_check(game_state.unlocked_stickers == ["p1-1", "p1-3", "p2-7"] and game_state.placed_stickers.size() == 2,
+			"Corrupt save '%s' must recover collections & placements from valid backup" % bad_payload)
+
+	# 5. Also verify invalid schema_version (e.g. -5) fails gracefully without clobbering backup
+	var bad_ver_dict := legacy_dict.duplicate(true)
+	bad_ver_dict["schema_version"] = -5
+	var bad_ver_raw := JSON.stringify(bad_ver_dict)
+	var bvf := FileAccess.open(game_state.SAVE_PATH, FileAccess.WRITE)
+	bvf.store_string(bad_ver_raw)
+	bvf.close()
+	game_state.load_all()
+	_check(game_state.last_migration_status == "failed_kept_old",
+		"Invalid schema_version=-5 must fail migration safely, got '%s'" % str(game_state.last_migration_status))
+	var bak_after_bv := FileAccess.open(game_state.SAVE_BACKUP_PATH, FileAccess.READ)
+	var bak_after_bv_txt := bak_after_bv.get_as_text() if bak_after_bv else ""
+	if bak_after_bv:
+		bak_after_bv.close()
+	_check(bak_after_bv_txt == legacy_raw, "Invalid schema_version save must NOT overwrite existing valid backup")
+
+	# Clean up lock flag before returning to harness restore
+	game_state.unlock_play_limit(true)
+
+# ------------------------------------------------------------------------------
+# R13: Open All 8 Songs + Cumulative Play Days (Non-Punitive & Welcome Back)
+# ------------------------------------------------------------------------------
+func _test_r13_open_music_and_cumulative_days(game_data: Node, game_state: Node) -> void:
+	print("[R13] Checking all 8 songs freely open & cumulative play days (no reset after breaks)...")
+
+	# 1. New player (unlocked_music == []) can play ALL 8 UNLOCK_MUSIC tracks + 6 BASE_MUSIC tracks immediately
+	game_state.unlocked_music.clear()
+	_check(game_data.UNLOCK_MUSIC.size() == 8, "Expected 8 tracks in GameData.UNLOCK_MUSIC")
+	for m in game_data.UNLOCK_MUSIC:
+		var mid := str(m["id"])
+		var rsrc := str(m["res_src"])
+		_check(game_state.is_music_unlocked(mid), "New player must be able to play song '%s' without unlocking" % mid)
+		_check(FileAccess.file_exists(rsrc) or ResourceLoader.exists(rsrc), "Audio asset missing for song '%s': %s" % [mid, rsrc])
+	_check(game_state.available_music_tracks().size() == game_data.all_music().size(),
+		"available_music_tracks() must return all %d songs immediately, got %d" % [game_data.all_music().size(), game_state.available_music_tracks().size()])
+	_check(game_state.next_locked_music().is_empty() and game_state.pick_random_locked_music().is_empty(),
+		"No song should remain gated behind gacha/unlocking")
+
+	# music_progress() must NEVER show a locked fraction like "0/8"
+	for test_l in ["zh", "en", "both"]:
+		game_state.set_lang(test_l)
+		var mp: String = game_state.music_progress()
+		_check(not ("/" in mp) and str(game_data.all_music().size()) in mp,
+			"music_progress() in '%s' must show playable count without locked fraction, got '%s'" % [test_l, mp])
+
+	# 2. Cumulative play days: same day increments once; 2+ day gap NEVER resets to 1!
+	game_state.total_play_days = 0
+	game_state.last_play_date = ""
+	game_state.streak_days = 0
+	game_state.streak_last_date = ""
+	var day0_unix := int(Time.get_unix_time_from_datetime_dict({"year": 2026, "month": 12, "day": 10, "hour": 12, "minute": 0, "second": 0}))
+	game_state.bump_streak(day0_unix)
+	_check(game_state.total_play_days == 1 and game_state.streak_days == 1, "First play day must set total_play_days=1")
+	# Same calendar day -> stays 1
+	game_state.bump_streak(day0_unix + 3600)
+	_check(game_state.total_play_days == 1, "Playing again on the same day must NOT double-count (got %d)" % game_state.total_play_days)
+	# Skip 2 full days (play again 3 days later) -> must be detected as returning AND increment to 2 (NEVER reset to 1!)
+	var day3_unix := day0_unix + 3 * 86400
+	_check(game_state.days_since_last_play(day3_unix) == 3 and game_state.is_returning_after_break(day3_unix),
+		"3 days later must detect returning after break")
+	game_state.bump_streak(day3_unix)
+	_check(game_state.total_play_days == 2 and game_state.streak_days == 2,
+		"Playing after a 2+ day gap must keep accumulating (expected 2, got %d)" % game_state.total_play_days)
+	# Skip 10 days -> must accumulate to 3 (never deduct or reset!)
+	var day13_unix := day3_unix + 10 * 86400
+	game_state.bump_streak(day13_unix)
+	_check(game_state.total_play_days == 3 and game_state.streak_days == 3,
+		"Playing after a 10-day gap must accumulate to 3 (got %d)" % game_state.total_play_days)
+
+	# 3. Legacy v1 save (with explicit schema_version=1 & old streak_days=7) migrates to v2 with total_play_days >= 7 & collections intact
+	var v1_legacy := {
+		"schema_version": 1,
+		"streak_days": 7,
+		"streak_last_date": "2026-12-01",
+		"unlocked_stickers": ["p1-1", "p1-2"],
+		"unlocked_music": ["m-twinkle"],
+		"unlocked_accessories": ["acc_crown"],
+		"placed_stickers": [{"id": "p1-1", "x": 0.5, "y": 0.5}],
+		"completed_rounds": 8,
+	}
+	var lf := FileAccess.open(game_state.SAVE_PATH, FileAccess.WRITE)
+	lf.store_string(JSON.stringify(v1_legacy))
+	lf.close()
+	game_state.total_play_days = 0
+	game_state.last_play_date = ""
+	game_state.load_all()
+	_check(game_state.last_migration_status == "migrated", "Explicit v1 save must migrate to v2 cleanly")
+	_check(game_state.total_play_days == 7 and game_state.last_play_date == "2026-12-01",
+		"v1->v2 must carry total_play_days >= old streak_days (7), got %d" % game_state.total_play_days)
+	_check(game_state.unlocked_stickers == ["p1-1", "p1-2"] and game_state.unlocked_music == ["m-twinkle"] and game_state.unlocked_accessories == ["acc_crown"],
+		"v1->v2 migration must preserve all legacy collections")
+	# Playing 28 days later increments 7 -> 8 (never resets to 1!)
+	var day29_unix := int(Time.get_unix_time_from_datetime_dict({"year": 2026, "month": 12, "day": 29, "hour": 12, "minute": 0, "second": 0}))
+	game_state.bump_streak(day29_unix)
+	_check(game_state.total_play_days == 8, "Legacy 7 days + return after 28-day gap must become 8, got %d" % game_state.total_play_days)
+
+	# 4. Runtime UI check: Music Party discs all unlocked + Hub Welcome Back / Cumulative copy & zero top-bar overlap
+	var main_scene := load("res://scenes/main.tscn") as PackedScene
+	var main := main_scene.instantiate() as Control
+	root.size = Vector2i(1024, 768)
+	root.add_child(main)
+	await process_frame
+	await process_frame
+
+	# Music Party: all 14 discs must be unlocked for a brand-new player!
+	game_state.unlocked_music.clear()
+	main.show_screen("music", false)
+	await process_frame
+	await process_frame
+	var tw_consts := _toy_widgets.get_script_constant_map()
+	var disc_cls: Variant = tw_consts.get("YarnDiscButton", null)
+	var disc_nodes: Array[Node] = []
+	var dstack: Array[Node] = [main]
+	while not dstack.is_empty():
+		var dn: Node = dstack.pop_back()
+		if disc_cls != null and dn.get_script() == disc_cls:
+			disc_nodes.append(dn)
+		for ch in dn.get_children():
+			dstack.append(ch)
+	_check(disc_nodes.size() == 14, "Music Party expected 14 yarn discs, got %d" % disc_nodes.size())
+	var locked_discs := 0
+	for dnode in disc_nodes:
+		if not bool(dnode.get("unlocked")):
+			locked_discs += 1
+	_check(locked_discs == 0, "All 14 songs in Music Party must be unlocked for new players, found %d locked" % locked_discs)
+
+	# Village Hub: returning after break shows warm Welcome Back copy & NO "連續"/"streak", with 0 top-bar overlap
+	game_state.total_play_days = 5
+	game_state.streak_days = 5
+	game_state.last_play_date = "2020-01-01"
+	game_state.streak_last_date = "2020-01-01"
+	for test_l in ["zh", "en", "both"]:
+		game_state.set_lang(test_l)
+		for prof in ["desktop", "ipad_land", "ipad_port", "phone_port"]:
+			main.show_screen("title", false)
+			main.call("apply_test_profile", prof)
+			await process_frame
+			await process_frame
+			var plbl := main.find_child("PlayDaysLabel", true, false) as Label
+			if _check(is_instance_valid(plbl), "[%s/%s] Hub missing PlayDaysLabel" % [prof, test_l]):
+				var txt := plbl.text
+				_check(not ("連續" in txt) and not ("streak" in txt.to_lower()),
+					"[%s/%s] Hub PlayDaysLabel must not imply streak loss: '%s'" % [prof, test_l, txt])
+				if test_l == "zh":
+					_check("歡迎回來" in txt, "[%s/zh] Returning Hub label must welcome back warmly, got '%s'" % [prof, txt])
+				elif test_l == "en":
+					_check("Welcome back" in txt, "[%s/en] Returning Hub label must welcome back warmly, got '%s'" % [prof, txt])
+			var hub_r = main.get("_hub_screen")
+			var top_ctrls: Array = hub_r.get("top_bar_controls")
+			for i in range(top_ctrls.size()):
+				for j in range(i + 1, top_ctrls.size()):
+					var r1: Rect2 = (top_ctrls[i] as Control).get_global_rect()
+					var r2: Rect2 = (top_ctrls[j] as Control).get_global_rect()
+					_check(not r1.intersects(r2), "[%s/%s] Welcome-back top bar overlap between %s and %s" % [prof, test_l, top_ctrls[i].name, top_ctrls[j].name])
+
+	main.queue_free()
+	await process_frame
+	await process_frame
+
+# ------------------------------------------------------------------------------
+# R14: Self-Pick Visible Gifts + Starter Base Stickers + Non-Deleting Canvas
+# ------------------------------------------------------------------------------
+func _test_r14_self_pick_gifts_base_stickers_and_canvas(game_data: Node, game_state: Node) -> void:
+	print("[R14] Checking self-pick visible gifts, starter base stickers & non-deleting sticker canvas...")
+
+	# --- R14.1: Starter Base Stickers (free for brand-new players, zero regression to legacy saves) ---
+	var base_st: Array = game_data.BASE_STICKERS
+	_check(base_st.size() == 6, "Expected 6 free starter wool-felt stickers in GameData.BASE_STICKERS, got %d" % base_st.size())
+	_check(game_data.all_unlock_stickers().size() == 29, "Expected 29 collectible stickers preserved in STICKER_BOOKS")
+	_check(game_data.all_stickers().size() == 35, "Expected 35 total stickers (6 starter + 29 collectible), got %d" % game_data.all_stickers().size())
+	_check(game_data.all_sticker_books().size() == 4, "Expected 4 sticker album books (Starter + Books 1..3), got %d" % game_data.all_sticker_books().size())
+
+	game_state.unlocked_stickers.clear()
+	game_state.unlocked_accessories.clear()
+	game_state.placed_stickers.clear()
+	for s in base_st:
+		var sid := str(s["id"])
+		var src := str(s["src"])
+		_check(bool(s.get("free", false)), "Starter sticker '%s' must carry free=true" % sid)
+		_check(game_state.is_base_sticker(sid) and game_state.is_sticker_unlocked(sid),
+			"New player must immediately have starter sticker '%s' unlocked" % sid)
+		_check(FileAccess.file_exists(src) or ResourceLoader.exists(src), "Starter sticker asset missing: %s" % src)
+		var tex: Texture2D = _ui_factory.call("load_tex", src) as Texture2D
+		_check(tex != null and tex.get_width() > 0, "Starter sticker failed to load Texture2D: %s" % src)
+
+	_check(game_state.unlocked_sticker_count() == 6, "New player unlocked_sticker_count() must be 6, got %d" % game_state.unlocked_sticker_count())
+	_check(game_state.sticker_progress() == "6/35", "New player sticker_progress() must be '6/35', got '%s'" % game_state.sticker_progress())
+	# Starter stickers must NEVER appear in locked_stickers() or next_locked_sticker()
+	for ls in game_state.locked_stickers():
+		_check(not game_state.is_base_sticker(str(ls["id"])), "Starter sticker '%s' must never be listed as locked" % str(ls["id"]))
+
+	# Legacy save preservation: unlocked_stickers=["p1-1","p1-3","p2-7"] stays intact + gains 6 starters -> 9/35
+	game_state.apply_dict({
+		"schema_version": 2,
+		"unlocked_stickers": ["p1-1", "p1-3", "p2-7"],
+		"placed_stickers": [{"id": "p1-1", "x": 0.3, "y": 0.4}],
+	})
+	_check(game_state.unlocked_stickers == ["p1-1", "p1-3", "p2-7"], "Legacy unlocked_stickers must stay untouched")
+	_check(game_state.unlocked_sticker_count() == 9 and game_state.sticker_progress() == "9/35",
+		"Legacy 3 stickers + 6 starter stickers must report 9/35, got %s" % game_state.sticker_progress())
+
+	# Reset stickers keeps all 6 starter stickers playable!
+	game_state.reset_stickers()
+	_check(game_state.unlocked_stickers.is_empty() and game_state.unlocked_sticker_count() == 6,
+		"reset_stickers() must preserve all 6 starter stickers")
+
+	# --- R14.2: Quiet-Book Canvas NEVER Auto-Deletes Past 24 ---
+	game_state.placed_stickers.clear()
+	var ok0: bool = game_state.add_placed_sticker("base-sun", 0.15, 0.20)
+	_check(ok0, "First add_placed_sticker() must succeed")
+	for k in range(1, 30):
+		var sid_k: String = str(base_st[k % base_st.size()]["id"])
+		var ok_k: bool = game_state.add_placed_sticker(sid_k, 0.20 + float(k % 7) * 0.10, 0.25 + float((k / 7) % 5) * 0.12)
+		_check(ok_k, "Placing sticker #%d (>24!) must succeed without deleting earlier stickers" % (k + 1))
+	_check(game_state.placed_stickers.size() == 30,
+		"Canvas must retain all 30 placed stickers (no auto-delete past 24!), got %d" % game_state.placed_stickers.size())
+	_check(str(game_state.placed_stickers[0]["id"]) == "base-sun" and is_equal_approx(float(game_state.placed_stickers[0]["x"]), 0.15) and is_equal_approx(float(game_state.placed_stickers[0]["y"]), 0.20),
+		"Earliest sticker #0 ('base-sun' at 0.15, 0.20) must NEVER be evicted when placing >24 stickers!")
+
+	# Save & reload 30 placed stickers -> all 30 survive intact!
+	game_state.save_all()
+	game_state.placed_stickers.clear()
+	game_state.load_all()
+	_check(game_state.placed_stickers.size() == 30 and str(game_state.placed_stickers[0]["id"]) == "base-sun",
+		"All 30 placed stickers including earliest #0 must survive save/reload (got %d)" % game_state.placed_stickers.size())
+
+	# Fill up to MAX_PLACED_STICKERS (60) -> trying #61 returns false AND STILL never deletes #0!
+	while game_state.placed_stickers.size() < game_state.MAX_PLACED_STICKERS:
+		_check(game_state.add_placed_sticker("base-flower", 0.5, 0.5), "Should accept stickers up to MAX_PLACED_STICKERS")
+	var over_ok: bool = game_state.add_placed_sticker("base-tree", 0.6, 0.6)
+	_check(not over_ok, "Adding beyond MAX_PLACED_STICKERS must return false gently instead of deleting")
+	_check(game_state.placed_stickers.size() == game_state.MAX_PLACED_STICKERS and str(game_state.placed_stickers[0]["id"]) == "base-sun",
+		"Hitting MAX_PLACED_STICKERS must NEVER evict earliest sticker #0!")
+
+	# Explicit removal helper removes only the requested index
+	_check(game_state.remove_placed_sticker(1), "remove_placed_sticker(1) should succeed")
+	_check(game_state.placed_stickers.size() == game_state.MAX_PLACED_STICKERS - 1 and str(game_state.placed_stickers[0]["id"]) == "base-sun",
+		"Explicit remove_placed_sticker(1) must keep index 0 intact")
+	game_state.placed_stickers.clear()
+
+	# --- R14.3: Self-Pick Visible Gifts (State + UI + Viewport Fit + Zero Gacha Copy) ---
+	# Non-gacha UI strings + Simplified Chinese conversions
+	_check(not ("扭蛋" in str(game_data.UI_STRINGS["wardrobe_locked_hint"]["zh"])) and not ("gacha" in str(game_data.UI_STRINGS["wardrobe_locked_hint"]["en"]).to_lower()),
+		"wardrobe_locked_hint must no longer reference Gacha/扭蛋")
+	_check(not ("轉到" in str(game_data.UI_STRINGS["new_accessory"]["zh"])), "new_accessory must not say '轉到'")
+	_check(game_data.fmt_zh("基礎 · 毛氈貼紙", "simp") == "基础 · 毛毡贴纸", "TRAD_TO_SIMP mismatch for starter sticker book")
+	_check(game_data.fmt_zh("獲得新貼紙啦！", "simp") == "获得新贴纸啦！", "TRAD_TO_SIMP mismatch for new_sticker")
+	_check(game_data.fmt_zh("畫布貼得好滿囉！點清空就能再創作一張喔！", "simp") == "画布贴得好满啰！点清空就能再创作一张喔！",
+		"TRAD_TO_SIMP mismatch for canvas_full")
+
+	# Prepare choices: 3 distinct locked items (never base stickers, never open music)
+	game_state.unlocked_stickers.clear()
+	game_state.unlocked_accessories.clear()
+	var choices: Array = game_state.prepare_reward_choices(3)
+	_check(choices.size() == 3, "prepare_reward_choices(3) expected 3 choices, got %d" % choices.size())
+	var seen_keys := {}
+	for ch in choices:
+		var rtype := str((ch as Dictionary).get("type", ""))
+		var item: Dictionary = (ch as Dictionary).get("item", {})
+		var iid := str(item.get("id", ""))
+		_check(rtype in ["sticker", "accessory"], "Self-pick choice must be sticker or accessory, got '%s'" % rtype)
+		_check(iid != "" and not game_state.is_base_sticker(iid), "Self-pick choice must not be empty or base sticker: '%s'" % iid)
+		if rtype == "sticker":
+			_check(not game_state.is_sticker_unlocked(iid), "Offered sticker choice '%s' must currently be locked" % iid)
+		else:
+			_check(not game_state.is_accessory_unlocked(iid), "Offered accessory choice '%s' must currently be locked" % iid)
+		var ck := rtype + ":" + iid
+		_check(not seen_keys.has(ck), "Duplicate reward choice offered: '%s'" % ck)
+		seen_keys[ck] = true
+
+	# Live UI checks: Brand-new player Quiet-Book Canvas + Album + Celebrate Self-Pick across viewports!
+	var main_scene := load("res://scenes/main.tscn") as PackedScene
+	var main := main_scene.instantiate() as Control
+	root.size = Vector2i(1024, 768)
+	root.add_child(main)
+	await process_frame
+	await process_frame
+
+	# 1. Brand-new player opens Sticker Canvas -> all 6 starter stickers appear immediately and can be placed!
+	game_state.unlocked_stickers.clear()
+	game_state.placed_stickers.clear()
+	var rew_mod: Variant = main.get("_rewards_screen")
+	rew_mod.set("sticker_tab", "canvas")
+	main.show_screen("stickers", false)
+	await process_frame
+	await process_frame
+	for s in base_st:
+		var tb := main.find_child("TraySticker_" + str(s["id"]), true, false) as Button
+		_check(is_instance_valid(tb), "Brand-new player Sticker Canvas tray missing starter '%s'" % str(s["id"]))
+	var first_tray_btn := main.find_child("TraySticker_base-sun", true, false) as Button
+	if is_instance_valid(first_tray_btn):
+		first_tray_btn.emit_signal("pressed")
+		await process_frame
+		_check(game_state.placed_stickers.size() == 1 and str(game_state.placed_stickers[0]["id"]) == "base-sun",
+			"Tapping starter sticker in tray must place it on the canvas immediately")
+
+	# 2. Brand-new player opens Sticker Album -> Book 0 (Starter Felt) shows all 6 unlocked!
+	rew_mod.set("sticker_tab", "album")
+	rew_mod.set("sticker_book_idx", 0)
+	main.show_screen("stickers", false)
+	await process_frame
+	await process_frame
+	_check(main.find_child("StickerBookTab_0", true, false) != null and main.find_child("StickerBookTab_3", true, false) != null,
+		"Sticker Album must expose all 4 book tabs (Starter + Books 1..3)")
+	for s in base_st:
+		_check(main.find_child("AlbumSticker_" + str(s["id"]), true, false) != null,
+			"Starter album book missing unlocked card for '%s'" % str(s["id"]))
+
+	# 3. Celebrate Self-Pick layout across ALL 5 viewports x ZH/EN/BOTH (zero overflow & zero overlap!)
+	game_state.unlocked_stickers.clear()
+	game_state.unlocked_accessories.clear()
+	game_state.mode = "play"
+	game_state.results = ["right", "right", "right", "right", "right"]
+	game_state.play_questions = 5
+	game_state.prepare_reward_choices(3)
+	for prof in ["desktop", "ipad_land", "ipad_port", "phone_port", "phone_land"]:
+		for test_l in ["zh", "en", "both"]:
+			game_state.set_lang(test_l)
+			main.show_screen("celebrate", false)
+			main.call("apply_test_profile", prof)
+			await process_frame
+			await process_frame
+			_check(main.find_child("CelebrateGacha", true, false) == null,
+				"[%s/%s] Celebrate must never render CelebrateGacha" % [prof, test_l])
+			var vp: Vector2 = main.get_viewport_rect().size
+			var card_rects: Array[Rect2] = []
+			for ci in range(3):
+				var cb := main.find_child("GiftChoiceCard_%d" % ci, true, false) as Button
+				if _check(is_instance_valid(cb), "[%s/%s] Missing GiftChoiceCard_%d" % [prof, test_l, ci]):
+					var r := cb.get_global_rect()
+					_check(r.position.x >= -1.0 and r.end.x <= vp.x + 1.5 and r.position.y >= -1.0 and r.end.y <= vp.y + 1.5,
+						"[%s/%s] GiftChoiceCard_%d clips outside viewport (rect=%s, vp=%s)" % [prof, test_l, ci, str(r), str(vp)])
+					for prev_r in card_rects:
+						_check(not r.intersects(prev_r), "[%s/%s] GiftChoiceCard_%d overlaps sibling (%s vs %s)" % [prof, test_l, ci, str(r), str(prev_r)])
+					card_rects.append(r)
+
+	# 4. Pick middle choice (#1) -> unlocks ONLY choice #1, unchosen #0 & #2 remain locked, rebuild shows PickedRewardCard without re-offering!
+	game_state.set_lang("zh")
+	main.call("apply_test_profile", "desktop")
+	main.show_screen("celebrate", false)
+	await process_frame
+	var c0: Dictionary = (game_state.pending_reward_choices[0] as Dictionary).duplicate(true)
+	var c1: Dictionary = (game_state.pending_reward_choices[1] as Dictionary).duplicate(true)
+	var c2: Dictionary = (game_state.pending_reward_choices[2] as Dictionary).duplicate(true)
+	var btn_mid := main.find_child("GiftChoiceCard_1", true, false) as Button
+	if _check(is_instance_valid(btn_mid), "Desktop Celebrate missing GiftChoiceCard_1"):
+		btn_mid.emit_signal("pressed")
+		await process_frame
+		await process_frame
+		_check(main.find_child("PickedRewardCard", true, false) != null, "Picking choice #1 must show PickedRewardCard")
+		_check(main.find_child("GiftChoiceTray", true, false) == null, "Picking choice #1 must remove GiftChoiceTray")
+		_check(game_state.pending_reward_choices.is_empty(), "pending_reward_choices must be cleared immediately after picking")
+		# Chosen #1 is unlocked; unchosen #0 and #2 remain locked!
+		var c1_id := str((c1["item"] as Dictionary)["id"])
+		var c0_id := str((c0["item"] as Dictionary)["id"])
+		var c2_id := str((c2["item"] as Dictionary)["id"])
+		var c1_unlocked: bool = game_state.is_sticker_unlocked(c1_id) if str(c1["type"]) == "sticker" else game_state.is_accessory_unlocked(c1_id)
+		var c0_unlocked: bool = game_state.is_sticker_unlocked(c0_id) if str(c0["type"]) == "sticker" else game_state.is_accessory_unlocked(c0_id)
+		var c2_unlocked: bool = game_state.is_sticker_unlocked(c2_id) if str(c2["type"]) == "sticker" else game_state.is_accessory_unlocked(c2_id)
+		_check(c1_unlocked, "Chosen gift '%s' must be unlocked immediately" % c1_id)
+		_check(not c0_unlocked and not c2_unlocked, "Unchosen gifts ('%s', '%s') must remain locked" % [c0_id, c2_id])
+		# Double-claim attempt & Celebrate rebuild must NOT grant a second gift!
+		_check(game_state.claim_reward_choice(0).is_empty(), "Second claim_reward_choice() must return {}")
+		main.show_screen("celebrate", false)
+		await process_frame
+		_check(main.find_child("GiftChoiceTray", true, false) == null and main.find_child("PickedRewardCard", true, false) != null,
+			"Rebuilding Celebrate after picking must keep showing PickedRewardCard without re-offering GiftChoiceTray")
 
 	main.queue_free()
 	await process_frame

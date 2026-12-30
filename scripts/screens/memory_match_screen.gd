@@ -261,6 +261,8 @@ func start_board(pairs: int = -1) -> void:
 	GameState.set_memory_pairs(p)
 	GameState.memory_moves = 0
 	GameState.memory_matched = 0
+	GameState.pending_reward_choices = []
+	GameState.last_reward = {}
 	locked = false
 	flipped.clear()
 	cards.clear()
@@ -450,6 +452,6 @@ func tick_ambient_cameo(delta: float) -> void:
 func _win_session() -> void:
 	GameState.bump_streak()
 	GameState.record_completed_round()
-	# Every completed Memory Match board (2, 3, or 6 pairs) earns a real sticker/song/accessory reward!
-	GameState.unlock_any_reward()
+	# Every completed Memory Match board (2, 3, or 6 pairs) offers visible self-pick gift choices!
+	GameState.prepare_reward_choices()
 	_app.show_screen("celebrate")

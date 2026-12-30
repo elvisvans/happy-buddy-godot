@@ -4,8 +4,11 @@ signal lang_changed
 signal state_changed
 signal play_lock_changed
 
+const SAVE_SCHEMA_VERSION := 2
 const SAVE_PATH := "user://happy_buddy_save.json"
+const SAVE_BACKUP_PATH := "user://happy_buddy_save.backup.json"
 const WEB_SAVE_KEY := "hb-godot-save-v1"
+const WEB_SAVE_BACKUP_KEY := "hb-godot-save-v1-backup"
 
 const VALID_LENGTHS := [5, 10, 15, 20]
 const VALID_MEMORY_PAIRS := [2, 3, 6]
@@ -59,6 +62,7 @@ var vocab_mastery: Dictionary = {"zh": {}, "en": {}} # lang -> {item_id -> {"see
 var domain_stats: Dictionary = {} # domain_id -> {"played": int, "right": int}
 
 const VALID_EN_VOICE_MODES := ["buddy", "random", "bunny", "cat", "dog", "dino", "shark", "bear", "pig"]
+const MAX_PLACED_STICKERS := 60
 
 # Collections & Streak (persisted)
 var unlocked_stickers: Array = []
@@ -66,6 +70,8 @@ var unlocked_music: Array = []
 var unlocked_accessories: Array = []
 var buddy_outfits: Dictionary = {} # animal_id -> {"head": acc_id, "face": acc_id, "neck": acc_id}
 var placed_stickers: Array = [] # [{"id": String, "x": float, "y": float}] normalized 0..1 on Quiet Book canvas
+var total_play_days: int = 0
+var last_play_date: String = ""
 var streak_days: int = 0
 var streak_last_date: String = ""
 var completed_rounds: int = 0
@@ -87,7 +93,11 @@ var question_index: int = 0
 var results: Array = [] # "", "right", "wrong"
 var practice_total: int = 0
 var practice_correct: int = 0
-var last_reward: Dictionary = {} # {"type": "sticker"|"music", "item": Dict}
+var last_reward: Dictionary = {} # {"type": "sticker"|"accessory"|"music", "item": Dict}
+var pending_reward_choices: Array = [] # Visible self-pick choices [{"type": "sticker"|"accessory", "item": Dict}]
+var schema_version: int = SAVE_SCHEMA_VERSION
+var last_migration_status: String = "none" # "none" | "migrated" | "failed_kept_old" | "corrupt_kept_backup" | "corrupt_ignored"
+var _migration_override: Callable = Callable()
 
 func _ready() -> void:
 	load_all()
@@ -104,11 +114,19 @@ func find_prop_count() -> int:
 		2: return 6
 		_: return 8
 
+func is_base_sticker(sid: String) -> bool:
+	for s in GameData.BASE_STICKERS:
+		if s["id"] == sid:
+			return true
+	return false
+
 func is_sticker_unlocked(sid: String) -> bool:
+	if is_base_sticker(sid):
+		return true
 	return sid in unlocked_stickers
 
 func is_music_unlocked(mid: String) -> bool:
-	for m in GameData.BASE_MUSIC:
+	for m in GameData.all_music():
 		if m["id"] == mid:
 			return true
 	return mid in unlocked_music
@@ -119,11 +137,23 @@ func is_accessory_unlocked(acc_id: String) -> bool:
 			return true
 	return acc_id in unlocked_accessories
 
+func unlocked_sticker_count() -> int:
+	var count := 0
+	for s in GameData.all_stickers():
+		if is_sticker_unlocked(s["id"]):
+			count += 1
+	return count
+
 func sticker_progress() -> String:
-	return "%d/%d" % [unlocked_stickers.size(), GameData.all_stickers().size()]
+	return "%d/%d" % [unlocked_sticker_count(), GameData.all_stickers().size()]
 
 func music_progress() -> String:
-	return "%d/%d" % [unlocked_music.size(), GameData.UNLOCK_MUSIC.size()]
+	var n := GameData.all_music().size()
+	if lang == "en":
+		return "%d songs" % n
+	elif lang == "both":
+		return "%d ♪" % n
+	return GameData.fmt_zh("%d 首" % n, zh_script)
 
 func accessory_progress() -> String:
 	return "%d/%d" % [unlocked_accessories.size(), GameData.UNLOCK_ACCESSORIES.size()]
@@ -565,11 +595,22 @@ func reset_stickers() -> void:
 	save_all()
 	state_changed.emit()
 
-func add_placed_sticker(sid: String, nx: float, ny: float) -> void:
+func add_placed_sticker(sid: String, nx: float, ny: float) -> bool:
+	# Never silently delete/evict the child's earliest sticker!
+	if placed_stickers.size() >= MAX_PLACED_STICKERS:
+		return false
 	placed_stickers.append({"id": sid, "x": clampf(nx, 0.08, 0.92), "y": clampf(ny, 0.12, 0.88)})
-	if placed_stickers.size() > 24:
-		placed_stickers.pop_front()
 	save_all()
+	state_changed.emit()
+	return true
+
+func remove_placed_sticker(idx: int) -> bool:
+	if idx < 0 or idx >= placed_stickers.size():
+		return false
+	placed_stickers.remove_at(idx)
+	save_all()
+	state_changed.emit()
+	return true
 
 func update_placed_sticker(idx: int, nx: float, ny: float) -> void:
 	if idx >= 0 and idx < placed_stickers.size():
@@ -586,21 +627,52 @@ func reset_music() -> void:
 	save_all()
 	state_changed.emit()
 
-func bump_streak() -> void:
-	var dt := Time.get_date_dict_from_system()
-	var today := "%04d-%02d-%02d" % [dt["year"], dt["month"], dt["day"]]
-	if streak_last_date == today:
+static func _date_to_day_index(date_str: String) -> int:
+	var parts := date_str.split("-")
+	if parts.size() != 3:
+		return -1
+	var y := int(parts[0])
+	var m := int(parts[1])
+	var d := int(parts[2])
+	if y < 1970 or m < 1 or m > 12 or d < 1 or d > 31:
+		return -1
+	var unix_t := Time.get_unix_time_from_datetime_dict({"year": y, "month": m, "day": d, "hour": 12, "minute": 0, "second": 0})
+	return int(floor(float(unix_t) / 86400.0))
+
+func days_since_last_play(now_unix: int = -1) -> int:
+	var prev_date := last_play_date if last_play_date != "" else streak_last_date
+	if prev_date == "":
+		return 0
+	var prev_idx := _date_to_day_index(prev_date)
+	var today_idx := _date_to_day_index(today_key(now_unix))
+	if prev_idx < 0 or today_idx < 0:
+		return 0
+	return maxi(0, today_idx - prev_idx)
+
+func is_returning_after_break(now_unix: int = -1) -> bool:
+	return total_play_days > 0 and days_since_last_play(now_unix) >= 2
+
+func record_play_day(now_unix: int = -1) -> void:
+	var today := today_key(now_unix)
+	var prev_date := last_play_date if last_play_date != "" else streak_last_date
+	total_play_days = maxi(total_play_days, streak_days)
+	if prev_date == today:
+		if total_play_days <= 0:
+			total_play_days = 1
+			streak_days = 1
+		last_play_date = today
+		streak_last_date = today
 		return
-	var unix_yday := int(Time.get_unix_time_from_system()) - 86400
-	var yd := Time.get_date_dict_from_unix_time(unix_yday)
-	var yesterday := "%04d-%02d-%02d" % [yd["year"], yd["month"], yd["day"]]
-	if streak_last_date == yesterday:
-		streak_days += 1
-	else:
-		streak_days = 1
+	# Cumulative "days played together": never resets or subtracts even after a multi-day break!
+	total_play_days += 1
+	streak_days = total_play_days
+	last_play_date = today
 	streak_last_date = today
 	save_all()
 	state_changed.emit()
+
+func bump_streak(now_unix: int = -1) -> void:
+	record_play_day(now_unix)
 
 func next_locked_sticker() -> Dictionary:
 	for s in GameData.all_stickers():
@@ -618,19 +690,12 @@ func pick_random_locked_sticker() -> Dictionary:
 	return pool[randi() % pool.size()]
 
 func next_locked_music() -> Dictionary:
-	for m in GameData.UNLOCK_MUSIC:
-		if not (m["id"] in unlocked_music):
-			return m
+	# All 14 songs (6 base + 8 extra) are freely open from the first visit!
 	return {}
 
 func pick_random_locked_music() -> Dictionary:
-	var pool: Array = []
-	for m in GameData.UNLOCK_MUSIC:
-		if not (m["id"] in unlocked_music):
-			pool.append(m)
-	if pool.is_empty():
-		return {}
-	return pool[randi() % pool.size()]
+	# All 14 songs are freely playable without gacha/unlock gating.
+	return {}
 
 func next_locked_accessory() -> Dictionary:
 	for a in GameData.UNLOCK_ACCESSORIES:
@@ -647,8 +712,91 @@ func pick_random_locked_accessory() -> Dictionary:
 		return {}
 	return pool[randi() % pool.size()]
 
+func locked_stickers() -> Array:
+	var pool: Array = []
+	for s in GameData.all_stickers():
+		if not is_sticker_unlocked(s["id"]):
+			pool.append(s)
+	return pool
+
+func locked_accessories() -> Array:
+	var pool: Array = []
+	for a in GameData.UNLOCK_ACCESSORIES:
+		if not (a["id"] in unlocked_accessories):
+			pool.append(a)
+	return pool
+
+func build_reward_choices(count: int = 3) -> Array:
+	var target := clampi(count, 1, 3)
+	var st_pool := locked_stickers()
+	var ac_pool := locked_accessories()
+	st_pool.shuffle()
+	ac_pool.shuffle()
+
+	var choices: Array = []
+	if st_pool.is_empty() and ac_pool.is_empty():
+		return choices
+
+	if not st_pool.is_empty() and not ac_pool.is_empty():
+		# Show a joyful visible mix of stickers + dress-up accessory so the child chooses freely!
+		var want_st := mini(st_pool.size(), maxi(1, target - 1))
+		var want_ac := mini(ac_pool.size(), target - want_st)
+		while want_st + want_ac < target and want_st < st_pool.size():
+			want_st += 1
+		while want_st + want_ac < target and want_ac < ac_pool.size():
+			want_ac += 1
+		for i in range(want_st):
+			choices.append({"type": "sticker", "item": st_pool[i]})
+		for j in range(want_ac):
+			choices.append({"type": "accessory", "item": ac_pool[j]})
+	elif not st_pool.is_empty():
+		for i in range(mini(target, st_pool.size())):
+			choices.append({"type": "sticker", "item": st_pool[i]})
+	else:
+		for j in range(mini(target, ac_pool.size())):
+			choices.append({"type": "accessory", "item": ac_pool[j]})
+	return choices
+
+func prepare_reward_choices(count: int = 3) -> Array:
+	last_reward = {}
+	pending_reward_choices = build_reward_choices(count)
+	return pending_reward_choices
+
+func try_prepare_reward_choices(rights: int, count: int = 3) -> Array:
+	last_reward = {}
+	var is_first_reward := unlocked_stickers.is_empty() and unlocked_accessories.is_empty()
+	if not is_first_reward and rights < unlock_min:
+		pending_reward_choices = []
+		return []
+	return prepare_reward_choices(count)
+
+func claim_reward_choice(choice_idx: int) -> Dictionary:
+	if choice_idx < 0 or choice_idx >= pending_reward_choices.size():
+		return {}
+	var chosen: Dictionary = (pending_reward_choices[choice_idx] as Dictionary).duplicate(true)
+	# Clear immediately so double-tap or screen rebuild can never claim twice
+	pending_reward_choices = []
+	var rtype := str(chosen.get("type", ""))
+	var item: Dictionary = chosen.get("item", {})
+	var iid := str(item.get("id", ""))
+	if iid == "":
+		return {}
+	if rtype == "sticker":
+		if not is_base_sticker(iid) and not (iid in unlocked_stickers):
+			unlocked_stickers.append(iid)
+	elif rtype == "accessory":
+		if not (iid in unlocked_accessories):
+			unlocked_accessories.append(iid)
+	else:
+		return {}
+	last_reward = chosen
+	save_all()
+	state_changed.emit()
+	return last_reward
+
 func unlock_any_reward() -> Dictionary:
 	last_reward = {}
+	pending_reward_choices = []
 	var st := pick_random_locked_sticker()
 	var mu := pick_random_locked_music()
 	var ac := pick_random_locked_accessory()
@@ -656,7 +804,7 @@ func unlock_any_reward() -> Dictionary:
 		return {}
 
 	var choice := ""
-	# Toddler pacing: Game 1 -> Random Sticker (1/29), Game 2 -> Random Song (1/8), Game 3 -> Random Accessory (1/8), then joyful mix!
+	# Toddler pacing: Game 1 -> Sticker, Game 2 -> Accessory (all songs open!), then joyful mix!
 	if unlocked_stickers.is_empty() and not st.is_empty():
 		choice = "sticker"
 	elif unlocked_music.is_empty() and not mu.is_empty():
@@ -693,22 +841,17 @@ func unlock_any_reward() -> Dictionary:
 
 func try_unlock_reward(rights: int) -> Dictionary:
 	last_reward = {}
-	var is_first_reward := unlocked_stickers.is_empty() and unlocked_music.is_empty() and unlocked_accessories.is_empty()
+	var is_first_reward := unlocked_stickers.is_empty() and unlocked_accessories.is_empty()
 	if not is_first_reward and rights < unlock_min:
 		return {}
 	return unlock_any_reward()
 
 func available_music_tracks() -> Array:
-	var out: Array = []
-	for m in GameData.BASE_MUSIC:
-		out.append(m)
-	for m in GameData.UNLOCK_MUSIC:
-		if m["id"] in unlocked_music:
-			out.append(m)
-	return out
+	return GameData.all_music()
 
 func to_dict() -> Dictionary:
 	return {
+		"schema_version": SAVE_SCHEMA_VERSION,
 		"play_questions": play_questions,
 		"unlock_min": unlock_min,
 		"show_choice_labels": show_choice_labels,
@@ -736,6 +879,8 @@ func to_dict() -> Dictionary:
 		"unlocked_accessories": unlocked_accessories,
 		"buddy_outfits": buddy_outfits,
 		"placed_stickers": placed_stickers,
+		"total_play_days": total_play_days,
+		"last_play_date": last_play_date,
 		"streak_days": streak_days,
 		"streak_last_date": streak_last_date,
 		"completed_rounds": completed_rounds,
@@ -746,6 +891,8 @@ func to_dict() -> Dictionary:
 func apply_dict(d: Dictionary) -> void:
 	if d.is_empty():
 		return
+	var det_v := detect_schema_version(d)
+	schema_version = clampi(det_v, 1, SAVE_SCHEMA_VERSION) if det_v >= 1 else SAVE_SCHEMA_VERSION
 	var q := int(d.get("play_questions", 10))
 	play_questions = q if q in VALID_LENGTHS else 10
 	var allowed: Array = UNLOCK_BY_LENGTH.get(play_questions, [5])
@@ -796,13 +943,119 @@ func apply_dict(d: Dictionary) -> void:
 	buddy_outfits = bo.duplicate(true) if bo is Dictionary else {}
 	var ps = d.get("placed_stickers", [])
 	placed_stickers = ps.duplicate(true) if ps is Array else []
-	streak_days = int(d.get("streak_days", 0))
+	streak_days = maxi(0, int(d.get("streak_days", 0)))
 	streak_last_date = str(d.get("streak_last_date", ""))
+	total_play_days = maxi(maxi(0, int(d.get("total_play_days", 0))), streak_days)
+	var lpd := str(d.get("last_play_date", ""))
+	last_play_date = lpd if lpd != "" else streak_last_date
 	completed_rounds = maxi(0, int(d.get("completed_rounds", 0)))
 	var aid := str(d.get("animal_id", "bunny"))
 	animal_id = aid if aid != "" else "bunny"
 	var mp := int(d.get("memory_pairs", 2))
 	memory_pairs = mp if mp in VALID_MEMORY_PAIRS else 2
+
+static func detect_schema_version(d: Dictionary) -> int:
+	if not d.has("schema_version"):
+		return 1
+	var raw_v = d.get("schema_version")
+	if raw_v is int:
+		return raw_v if raw_v >= 1 else -1
+	if raw_v is float and is_equal_approx(raw_v, floor(raw_v)):
+		var iv := int(raw_v)
+		return iv if iv >= 1 else -1
+	return -1
+
+static func needs_migration(d: Dictionary) -> bool:
+	if not d.has("schema_version"):
+		return true
+	var v := detect_schema_version(d)
+	return v < SAVE_SCHEMA_VERSION
+
+func migrate_save_dict(d: Dictionary) -> Dictionary:
+	if d.is_empty():
+		return {"ok": false, "data": {}, "from_version": 0, "to_version": SAVE_SCHEMA_VERSION, "error": "empty_save"}
+	var from_v := detect_schema_version(d)
+	if from_v < 1:
+		return {"ok": false, "data": {}, "from_version": from_v, "to_version": SAVE_SCHEMA_VERSION, "error": "invalid_schema_version"}
+	if from_v > SAVE_SCHEMA_VERSION:
+		return {"ok": false, "data": {}, "from_version": from_v, "to_version": SAVE_SCHEMA_VERSION, "error": "unsupported_future_version"}
+
+	var working: Dictionary = d.duplicate(true)
+	if _migration_override.is_valid():
+		var custom_res = _migration_override.call(working, from_v)
+		if not (custom_res is Dictionary) or not bool(custom_res.get("ok", false)):
+			var err_msg := str(custom_res.get("error", "migration_step_failed")) if custom_res is Dictionary else "migration_step_failed"
+			return {"ok": false, "data": {}, "from_version": from_v, "to_version": SAVE_SCHEMA_VERSION, "error": err_msg}
+		var custom_data = custom_res.get("data", null)
+		if not (custom_data is Dictionary) or (custom_data as Dictionary).is_empty():
+			return {"ok": false, "data": {}, "from_version": from_v, "to_version": SAVE_SCHEMA_VERSION, "error": "invalid_migrated_payload"}
+		working = custom_data
+
+	var cur_v := from_v
+	while cur_v < SAVE_SCHEMA_VERSION:
+		if cur_v == 1:
+			working = _migrate_v1_to_v2(working)
+		cur_v += 1
+
+	working["schema_version"] = SAVE_SCHEMA_VERSION
+	return {"ok": true, "data": working, "from_version": from_v, "to_version": SAVE_SCHEMA_VERSION, "error": ""}
+
+static func _migrate_v1_to_v2(d: Dictionary) -> Dictionary:
+	var out := d.duplicate(true)
+	var old_streak := maxi(0, int(out.get("streak_days", 0)))
+	var cur_total := maxi(0, int(out.get("total_play_days", 0)))
+	out["total_play_days"] = maxi(cur_total, old_streak)
+	var old_last := str(out.get("streak_last_date", ""))
+	if str(out.get("last_play_date", "")) == "":
+		out["last_play_date"] = old_last
+	out["schema_version"] = 2
+	return out
+
+func _web_storage_get(key: String) -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var storage_iface = JavaScriptBridge.get_interface("hbStorage")
+	var web_res: Variant = ""
+	if storage_iface != null:
+		web_res = storage_iface.get(key)
+	else:
+		web_res = JavaScriptBridge.eval("window.hbStorage ? window.hbStorage.get(%s) : ''" % JSON.stringify(key), true)
+	return web_res if web_res is String else ""
+
+func _web_storage_set(key: String, val: String) -> void:
+	if not OS.has_feature("web"):
+		return
+	var storage_iface = JavaScriptBridge.get_interface("hbStorage")
+	if storage_iface != null:
+		storage_iface.set(key, val)
+	else:
+		JavaScriptBridge.eval("window.hbStorage && window.hbStorage.set(%s, %s)" % [JSON.stringify(key), JSON.stringify(val)], true)
+
+func _write_save_backup(raw_json: String) -> bool:
+	if raw_json.strip_edges() == "":
+		return false
+	var check = JSON.parse_string(raw_json)
+	if not (check is Dictionary) or (check as Dictionary).is_empty():
+		return false
+	var wrote := false
+	var bf := FileAccess.open(SAVE_BACKUP_PATH, FileAccess.WRITE)
+	if bf:
+		bf.store_string(raw_json)
+		bf.close()
+		wrote = true
+	if OS.has_feature("web"):
+		_web_storage_set(WEB_SAVE_BACKUP_KEY, raw_json)
+		wrote = true
+	return wrote
+
+func _read_save_backup() -> String:
+	var raw := _web_storage_get(WEB_SAVE_BACKUP_KEY)
+	if raw == "" and FileAccess.file_exists(SAVE_BACKUP_PATH):
+		var bf := FileAccess.open(SAVE_BACKUP_PATH, FileAccess.READ)
+		if bf:
+			raw = bf.get_as_text()
+			bf.close()
+	return raw
 
 func save_all() -> void:
 	var json_str := JSON.stringify(to_dict())
@@ -810,30 +1063,49 @@ func save_all() -> void:
 	if f:
 		f.store_string(json_str)
 		f.close()
-	if OS.has_feature("web"):
-		var storage_iface = JavaScriptBridge.get_interface("hbStorage")
-		if storage_iface != null:
-			storage_iface.set(WEB_SAVE_KEY, json_str)
-		else:
-			JavaScriptBridge.eval("window.hbStorage && window.hbStorage.set(%s, %s)" % [JSON.stringify(WEB_SAVE_KEY), JSON.stringify(json_str)], true)
+	_web_storage_set(WEB_SAVE_KEY, json_str)
 
 func load_all() -> void:
-	var raw := ""
-	if OS.has_feature("web"):
-		var storage_iface = JavaScriptBridge.get_interface("hbStorage")
-		var web_res: Variant = ""
-		if storage_iface != null:
-			web_res = storage_iface.get(WEB_SAVE_KEY)
-		else:
-			web_res = JavaScriptBridge.eval("window.hbStorage ? window.hbStorage.get(%s) : ''" % JSON.stringify(WEB_SAVE_KEY), true)
-		if web_res is String and web_res != "":
-			raw = web_res
+	last_migration_status = "none"
+	var raw := _web_storage_get(WEB_SAVE_KEY)
 	if raw == "" and FileAccess.file_exists(SAVE_PATH):
 		var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
 		if f:
 			raw = f.get_as_text()
 			f.close()
-	if raw != "":
-		var parsed = JSON.parse_string(raw)
-		if parsed is Dictionary:
-			apply_dict(parsed)
+	if raw == "":
+		return
+
+	var parsed = JSON.parse_string(raw)
+	if not (parsed is Dictionary) or (parsed as Dictionary).is_empty():
+		# Corrupt or empty save: NEVER overwrite existing backup and NEVER write blank data!
+		push_warning("Happy Buddy: save data is corrupted; preserving backup and skipping blank overwrite.")
+		var bak_raw := _read_save_backup()
+		if bak_raw != "":
+			var bak_parsed = JSON.parse_string(bak_raw)
+			if bak_parsed is Dictionary and not (bak_parsed as Dictionary).is_empty():
+				apply_dict(bak_parsed)
+				last_migration_status = "corrupt_kept_backup"
+				return
+		last_migration_status = "corrupt_ignored"
+		return
+
+	var save_dict: Dictionary = parsed
+	var det_v := detect_schema_version(save_dict)
+	if needs_migration(save_dict) or det_v > SAVE_SCHEMA_VERSION:
+		# Back up raw legacy/older save BEFORE attempting migration (skip if schema_version itself is invalid/corrupt)
+		if det_v >= 1 and det_v <= SAVE_SCHEMA_VERSION:
+			_write_save_backup(raw)
+		var mig := migrate_save_dict(save_dict)
+		if bool(mig.get("ok", false)):
+			apply_dict(mig["data"])
+			last_migration_status = "migrated"
+			save_all()
+		else:
+			# Migration failed: keep using the old save in memory and NEVER overwrite with blank data
+			push_warning("Happy Buddy: save migration failed (%s); keeping old save intact." % str(mig.get("error", "")))
+			apply_dict(save_dict)
+			last_migration_status = "failed_kept_old"
+		return
+
+	apply_dict(save_dict)

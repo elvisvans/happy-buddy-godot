@@ -4,7 +4,7 @@ signal lang_changed
 signal state_changed
 signal play_lock_changed
 
-const SAVE_SCHEMA_VERSION := 2
+const SAVE_SCHEMA_VERSION := 4
 const SAVE_PATH := "user://happy_buddy_save.json"
 const SAVE_BACKUP_PATH := "user://happy_buddy_save.backup.json"
 const WEB_SAVE_KEY := "hb-godot-save-v1"
@@ -75,8 +75,13 @@ var last_play_date: String = ""
 var streak_days: int = 0
 var streak_last_date: String = ""
 var completed_rounds: int = 0
+var today_adventure: Dictionary = {} # {"date": "YYYY-MM-DD", "theme_id": String, "current_step": 1..3, "step1_done": bool, "step2_done": bool, "step3_done": bool, "step1_progress": int, "step2_progress": int, "picked_sticker_id": String, "completed": bool}
+var cottage_decor: Dictionary = {"bed": [], "table": [], "window": []} # zone_id -> Array of sticker_ids (max 2 each)
+var cottage_learned_skills: Array = [] # Purely positive learned-together milestones (no hunger/sickness/guilt!)
 
 # Runtime session state
+var adventure_active: bool = false
+var adventure_step: int = 0 # 1=Discover | 2=Hands-on | 3=Create & Goodnight
 var mode: String = "play" # "play" (daily) | "practice" | "find" | "peekaboo" | "memory"
 var find_flashlight: bool = false # True = Cozy starry-night Magic Flashlight Find It!
 var animal_id: String = "bunny"
@@ -674,6 +679,259 @@ func record_play_day(now_unix: int = -1) -> void:
 func bump_streak(now_unix: int = -1) -> void:
 	record_play_day(now_unix)
 
+# ------------------------------------------------------------------------------
+# Today's Little Adventure (今日小冒險 — Same daily theme, 3 footprints, resumable)
+# ------------------------------------------------------------------------------
+func ensure_today_adventure(now_unix: int = -1) -> Dictionary:
+	var today := today_key(now_unix)
+	if today_adventure is Dictionary and str(today_adventure.get("date", "")) == today:
+		var saved_tid := str(today_adventure.get("theme_id", ""))
+		var valid_tid := false
+		for th in GameData.ADVENTURE_THEMES:
+			if str(th["id"]) == saved_tid:
+				valid_tid = true
+				break
+		if valid_tid:
+			return today_adventure
+	var day_idx := _date_to_day_index(today)
+	if day_idx < 0:
+		day_idx = 0
+	var picked_theme := GameData.get_adventure_theme_by_index(day_idx)
+	today_adventure = {
+		"date": today,
+		"theme_id": str(picked_theme["id"]),
+		"current_step": 1,
+		"step1_done": false,
+		"step2_done": false,
+		"step3_done": false,
+		"step1_progress": 0,
+		"step2_progress": 0,
+		"picked_sticker_id": "",
+		"completed": false,
+	}
+	return today_adventure
+
+func get_today_adventure_theme(now_unix: int = -1) -> Dictionary:
+	var adv := ensure_today_adventure(now_unix)
+	return GameData.get_adventure_theme(str(adv.get("theme_id", "")))
+
+func get_adventure_completed_steps(now_unix: int = -1) -> int:
+	var adv := ensure_today_adventure(now_unix)
+	return int(bool(adv.get("step1_done", false))) + int(bool(adv.get("step2_done", false))) + int(bool(adv.get("step3_done", false)))
+
+func get_adventure_next_step(now_unix: int = -1) -> int:
+	var adv := ensure_today_adventure(now_unix)
+	if not bool(adv.get("step1_done", false)):
+		return 1
+	if not bool(adv.get("step2_done", false)):
+		return 2
+	return 3
+
+func is_adventure_active() -> bool:
+	return adventure_active and adventure_step in [1, 2, 3]
+
+func enter_adventure_step(step_num: int, now_unix: int = -1) -> Dictionary:
+	var adv := ensure_today_adventure(now_unix)
+	adventure_active = true
+	adventure_step = clampi(step_num, 1, 3)
+	adv["current_step"] = adventure_step
+	today_adventure = adv
+	save_all()
+	state_changed.emit()
+	return adv
+
+func record_adventure_substep(step_num: int, sub_done: int, now_unix: int = -1) -> void:
+	var adv := ensure_today_adventure(now_unix)
+	if step_num == 1:
+		adv["step1_progress"] = clampi(sub_done, 0, 3)
+	elif step_num == 2:
+		adv["step2_progress"] = clampi(sub_done, 0, 3)
+	today_adventure = adv
+	save_all()
+
+func complete_adventure_step(step_num: int, now_unix: int = -1) -> void:
+	var adv := ensure_today_adventure(now_unix)
+	if step_num == 1:
+		adv["step1_done"] = true
+		adv["step1_progress"] = 3
+		adv["current_step"] = 2 if not bool(adv.get("step2_done", false)) else 3
+	elif step_num == 2:
+		adv["step2_done"] = true
+		adv["step2_progress"] = 3
+		adv["current_step"] = 3
+	elif step_num == 3:
+		adv["step3_done"] = true
+		adv["completed"] = true
+		adv["current_step"] = 3
+		today_adventure = adv
+		record_play_day(now_unix)
+		record_completed_round()
+		return
+	today_adventure = adv
+	save_all()
+	state_changed.emit()
+
+func set_adventure_picked_sticker(sid: String, now_unix: int = -1) -> void:
+	if sid == "":
+		return
+	var adv := ensure_today_adventure(now_unix)
+	adv["picked_sticker_id"] = sid
+	today_adventure = adv
+	if not is_base_sticker(sid) and not (sid in unlocked_stickers):
+		unlocked_stickers.append(sid)
+	save_all()
+	state_changed.emit()
+
+func leave_adventure() -> void:
+	if adventure_active:
+		adventure_active = false
+		adventure_step = 0
+		save_all()
+		state_changed.emit()
+
+func reset_today_adventure_steps(now_unix: int = -1) -> Dictionary:
+	var adv := ensure_today_adventure(now_unix)
+	adv["current_step"] = 1
+	adv["step1_done"] = false
+	adv["step2_done"] = false
+	adv["step3_done"] = false
+	adv["step1_progress"] = 0
+	adv["step2_progress"] = 0
+	adv["picked_sticker_id"] = ""
+	adv["completed"] = false
+	today_adventure = adv
+	save_all()
+	state_changed.emit()
+	return adv
+
+# ------------------------------------------------------------------------------
+# Buddy's Cozy Cottage (夥伴溫暖小屋 — Gentle zone decorating & positive milestones)
+# ------------------------------------------------------------------------------
+func _normalize_cottage_decor(raw: Variant) -> Dictionary:
+	var out := {}
+	for z in GameData.COTTAGE_ZONES:
+		var zid: String = str(z["id"])
+		var max_n: int = int(z.get("max_items", 2))
+		var clean_arr: Array = []
+		if raw is Dictionary and raw.has(zid) and raw[zid] is Array:
+			for entry in raw[zid]:
+				var sid := str(entry)
+				if sid != "" and clean_arr.size() < max_n:
+					clean_arr.append(sid)
+		out[zid] = clean_arr
+	return out
+
+func get_cottage_zone_items(zone_id: String) -> Array:
+	cottage_decor = _normalize_cottage_decor(cottage_decor)
+	var arr = cottage_decor.get(zone_id, [])
+	return arr.duplicate() if arr is Array else []
+
+func get_cottage_total_items() -> int:
+	cottage_decor = _normalize_cottage_decor(cottage_decor)
+	var total := 0
+	for z in GameData.COTTAGE_ZONES:
+		total += (cottage_decor.get(str(z["id"]), []) as Array).size()
+	return total
+
+func get_cottage_max_items() -> int:
+	var total := 0
+	for z in GameData.COTTAGE_ZONES:
+		total += int(z.get("max_items", 2))
+	return total
+
+func cottage_progress() -> String:
+	return "%d/%d" % [get_cottage_total_items(), get_cottage_max_items()]
+
+func place_cottage_sticker(zone_id: String, sticker_id: String, slot_idx: int = -1) -> bool:
+	var valid_zone := false
+	var max_n := 2
+	for z in GameData.COTTAGE_ZONES:
+		if str(z["id"]) == zone_id:
+			valid_zone = true
+			max_n = int(z.get("max_items", 2))
+			break
+	if not valid_zone:
+		return false
+	if not is_sticker_unlocked(sticker_id) or GameData.get_sticker(sticker_id).is_empty():
+		return false
+	cottage_decor = _normalize_cottage_decor(cottage_decor)
+	var arr: Array = cottage_decor[zone_id]
+	if slot_idx >= 0 and slot_idx < arr.size():
+		arr[slot_idx] = sticker_id
+	elif arr.size() < max_n:
+		arr.append(sticker_id)
+	else:
+		return false
+	cottage_decor[zone_id] = arr
+	if not ("decorated_home" in cottage_learned_skills):
+		cottage_learned_skills.append("decorated_home")
+	save_all()
+	state_changed.emit()
+	return true
+
+func remove_cottage_sticker(zone_id: String, slot_idx: int) -> bool:
+	cottage_decor = _normalize_cottage_decor(cottage_decor)
+	if not cottage_decor.has(zone_id):
+		return false
+	var arr: Array = cottage_decor[zone_id]
+	if slot_idx < 0 or slot_idx >= arr.size():
+		return false
+	arr.remove_at(slot_idx)
+	cottage_decor[zone_id] = arr
+	save_all()
+	state_changed.emit()
+	return true
+
+func unlock_buddy_skill(skill_id: String) -> void:
+	if skill_id == "":
+		return
+	if not (skill_id in cottage_learned_skills):
+		cottage_learned_skills.append(skill_id)
+		save_all()
+		state_changed.emit()
+
+func has_buddy_milestone(skill_id: String) -> bool:
+	if skill_id in cottage_learned_skills:
+		return true
+	match skill_id:
+		"grew_flower":
+			return meadow_stage() >= 1
+		"picked_outfit":
+			return (not get_buddy_outfit(animal_id).is_empty()) or (not unlocked_accessories.is_empty())
+		"decorated_home":
+			return get_cottage_total_items() >= 1
+		"shared_adventure":
+			return bool(today_adventure.get("completed", false)) or completed_rounds >= 1
+		_:
+			return false
+
+func get_buddy_positive_milestones() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for m in GameData.COTTAGE_MILESTONES:
+		var mid: String = str(m["id"])
+		out.append({
+			"id": mid,
+			"en": str(m["en"]),
+			"zh": str(m["zh"]),
+			"icon": str(m["icon"]),
+			"learned": has_buddy_milestone(mid),
+		})
+	return out
+
+func switch_active_buddy(new_animal_id: String) -> bool:
+	var valid := false
+	for a in GameData.ANIMALS:
+		if str(a["id"]) == new_animal_id:
+			valid = true
+			break
+	if not valid:
+		return false
+	# Switching buddies NEVER clears learning progress, collections, adventure, or cottage decor!
+	animal_id = new_animal_id
+	save_all()
+	state_changed.emit()
+	return true
+
 func next_locked_sticker() -> Dictionary:
 	for s in GameData.all_stickers():
 		if not is_sticker_unlocked(s["id"]):
@@ -884,6 +1142,9 @@ func to_dict() -> Dictionary:
 		"streak_days": streak_days,
 		"streak_last_date": streak_last_date,
 		"completed_rounds": completed_rounds,
+		"today_adventure": today_adventure,
+		"cottage_decor": _normalize_cottage_decor(cottage_decor),
+		"cottage_learned_skills": cottage_learned_skills,
 		"animal_id": animal_id,
 		"memory_pairs": memory_pairs,
 	}
@@ -949,6 +1210,11 @@ func apply_dict(d: Dictionary) -> void:
 	var lpd := str(d.get("last_play_date", ""))
 	last_play_date = lpd if lpd != "" else streak_last_date
 	completed_rounds = maxi(0, int(d.get("completed_rounds", 0)))
+	var ta = d.get("today_adventure", {})
+	today_adventure = ta.duplicate(true) if ta is Dictionary else {}
+	cottage_decor = _normalize_cottage_decor(d.get("cottage_decor", {}))
+	var cls = d.get("cottage_learned_skills", [])
+	cottage_learned_skills = cls.duplicate() if cls is Array else []
 	var aid := str(d.get("animal_id", "bunny"))
 	animal_id = aid if aid != "" else "bunny"
 	var mp := int(d.get("memory_pairs", 2))
@@ -995,6 +1261,10 @@ func migrate_save_dict(d: Dictionary) -> Dictionary:
 	while cur_v < SAVE_SCHEMA_VERSION:
 		if cur_v == 1:
 			working = _migrate_v1_to_v2(working)
+		elif cur_v == 2:
+			working = _migrate_v2_to_v3(working)
+		elif cur_v == 3:
+			working = _migrate_v3_to_v4(working)
 		cur_v += 1
 
 	working["schema_version"] = SAVE_SCHEMA_VERSION
@@ -1009,6 +1279,22 @@ static func _migrate_v1_to_v2(d: Dictionary) -> Dictionary:
 	if str(out.get("last_play_date", "")) == "":
 		out["last_play_date"] = old_last
 	out["schema_version"] = 2
+	return out
+
+static func _migrate_v2_to_v3(d: Dictionary) -> Dictionary:
+	var out := d.duplicate(true)
+	if not out.has("today_adventure") or not (out["today_adventure"] is Dictionary):
+		out["today_adventure"] = {}
+	out["schema_version"] = 3
+	return out
+
+static func _migrate_v3_to_v4(d: Dictionary) -> Dictionary:
+	var out := d.duplicate(true)
+	if not out.has("cottage_decor") or not (out["cottage_decor"] is Dictionary):
+		out["cottage_decor"] = {"bed": [], "table": [], "window": []}
+	if not out.has("cottage_learned_skills") or not (out["cottage_learned_skills"] is Array):
+		out["cottage_learned_skills"] = []
+	out["schema_version"] = 4
 	return out
 
 func _web_storage_get(key: String) -> String:

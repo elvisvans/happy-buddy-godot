@@ -151,6 +151,11 @@ var _last_pet_heart_ms: int = 0
 var _hint_tween: Tween
 var _find_bob_tweens: Array = []
 var last_feedback_badge: Control
+var _adv_plan: Array = []
+var _adv_find_targets: Array[String] = []
+var _adv_turn_idx: int = 0
+var _adv_total_turns: int = 3
+var _adv_footprints: TodayAdventure.AdventureFootprints
 
 func _init(app: Control) -> void:
 	_app = app
@@ -174,6 +179,85 @@ func clear_tweens(reset_refs: bool = true) -> void:
 	_find_stage_host = null
 	_flashlight_overlay = null
 	_love_meter = null
+	_adv_footprints = null
+
+func begin_adventure_step(step_num: int, theme: Dictionary, use_wipe: bool = true) -> void:
+	_locked = false
+	_misses = 0
+	_question_missed = false
+	_combo_streak = 0
+	_love_hearts = 0
+	_correct_count_session = 0
+	_micro_toy_seq = 0
+	_last_micro_toy_kind = ""
+	_next_cameo_timer = randf_range(12.0, 22.0)
+	_last_pet_heart_ms = 0
+	_recent_round_ids.clear()
+	_find_used_targets.clear()
+	_adv_plan.clear()
+	_adv_find_targets.clear()
+	GameState.question_index = 0
+	GameState.results = []
+	GameState.pending_reward_choices = []
+	GameState.last_reward = {}
+
+	var adv := GameState.ensure_today_adventure()
+	if step_num == 1:
+		_adv_plan = TodayAdventure.build_step1_plan(theme, GameState.animal_id)
+		_adv_total_turns = maxi(1, _adv_plan.size())
+		_adv_turn_idx = clampi(int(adv.get("step1_progress", 0)), 0, _adv_total_turns - 1)
+	else:
+		var s2: Dictionary = theme.get("step2", {})
+		var kind := str(s2.get("kind", "find"))
+		if kind == "count":
+			var pool := GameData.get_rounds_for(str(s2.get("category", "numbers")), GameState.animal_id, 1)
+			pool.shuffle()
+			for r in pool:
+				_adv_plan.append(r)
+				if _adv_plan.size() >= 3:
+					break
+			_adv_total_turns = maxi(1, _adv_plan.size())
+		else:
+			var sc := GameData.get_find_scene(GameState.scene_id)
+			var raw_targets: Array = s2.get("targets", [])
+			for tid in raw_targets:
+				var s := str(tid)
+				if s in sc["props"] and not (s in _adv_find_targets):
+					_adv_find_targets.append(s)
+			if _adv_find_targets.is_empty():
+				for pid in sc["props"]:
+					_adv_find_targets.append(str(pid))
+					if _adv_find_targets.size() >= 3:
+						break
+			_adv_total_turns = maxi(1, _adv_find_targets.size())
+			# Ensure all adventure targets are present in active room props (+1 extra for Easy 4-item feel)
+			_find_active_props = []
+			for tid in _adv_find_targets:
+				_find_active_props.append(tid)
+			var extra_props: Array = sc["props"].duplicate()
+			extra_props.shuffle()
+			for ep in extra_props:
+				if _find_active_props.size() >= 4:
+					break
+				if not (ep in _find_active_props):
+					_find_active_props.append(ep)
+		_adv_turn_idx = clampi(int(adv.get("step2_progress", 0)), 0, _adv_total_turns - 1)
+
+	_app.show_screen("play", use_wipe)
+
+func finish_adventure_current_step(use_wipe: bool = true) -> void:
+	if not GameState.is_adventure_active():
+		return
+	var cur_step := GameState.adventure_step
+	GameState.complete_adventure_step(cur_step)
+	if cur_step == 1:
+		AudioMgr.speak_bilingual("Awesome! Let's go explore together!", "太棒了！接下來一起去動手玩吧！")
+		_app.start_adventure_step(2, use_wipe)
+	elif cur_step == 2:
+		AudioMgr.speak_bilingual("Yay! Now pick a sticker to decorate!", "太棒了！最後來挑一張貼紙佈置吧！")
+		_app.start_adventure_step(3, use_wipe)
+	else:
+		_app.show_screen("stickers", use_wipe)
 
 func begin_session(zoom_from: Vector2 = Vector2(-1, -1), use_wipe: bool = true) -> void:
 	_locked = false
@@ -234,14 +318,34 @@ func build_screen(host: Control) -> void:
 
 	var hud_btn_sz := 48 if (is_ph_port or is_ph_land) else 56
 	var btn_home := UIFactory.make_icon_circle_button("res://assets/ui/home.svg", "H", UIFactory.COL_CREAM, hud_btn_sz)
+	btn_home.name = "BtnPlayHome"
 	btn_home.pressed.connect(func():
 		AudioMgr.sfx_click()
 		AudioMgr.stop_speech()
+		if GameState.is_adventure_active():
+			GameState.leave_adventure()
 		_app.show_screen("title")
 	)
 	hud.add_child(btn_home)
 
-	if GameState.mode in ["play", "find", "peekaboo"]:
+	if GameState.is_adventure_active():
+		var adv := GameState.ensure_today_adventure()
+		var fp_center := CenterContainer.new()
+		fp_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fp_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hud.add_child(fp_center)
+		_adv_footprints = TodayAdventure.AdventureFootprints.new()
+		_adv_footprints.name = "PlayAdventureFootprints"
+		_adv_footprints.configure(
+			GameState.adventure_step,
+			bool(adv.get("step1_done", false)),
+			bool(adv.get("step2_done", false)),
+			bool(adv.get("step3_done", false)),
+			is_ph_port or is_ph_land
+		)
+		fp_center.add_child(_adv_footprints)
+		_play_garland = null
+	elif GameState.mode in ["play", "find", "peekaboo"]:
 		_play_garland = ToyWidgets.StarGarland.new()
 		_play_garland.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_play_garland.custom_minimum_size = Vector2(0, 48 if is_ph_land else 56)
@@ -531,19 +635,23 @@ func _build_choice_round() -> void:
 		_app._play_buddy.clear_wearable()
 		_app._play_buddy.set_excited(false)
 
-	var pool := GameData.get_rounds_for(GameState.category_id, GameState.animal_id, GameState.level)
-	var fresh: Array = []
-	for r in pool:
-		if not (r["id"] in _recent_round_ids):
-			fresh.append(r)
-	if fresh.is_empty():
-		_recent_round_ids.clear()
-		fresh = pool
+	var tmpl: Dictionary = {}
+	if GameState.is_adventure_active() and not _adv_plan.is_empty():
+		tmpl = _adv_plan[clampi(_adv_turn_idx, 0, _adv_plan.size() - 1)]
+	else:
+		var pool := GameData.get_rounds_for(GameState.category_id, GameState.animal_id, GameState.level)
+		var fresh: Array = []
+		for r in pool:
+			if not (r["id"] in _recent_round_ids):
+				fresh.append(r)
+		if fresh.is_empty():
+			_recent_round_ids.clear()
+			fresh = pool
 
-	var tmpl: Dictionary = fresh[randi() % fresh.size()]
-	_recent_round_ids.append(tmpl["id"])
-	if _recent_round_ids.size() > mini(12, maxi(1, pool.size() - 1)):
-		_recent_round_ids.pop_front()
+		tmpl = fresh[randi() % fresh.size()]
+		_recent_round_ids.append(tmpl["id"])
+		if _recent_round_ids.size() > mini(12, maxi(1, pool.size() - 1)):
+			_recent_round_ids.pop_front()
 
 	var corr_pool: Array = tmpl["correct"]
 	var correct_id: String = corr_pool[randi() % corr_pool.size()]
@@ -803,7 +911,10 @@ func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Con
 			var praise_origin := Vector2(_app.get_viewport_rect().size.x * 0.5, 76.0)
 			last_feedback_badge = _app._stage.show_floating_badge(praise_origin, _pick_praise_sticker(_combo_streak), sticker_fill, sticker_rim, true, true, get_play_avoid_rects())
 
-		if GameState.mode in ["play", "find", "peekaboo"]:
+		if GameState.is_adventure_active():
+			_adv_turn_idx += 1
+			GameState.record_adventure_substep(GameState.adventure_step, _adv_turn_idx)
+		elif GameState.mode in ["play", "find", "peekaboo"]:
 			var cur_idx := GameState.question_index
 			if cur_idx < GameState.results.size():
 				GameState.results[cur_idx] = "wrong" if _question_missed else "right"
@@ -835,6 +946,16 @@ func _handle_play_correct(correct_id: String, origin_pos: Vector2, toy_node: Con
 		var t := _app.get_tree().create_timer(1.85 if did_love_burst else 1.50)
 		t.timeout.connect(func():
 			if _app._current_screen != "play":
+				return
+			if GameState.is_adventure_active():
+				if _adv_turn_idx >= _adv_total_turns:
+					finish_adventure_current_step()
+				elif GameState.mode == "find":
+					build_find_round()
+				elif GameState.mode == "peekaboo":
+					build_peekaboo_round()
+				else:
+					_build_choice_round()
 				return
 			var advance_next := func():
 				if _app._current_screen != "play":
@@ -990,15 +1111,19 @@ func build_find_round() -> void:
 			_play_find_stage.remove_child(ch)
 			ch.queue_free()
 
-	var unused: Array = []
-	for pid in _find_active_props:
-		if not (pid in _find_used_targets):
-			unused.append(pid)
-	if unused.is_empty():
-		_find_used_targets.clear()
-		unused = _find_active_props.duplicate()
-	var target_id: String = unused[randi() % unused.size()]
-	_find_used_targets.append(target_id)
+	var target_id: String = ""
+	if GameState.is_adventure_active() and not _adv_find_targets.is_empty():
+		target_id = _adv_find_targets[clampi(_adv_turn_idx, 0, _adv_find_targets.size() - 1)]
+	else:
+		var unused: Array = []
+		for pid in _find_active_props:
+			if not (pid in _find_used_targets):
+				unused.append(pid)
+		if unused.is_empty():
+			_find_used_targets.clear()
+			unused = _find_active_props.duplicate()
+		target_id = unused[randi() % unused.size()]
+		_find_used_targets.append(target_id)
 
 	var item := GameData.get_item(target_id)
 	var prompt_en: String = (str(GameData.UI_STRINGS["flashlight_hint"]["en"]) % item["en"]) if GameState.find_flashlight else ("Find the %s!" % item["en"])
@@ -1152,15 +1277,19 @@ func build_peekaboo_round() -> void:
 		all_props.shuffle()
 		_find_active_props = all_props
 
-	var unused: Array = []
-	for pid in _find_active_props:
-		if not (pid in _find_used_targets):
-			unused.append(pid)
-	if unused.is_empty():
-		_find_used_targets.clear()
-		unused = _find_active_props.duplicate()
-	var target_id: String = unused[randi() % unused.size()]
-	_find_used_targets.append(target_id)
+	var target_id: String = ""
+	if GameState.is_adventure_active() and not _adv_find_targets.is_empty():
+		target_id = _adv_find_targets[clampi(_adv_turn_idx, 0, _adv_find_targets.size() - 1)]
+	else:
+		var unused: Array = []
+		for pid in _find_active_props:
+			if not (pid in _find_used_targets):
+				unused.append(pid)
+		if unused.is_empty():
+			_find_used_targets.clear()
+			unused = _find_active_props.duplicate()
+		target_id = unused[randi() % unused.size()]
+		_find_used_targets.append(target_id)
 
 	var n_covers := FlashlightPeekaboo.peek_count_for_level(GameState.level)
 	var cover_ids: Array = [target_id]

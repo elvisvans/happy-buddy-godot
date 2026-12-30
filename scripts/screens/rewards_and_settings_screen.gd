@@ -202,10 +202,11 @@ func sync_music_party_visuals() -> void:
 func build_quiet_book_screen(host: Control) -> void:
 	var is_ph_port: bool = _app._is_phone_port()
 	var is_ph_land: bool = (_app._layout_profile == "phone_land")
+	var in_adv_step3: bool = GameState.is_adventure_active() and GameState.adventure_step == 3
 
 	var vb := VBoxContainer.new()
 	vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	vb.add_theme_constant_override("separation", 8 if (is_ph_port or is_ph_land) else 10)
+	vb.add_theme_constant_override("separation", 6 if (is_ph_port or is_ph_land) else 10)
 	host.add_child(vb)
 
 	var hdr := HBoxContainer.new()
@@ -213,8 +214,37 @@ func build_quiet_book_screen(host: Control) -> void:
 	vb.add_child(hdr)
 
 	var b_home := UIFactory.make_icon_circle_button("res://assets/ui/home.svg", "H", UIFactory.COL_CREAM, 48 if (is_ph_port or is_ph_land) else 58)
-	b_home.pressed.connect(func(): AudioMgr.sfx_click(); _app.show_screen("title"))
+	b_home.name = "BtnStickersHome"
+	b_home.pressed.connect(func():
+		AudioMgr.sfx_click()
+		if GameState.is_adventure_active():
+			GameState.leave_adventure()
+		_app.show_screen("title")
+	)
 	hdr.add_child(b_home)
+
+	if in_adv_step3:
+		var adv := GameState.ensure_today_adventure()
+		var fp_center := CenterContainer.new()
+		fp_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hdr.add_child(fp_center)
+		var fps := TodayAdventure.AdventureFootprints.new()
+		fps.name = "CanvasAdventureFootprints"
+		fps.configure(
+			3,
+			bool(adv.get("step1_done", false)),
+			bool(adv.get("step2_done", false)),
+			bool(adv.get("step3_done", false)),
+			is_ph_port or is_ph_land
+		)
+		fp_center.add_child(fps)
+
+		var buddy_sp := Control.new()
+		buddy_sp.custom_minimum_size = Vector2(48 if (is_ph_port or is_ph_land) else 58, 48 if (is_ph_port or is_ph_land) else 58)
+		hdr.add_child(buddy_sp)
+
+		_build_adventure_step3_canvas(vb, host)
+		return
 
 	var tabs := HBoxContainer.new()
 	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -250,6 +280,199 @@ func build_quiet_book_screen(host: Control) -> void:
 		_build_sticker_play_canvas(vb)
 	else:
 		_build_sticker_flip_album(vb)
+
+func _build_adventure_step3_canvas(parent_vb: VBoxContainer, host: Control) -> void:
+	var is_ph_port: bool = _app._is_phone_port()
+	var is_ph_land: bool = (_app._layout_profile == "phone_land")
+	var adv := GameState.ensure_today_adventure()
+	var theme := GameState.get_today_adventure_theme()
+	var picked_sid: String = str(adv.get("picked_sticker_id", ""))
+
+	# Warm Step-3 gentle prompt pill (zero score, zero timer; bounded horizontal width so it NEVER collapses vertically!)
+	var p_cc := CenterContainer.new()
+	p_cc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent_vb.add_child(p_cc)
+	var p_pill := PanelContainer.new()
+	p_pill.name = "AdventureStep3PromptPill"
+	p_pill.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fff5d6"), 22, 2, UIFactory.COL_ORANGE, 3, 18, 7, 3))
+	var p_fsz := 14 if (is_ph_port or is_ph_land) else 18
+	var p_txt: String = _app._t("adv_step3_prompt")
+	var p_lbl := UIFactory.make_label(p_txt, p_fsz, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false)
+	var max_pill_w := minf(760.0, maxf(240.0, _app.get_viewport_rect().size.x - 68.0))
+	var pf := p_lbl.get_theme_font("font")
+	var text_w := pf.get_string_size(p_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, p_fsz).x if pf else float(p_txt.length()) * float(p_fsz)
+	if text_w > max_pill_w:
+		p_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		p_lbl.custom_minimum_size = Vector2(max_pill_w, 0.0)
+	p_pill.add_child(p_lbl)
+	p_cc.add_child(p_pill)
+
+	# Existing Quiet-Book Canvas with placed stickers!
+	var canvas := Control.new()
+	canvas.name = "AdventureStickerCanvas"
+	canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent_vb.add_child(canvas)
+
+	var frame := QuietBookCanvasFrame.new()
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas.add_child(frame)
+
+	_app.call_deferred("_rewards_populate_placed_stickers", canvas)
+
+	# Big warm Say Goodnight button once the child picks & places a theme sticker!
+	if picked_sid != "":
+		var gn_btn := UIFactory.make_pill_button(_app._t("adv_goodnight_btn"), Color("#ffe699"), "res://assets/felt/items/moon.png", 18 if is_ph_port else 21, 56)
+		gn_btn.name = "BtnAdventureGoodnight"
+		gn_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		gn_btn.offset_left = -150
+		gn_btn.offset_right = 150
+		gn_btn.offset_top = -68
+		gn_btn.offset_bottom = -8
+		gn_btn.z_index = 25
+		gn_btn.pressed.connect(func():
+			AudioMgr.sfx_celebrate()
+			AudioMgr.sfx_star()
+			GameState.complete_adventure_step(3)
+			_show_adventure_goodnight_view(host)
+		)
+		canvas.add_child(gn_btn)
+
+	# Visible 2-3 theme sticker picker tray (child sees the actual stickers & picks one to decorate!)
+	var tray := PanelContainer.new()
+	tray.name = "AdvThemeStickerTray"
+	tray.custom_minimum_size = Vector2(0, 122 if is_ph_land else 138)
+	tray.add_theme_stylebox_override("panel", UIFactory.make_box(Color(1.0, 0.97, 0.91, 0.94), 26, 3, UIFactory.COL_ORANGE, 5, 14, 10, 5))
+	UIFactory.add_stitch_to_panel(tray, Color("#fcf4e6"), 26)
+	parent_vb.add_child(tray)
+
+	var srow := HBoxContainer.new()
+	srow.alignment = BoxContainer.ALIGNMENT_CENTER
+	srow.add_theme_constant_override("separation", 10 if is_ph_port else 18)
+	tray.add_child(srow)
+
+	var theme_sids: Array = theme.get("stickers", ["base-sun", "base-flower", "base-rainbow"])
+	var card_w := 130 if is_ph_port else 160
+	var card_h := 102 if is_ph_land else 116
+	for idx in range(mini(3, theme_sids.size())):
+		var sid := str(theme_sids[idx])
+		var st := GameData.get_sticker(sid)
+		if st.is_empty():
+			continue
+		var is_picked := (picked_sid == sid)
+		var b := Button.new()
+		b.name = "AdvThemeSticker_%d" % idx
+		b.set_meta("sticker_id", sid)
+		b.custom_minimum_size = Vector2(card_w, card_h)
+		UIFactory.style_button(b, Color("#fff2b8") if is_picked else Color("#fffaf0"), 22, UIFactory.COL_ORANGE if is_picked else Color("#e2c29c"), 14, 6 if is_picked else 4, true)
+
+		var cv := VBoxContainer.new()
+		cv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		cv.offset_left = 6; cv.offset_right = -6; cv.offset_top = 6; cv.offset_bottom = -6
+		cv.alignment = BoxContainer.ALIGNMENT_CENTER
+		cv.add_theme_constant_override("separation", 2)
+		cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(cv)
+
+		var ic := CenterContainer.new()
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var is_felt_st := str(st["src"]).begins_with("res://assets/felt/")
+		ic.add_child(UIFactory.make_tex_rect(st["src"], Vector2(68, 62) if is_felt_st else Vector2(88, 64), is_felt_st))
+		cv.add_child(ic)
+
+		var nl := UIFactory.make_label(_app._tp(str(st["en"]), str(st["zh"])), 13 if is_ph_port else 14, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, false)
+		nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cv.add_child(nl)
+
+		var cap_st: Dictionary = st
+		b.pressed.connect(func():
+			AudioMgr.sfx_star()
+			GameState.set_adventure_picked_sticker(str(cap_st["id"]))
+			var placed_ok := GameState.add_placed_sticker(str(cap_st["id"]), randf_range(0.24, 0.76), randf_range(0.22, 0.62))
+			if not placed_ok:
+				_app._stage.show_floating_badge(b.global_position + Vector2(b.size.x * 0.5, -28.0), _app._t("canvas_full"), Color("#fff0e4"), Color("#e89a72"), false)
+			_app._stage.burst_stars(b.global_position + b.size * 0.5, 16, Color("#ffe066"))
+			_app._stage.burst_hearts(b.global_position + b.size * 0.5, 8)
+			AudioMgr.speak_bilingual(str(cap_st["en"]) + "! Tap goodnight when you're ready!", str(cap_st["zh"]) + "！佈置好就可以跟夥伴道晚安囉！")
+			_app.show_screen("stickers", false)
+		)
+		srow.add_child(b)
+
+	if picked_sid == "":
+		AudioMgr.speak_bilingual("Pick a sticker to decorate your meadow!", "挑一張喜歡的貼紙佈置草地吧！")
+
+func _show_adventure_goodnight_view(host: Control) -> void:
+	if not is_instance_valid(host):
+		return
+	for ch in host.get_children():
+		ch.queue_free()
+
+	_app._stage.set_night_mood(true)
+	_app._stage.burst_stars(_app.get_viewport_rect().size * 0.5, 24, Color("#ffe066"))
+
+	var is_ph_port: bool = _app._is_phone_port()
+	var is_ph_land: bool = (_app._layout_profile == "phone_land")
+
+	var center := CenterContainer.new()
+	center.name = "AdventureGoodnightView"
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	host.add_child(center)
+
+	var card := PanelContainer.new()
+	card.name = "AdventureGoodnightCard"
+	var cw := minf(620.0, _app.get_viewport_rect().size.x - 28.0)
+	card.custom_minimum_size = Vector2(cw, 0)
+	card.add_theme_stylebox_override("panel", UIFactory.make_box(Color("#fff8e6"), 34, 4, Color("#e8b85a"), 10, 22, 18, 8))
+	UIFactory.add_stitch_to_panel(card, Color("#fff8e6"), 34)
+	center.add_child(card)
+
+	var vb := VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 8 if is_ph_land else 12)
+	card.add_child(vb)
+
+	# All 3 footprints lit complete (3/3)!
+	var fp_cc := CenterContainer.new()
+	vb.add_child(fp_cc)
+	var fps := TodayAdventure.AdventureFootprints.new()
+	fps.name = "GoodnightAdventureFootprints"
+	fps.configure(0, true, true, true, is_ph_port or is_ph_land)
+	fp_cc.add_child(fps)
+
+	# Cozy sleepy Buddy + moon emblem
+	var b_row := HBoxContainer.new()
+	b_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	b_row.add_theme_constant_override("separation", 12)
+	vb.add_child(b_row)
+
+	var buddy := FeltPuppets.FeltBuddy.new()
+	buddy.custom_minimum_size = Vector2(128, 124) if is_ph_land else Vector2(158, 154)
+	buddy.setup(GameState.animal_id, "sleepy", true, true, "grass")
+	b_row.add_child(buddy)
+
+	var moon_ic := UIFactory.make_tex_rect("res://assets/felt/items/moon.png", Vector2(72, 72) if is_ph_land else Vector2(88, 88), true)
+	b_row.add_child(moon_ic)
+
+	vb.add_child(UIFactory.make_label(_app._t("adv_goodnight_title"), 22 if (is_ph_port or is_ph_land) else 28, UIFactory.COL_INK, HORIZONTAL_ALIGNMENT_CENTER, true))
+
+	var ani := GameData.get_animal(GameState.animal_id)
+	var sub_en := GameData.t("adv_goodnight_sub", "en", GameState.zh_script).replace("{name}", str(ani["en"]))
+	var sub_zh := GameData.t("adv_goodnight_sub", "zh", GameState.zh_script).replace("{name}", str(ani["zh"]))
+	vb.add_child(UIFactory.make_label(_app._tp(sub_en, sub_zh), 16 if (is_ph_port or is_ph_land) else 19, UIFactory.COL_INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER, true))
+
+	var b_home := UIFactory.make_pill_button(_app._t("adv_goodnight_home"), UIFactory.COL_YELLOW, "res://assets/ui/home.svg", 19 if is_ph_port else 21, 56)
+	b_home.name = "BtnGoodnightHome"
+	b_home.pressed.connect(func():
+		AudioMgr.sfx_click()
+		GameState.leave_adventure()
+		_app.show_screen("title")
+	)
+	var hcc := CenterContainer.new()
+	hcc.add_child(b_home)
+	vb.add_child(hcc)
+
+	AudioMgr.speak_bilingual(sub_en, sub_zh)
 
 func _build_sticker_play_canvas(parent_vb: VBoxContainer) -> void:
 	var canvas := Control.new()

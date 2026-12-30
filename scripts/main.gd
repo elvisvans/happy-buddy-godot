@@ -20,6 +20,7 @@ var _hub_screen: VillageHubScreen
 var _play_screen: PlaySessionScreen
 var _memory_screen: MemoryMatchScreen
 var _rewards_screen: RewardsAndSettingsScreen
+var _cottage_screen: BuddyCottageScreen
 var _parent_lock: ParentLockOverlay
 var _play_limit_accum: float = 0.0
 
@@ -45,6 +46,7 @@ func _ready() -> void:
 	_play_screen = PlaySessionScreen.new(self)
 	_memory_screen = MemoryMatchScreen.new(self)
 	_rewards_screen = RewardsAndSettingsScreen.new(self)
+	_cottage_screen = BuddyCottageScreen.new(self)
 	_parent_lock = ParentLockOverlay.new(self)
 
 	_build_root()
@@ -301,6 +303,7 @@ func _clear_host() -> void:
 	_memory_screen.reset_state()
 	_play_screen.clear_tweens()
 	_rewards_screen.clear_refs()
+	_cottage_screen.clear_refs()
 	_hub_screen.clear_refs()
 	_play_buddy = null
 	for ch in _screen_host.get_children():
@@ -366,6 +369,8 @@ func show_screen(screen_name: String, use_wipe: bool = true, zoom_from: Vector2 
 		_stage.set_night_mood(false)
 		match screen_name:
 			"title":
+				if GameState.is_adventure_active():
+					GameState.leave_adventure()
 				_stage.set_scene("meadow", instant_bg)
 				_hub_screen.build_hub(_screen_host)
 			"play":
@@ -383,6 +388,9 @@ func show_screen(screen_name: String, use_wipe: bool = true, zoom_from: Vector2 
 			"stickers":
 				_stage.set_scene("meadow", instant_bg)
 				_rewards_screen.build_quiet_book_screen(_screen_host)
+			"cottage":
+				_stage.set_scene("room_home", instant_bg)
+				_cottage_screen.build_screen(_screen_host)
 			"music":
 				_stage.set_scene("playroom", instant_bg)
 				_rewards_screen.build_music_party_screen(_screen_host)
@@ -413,13 +421,56 @@ func _exit_tree() -> void:
 	_play_screen = null
 	_memory_screen = null
 	_rewards_screen = null
+	_cottage_screen = null
 	_parent_lock = null
 
 func _open_toy_playboard(kind: String, launch_origin: Vector2, animate_open: bool = true) -> void:
 	_hub_screen.open_playboard(kind, launch_origin, animate_open)
 
 func _begin_session(zoom_from: Vector2 = Vector2(-1, -1), use_wipe: bool = true) -> void:
+	GameState.leave_adventure()
 	_play_screen.begin_session(zoom_from, use_wipe)
+
+func start_adventure_step(step_num: int, use_wipe: bool = true) -> void:
+	if GameState.is_play_locked():
+		if _parent_lock != null:
+			_parent_lock.show_nap_lock()
+		return
+	if is_instance_valid(_stage) and _stage.is_transitioning():
+		_stage.cancel_transition()
+	var clamped_step := clampi(step_num, 1, 3)
+	GameState.enter_adventure_step(clamped_step)
+	var theme := GameState.get_today_adventure_theme()
+	if clamped_step == 1:
+		GameState.mode = "play"
+		GameState.level = 1
+		GameState.find_flashlight = false
+		GameState.category_id = str(theme.get("discover_cat", "food"))
+		_play_screen.begin_adventure_step(1, theme, use_wipe)
+	elif clamped_step == 2:
+		GameState.level = 1
+		var s2: Dictionary = theme.get("step2", {})
+		var kind := str(s2.get("kind", "find"))
+		if kind == "flashlight":
+			GameState.mode = "find"
+			GameState.find_flashlight = true
+			GameState.scene_id = str(s2.get("scene_id", "home"))
+		elif kind == "peekaboo":
+			GameState.mode = "peekaboo"
+			GameState.find_flashlight = false
+			GameState.scene_id = str(s2.get("scene_id", "zoo"))
+		elif kind == "count":
+			GameState.mode = "play"
+			GameState.find_flashlight = false
+			GameState.category_id = str(s2.get("category", "numbers"))
+		else:
+			GameState.mode = "find"
+			GameState.find_flashlight = false
+			GameState.scene_id = str(s2.get("scene_id", "picnic"))
+		_play_screen.begin_adventure_step(2, theme, use_wipe)
+	else:
+		_rewards_screen.sticker_tab = "canvas"
+		show_screen("stickers", use_wipe)
 
 func _open_parent_gate(on_pass: Callable) -> void:
 	if _parent_lock != null:
@@ -441,6 +492,9 @@ func _play_build_find_round() -> void:
 
 func _rewards_populate_placed_stickers(canvas: Control) -> void:
 	_rewards_screen.populate_placed_stickers(canvas)
+
+func _cottage_layout_room() -> void:
+	_cottage_screen.layout_room()
 
 func _hub_finish_deferred_greet(pup: FeltPuppets.FeltBuddy, ani: Dictionary) -> void:
 	_hub_screen.show_deferred_greet(pup, ani)

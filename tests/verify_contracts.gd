@@ -79,6 +79,8 @@ func _run_all() -> void:
 	_test_r12_save_schema_version_and_migration(game_state)
 	await _test_r13_open_music_and_cumulative_days(game_data, game_state)
 	await _test_r14_self_pick_gifts_base_stickers_and_canvas(game_data, game_state)
+	await _test_r15_todays_little_adventure(game_data, game_state)
+	await _test_r16_buddy_cozy_cottage(game_data, game_state)
 
 	# Restore GameState, save file & backup file cleanly
 	game_state.apply_dict(state_snapshot)
@@ -810,6 +812,12 @@ func _test_r6_flagship_polish_invariants(game_data: Node, game_state: Node) -> v
 			all_text += str(st.get("en", "")) + str(st.get("zh", ""))
 		for bk in game_data.all_sticker_books():
 			all_text += str(bk.get("en", "")) + str(bk.get("zh", ""))
+		for th in game_data.ADVENTURE_THEMES:
+			all_text += str(th.get("en", "")) + str(th.get("zh", "")) + str(th.get("story_en", "")) + str(th.get("story_zh", ""))
+		for cz in game_data.COTTAGE_ZONES:
+			all_text += str(cz.get("en", "")) + str(cz.get("zh", ""))
+		for cm in game_data.COTTAGE_MILESTONES:
+			all_text += str(cm.get("en", "")) + str(cm.get("zh", ""))
 		var checked_cp := {}
 		var missing_chars: Array[String] = []
 		for i in range(all_text.length()):
@@ -2188,7 +2196,7 @@ func _test_r12_save_schema_version_and_migration(game_state: Node) -> void:
 	# 1. Legacy storage key & path must remain unchanged
 	_check(game_state.WEB_SAVE_KEY == "hb-godot-save-v1", "WEB_SAVE_KEY must remain 'hb-godot-save-v1'")
 	_check(game_state.SAVE_PATH == "user://happy_buddy_save.json", "SAVE_PATH must remain 'user://happy_buddy_save.json'")
-	_check(game_state.SAVE_SCHEMA_VERSION == 2, "SAVE_SCHEMA_VERSION expected 2, got %d" % int(game_state.SAVE_SCHEMA_VERSION))
+	_check(game_state.SAVE_SCHEMA_VERSION == 4, "SAVE_SCHEMA_VERSION expected 4, got %d" % int(game_state.SAVE_SCHEMA_VERSION))
 	_check(game_state.SAVE_BACKUP_PATH != "" and game_state.SAVE_BACKUP_PATH != game_state.SAVE_PATH,
 		"SAVE_BACKUP_PATH must be a distinct path from SAVE_PATH")
 	_check(game_state.WEB_SAVE_BACKUP_KEY != "" and game_state.WEB_SAVE_BACKUP_KEY != game_state.WEB_SAVE_KEY,
@@ -2297,23 +2305,27 @@ func _test_r12_save_schema_version_and_migration(game_state: Node) -> void:
 		"v1->v2 migration must preserve cumulative total_play_days >= old streak_days (got %d, last=%s)" % [game_state.total_play_days, game_state.last_play_date])
 	_check(game_state.animal_id == "cat" and game_state.memory_pairs == 6, "Legacy animal_id/memory_pairs lost")
 
-	# Verify persisted save on disk now includes schema_version == 2 and NO speculative future fields
+	# Verify persisted save on disk now includes schema_version == 4 and NO speculative future fields
 	var sf := FileAccess.open(game_state.SAVE_PATH, FileAccess.READ)
 	var saved_raw := sf.get_as_text() if sf else ""
 	if sf:
 		sf.close()
 	var saved_parsed = JSON.parse_string(saved_raw)
 	if _check(saved_parsed is Dictionary, "Migrated save file must parse as JSON Dictionary"):
-		_check(saved_parsed.has("schema_version") and int(saved_parsed["schema_version"]) == 2,
-			"Migrated save file must carry schema_version == 2")
+		_check(saved_parsed.has("schema_version") and int(saved_parsed["schema_version"]) == 4,
+			"Migrated save file must carry schema_version == 4")
 		_check(int(saved_parsed.get("total_play_days", 0)) == 9 and str(saved_parsed.get("last_play_date", "")) == "2026-12-28",
-			"Migrated v2 save must persist total_play_days & last_play_date")
-		for forbidden_key in ["today_adventure", "adventure_progress", "zh_cantonese", "zh_mandarin", "assisted_count", "hint_assisted"]:
+			"Migrated v4 save must persist total_play_days & last_play_date")
+		_check(saved_parsed.has("today_adventure") and saved_parsed["today_adventure"] is Dictionary,
+			"Migrated v4 save must include today_adventure dictionary")
+		_check(saved_parsed.has("cottage_decor") and saved_parsed["cottage_decor"] is Dictionary,
+			"Migrated v4 save must include cottage_decor dictionary")
+		for forbidden_key in ["adventure_progress", "zh_cantonese", "zh_mandarin", "assisted_count", "hint_assisted"]:
 			_check(not saved_parsed.has(forbidden_key), "Save must not pre-add speculative future key '%s'" % forbidden_key)
 
-	# Reloading the already-migrated v2 save must be idempotent (no re-migration)
+	# Reloading the already-migrated v4 save must be idempotent (no re-migration)
 	game_state.load_all()
-	_check(game_state.last_migration_status == "none", "Reloading versioned v2 save should not re-migrate")
+	_check(game_state.last_migration_status == "none", "Reloading versioned v4 save should not re-migrate")
 
 	# 3. Migration failure path: keep old save in memory & on disk, do NOT overwrite with blank data
 	var lf2 := FileAccess.open(game_state.SAVE_PATH, FileAccess.WRITE)
@@ -2724,6 +2736,536 @@ func _test_r14_self_pick_gifts_base_stickers_and_canvas(game_data: Node, game_st
 		await process_frame
 		_check(main.find_child("GiftChoiceTray", true, false) == null and main.find_child("PickedRewardCard", true, false) != null,
 			"Rebuilding Celebrate after picking must keep showing PickedRewardCard without re-offering GiftChoiceTray")
+
+	main.queue_free()
+	await process_frame
+	await process_frame
+
+# ------------------------------------------------------------------------------
+# R15: Today's Little Adventure (3-Step Flow, 3 Visual Footprints, Pause/Resume,
+#      Same Daily Theme, Zero Timer/Score, Old Entries & Legacy Saves Intact)
+# ------------------------------------------------------------------------------
+func _test_r15_todays_little_adventure(game_data: Node, game_state: Node) -> void:
+	print("[R15] Checking Today's Little Adventure (3 steps, footprints, pause/resume, daily theme, v2->v3)...")
+	var adv_script := load("res://scripts/screens/today_adventure.gd") as GDScript
+	if not _check(adv_script != null, "Missing or broken module: res://scripts/screens/today_adventure.gd"):
+		return
+
+	# 1. All 7 daily themes have valid wool icons, items, step2 targets, and 2-3 valid theme stickers
+	_check(game_data.ADVENTURE_THEMES.size() >= 7, "Expected >= 7 daily adventure themes, got %d" % game_data.ADVENTURE_THEMES.size())
+	for th in game_data.ADVENTURE_THEMES:
+		var tid := str(th["id"])
+		var ic := str(th.get("icon", ""))
+		_check(FileAccess.file_exists(ic) or ResourceLoader.exists(ic), "Adventure theme '%s' missing icon: %s" % [tid, ic])
+		var itex: Texture2D = _ui_factory.call("load_tex", ic) as Texture2D
+		_check(itex != null and itex.get_width() > 0, "Adventure theme '%s' failed to load icon Texture2D: %s" % [tid, ic])
+		for rid in th.get("review_items", []):
+			_check(game_data.ITEMS.has(str(rid)), "Theme '%s' review item missing from ITEMS: %s" % [tid, str(rid)])
+		for nid in th.get("new_items", []):
+			_check(game_data.ITEMS.has(str(nid)), "Theme '%s' new item missing from ITEMS: %s" % [tid, str(nid)])
+		var s2: Dictionary = th.get("step2", {})
+		var s2_sc: Dictionary = game_data.get_find_scene(str(s2.get("scene_id", "")))
+		for t2 in s2.get("targets", []):
+			_check(str(t2) in s2_sc["props"], "Theme '%s' step2 target '%s' not in scene '%s'" % [tid, str(t2), str(s2.get("scene_id", ""))])
+		var st_list: Array = th.get("stickers", [])
+		_check(st_list.size() >= 2 and st_list.size() <= 3, "Theme '%s' must offer 2-3 visible theme stickers, got %d" % [tid, st_list.size()])
+		for sid in st_list:
+			_check(not game_data.get_sticker(str(sid)).is_empty(), "Theme '%s' references missing sticker '%s'" % [tid, str(sid)])
+
+	# Simplified Chinese conversion for new Adventure copy
+	_check(game_data.fmt_zh("3. 創作與道別", "simp") == "3. 创作与道别", "TRAD_TO_SIMP mismatch for adv_step3")
+	_check(game_data.fmt_zh("從第 2 步繼續冒險", "simp") == "从第 2 步继续冒险", "TRAD_TO_SIMP mismatch for adv_continue_fmt")
+	_check(game_data.fmt_zh("回毛氈村莊", "simp") == "回毛毡村庄", "TRAD_TO_SIMP mismatch for adv_goodnight_home")
+	_check(game_data.fmt_zh("佈置草地", "simp") == "布置草地", "TRAD_TO_SIMP mismatch for 佈置")
+
+	# 2. Same-day theme consistency & next-day rotation
+	game_state.today_adventure = {}
+	var day_a := int(Time.get_unix_time_from_datetime_dict({"year": 2026, "month": 12, "day": 30, "hour": 10, "minute": 0, "second": 0}))
+	var day_a_later := day_a + 7200
+	var day_b := day_a + 86400
+	var adv_a1: Dictionary = game_state.ensure_today_adventure(day_a)
+	var tid_a1 := str(adv_a1["theme_id"])
+	var adv_a2: Dictionary = game_state.ensure_today_adventure(day_a_later)
+	_check(str(adv_a2["theme_id"]) == tid_a1, "Same calendar day must keep identical adventure theme ('%s' vs '%s')" % [tid_a1, str(adv_a2["theme_id"])])
+	game_state.reset_today_adventure_steps(day_a_later)
+	_check(str(game_state.today_adventure["theme_id"]) == tid_a1, "Resetting today's adventure steps must keep today's SAME theme")
+	var adv_b: Dictionary = game_state.ensure_today_adventure(day_b)
+	_check(str(adv_b["theme_id"]) != tid_a1 and int(adv_b["current_step"]) == 1, "Next calendar day should advance cleanly to next theme at Step 1")
+
+	# 3. Step 1 review (1-2 old words) + new (1-2 new words) planner
+	game_state.today_adventure = {}
+	game_state.vocab_mastery = {"zh": {"apple": {"seen": 3, "right": 2, "last_day": "2026-12-29"}}, "en": {}}
+	var picnic_th: Dictionary = game_data.get_adventure_theme("picnic")
+	var s1_plan: Array = adv_script.call("build_step1_plan", picnic_th, "bunny")
+	_check(s1_plan.size() == 3, "Step 1 plan must produce 3 short toddler rounds, got %d" % s1_plan.size())
+	var rev_cnt := 0
+	var new_cnt := 0
+	var saw_apple_review := false
+	for rd in s1_plan:
+		var tag := str((rd as Dictionary).get("adventure_tag", ""))
+		if tag == "review":
+			rev_cnt += 1
+			if "apple" in (rd as Dictionary).get("correct", []):
+				saw_apple_review = true
+		elif tag == "new":
+			new_cnt += 1
+	_check(rev_cnt >= 1 and rev_cnt <= 2 and new_cnt >= 1 and new_cnt <= 2,
+		"Step 1 must mix 1-2 review + 1-2 new words (got review=%d, new=%d)" % [rev_cnt, new_cnt])
+	_check(saw_apple_review, "Step 1 review words must prioritize child's previously seen vocab word 'apple'")
+	# Review words must come BEFORE new words
+	_check(str((s1_plan[0] as Dictionary).get("adventure_tag", "")) == "review" and str((s1_plan[s1_plan.size() - 1] as Dictionary).get("adventure_tag", "")) == "new",
+		"Step 1 must review familiar word(s) first, then introduce new word(s)")
+
+	# 4. v2 -> v3 lossless save migration preserves all v2 collections, outfits, placements & cumulative days!
+	var v2_save := {
+		"schema_version": 2,
+		"lang": "zh",
+		"total_play_days": 11,
+		"last_play_date": "2026-12-29",
+		"streak_days": 11,
+		"streak_last_date": "2026-12-29",
+		"unlocked_stickers": ["p1-1", "p2-3"],
+		"unlocked_accessories": ["acc_star"],
+		"buddy_outfits": {"bunny": {"head": "acc_star"}},
+		"placed_stickers": [{"id": "base-sun", "x": 0.4, "y": 0.5}],
+		"completed_rounds": 9,
+	}
+	var f_v2 := FileAccess.open(game_state.SAVE_PATH, FileAccess.WRITE)
+	f_v2.store_string(JSON.stringify(v2_save))
+	f_v2.close()
+	game_state.unlocked_stickers.clear()
+	game_state.placed_stickers.clear()
+	game_state.total_play_days = 0
+	game_state.load_all()
+	_check(game_state.last_migration_status == "migrated", "v2 save must migrate cleanly to v3")
+	_check(game_state.unlocked_stickers == ["p1-1", "p2-3"] and game_state.total_play_days == 11 and game_state.placed_stickers.size() == 1,
+		"v2->v3 migration must preserve all legacy collections, placements & total_play_days")
+
+	# 5. Live End-to-End 3-Step Flow + Pause/Resume + Re-Choose + 3 Footprints Sync + Responsive Layout!
+	game_state.today_adventure = {}
+	game_state.leave_adventure()
+	game_state.set_lang("zh")
+	game_state.placed_stickers = [{"id": "base-sun", "x": 0.18, "y": 0.25}]
+	var init_placed_cnt: int = game_state.placed_stickers.size()
+	var today_theme_before: String = str(game_state.ensure_today_adventure()["theme_id"])
+
+	var main_scene := load("res://scenes/main.tscn") as PackedScene
+	var main := main_scene.instantiate() as Control
+	root.size = Vector2i(1024, 768)
+	root.add_child(main)
+	await process_frame
+	await process_frame
+
+	# 5a. Compact unobtrusive Village Hub Adventure pill across all 5 viewports x 3 languages (zero overflow/clipping!)
+	for prof in ["desktop", "ipad_land", "ipad_port", "phone_port", "phone_land"]:
+		for tl in ["zh", "en", "both"]:
+			game_state.set_lang(tl)
+			main.show_screen("title", false)
+			main.call("apply_test_profile", prof)
+			await process_frame
+			await process_frame
+			var vp: Vector2 = main.get_viewport_rect().size
+			var hero := main.find_child("BtnTodayAdventure", true, false) as Button
+			var hfp := main.find_child("HubAdventureFootprints", true, false) as Control
+			if _check(is_instance_valid(hero) and is_instance_valid(hfp), "[%s/%s] Hub missing BtnTodayAdventure or HubAdventureFootprints" % [prof, tl]):
+				var hr := hero.get_global_rect()
+				_check(hr.size.x >= 210.0 and hr.size.x <= 340.0 and hr.size.y >= 34.0 and hr.size.y <= 54.0,
+					"[%s/%s] Hub adventure pill must be compact & unobtrusive, got %s" % [prof, tl, str(hr.size)])
+				_check(hr.position.x >= -1.0 and hr.end.x <= vp.x + 1.5, "[%s/%s] Hub adventure pill clips x (rect=%s, vp=%s)" % [prof, tl, str(hr), str(vp)])
+				_check(hfp.get("step_states") == ["active", "todo", "todo"] and int(hfp.get("completed_steps")) == 0,
+					"[%s/%s] Fresh Hub footprints must be ['active','todo','todo'], got %s" % [prof, tl, str(hfp.get("step_states"))])
+
+	# Reset to desktop ZH for full 3-step walk-through
+	game_state.set_lang("zh")
+	main.call("apply_test_profile", "desktop")
+	main.show_screen("title", false)
+	await process_frame
+	await process_frame
+
+	# 5b. Start Adventure from Village Hub -> enters Step 1 (Discover) on existing PlaySessionScreen!
+	var hero_btn := main.find_child("BtnTodayAdventure", true, false) as Button
+	hero_btn.emit_signal("pressed")
+	for _w1 in range(30):
+		await create_timer(0.04).timeout
+		if str(main.get("_current_screen")) == "play":
+			break
+	await process_frame
+	_check(str(main.get("_current_screen")) == "play" and game_state.is_adventure_active() and game_state.adventure_step == 1,
+		"Tapping BtnTodayAdventure must enter Step 1 on existing Play screen")
+	var pfp1 := main.find_child("PlayAdventureFootprints", true, false) as Control
+	if _check(is_instance_valid(pfp1), "Step 1 Play screen must show PlayAdventureFootprints"):
+		_check(pfp1.get("step_states") == ["active", "todo", "todo"], "Step 1 footprints mismatch: %s" % str(pfp1.get("step_states")))
+	var play_mod: Variant = main.get("_play_screen")
+	_check(play_mod.get("_play_garland") == null, "Adventure mode must NOT display score/star garland")
+
+	# Finish Step 1 -> automatically advances into Step 2 (Hands-on) on existing PlaySessionScreen!
+	play_mod.call("finish_adventure_current_step", false)
+	await process_frame
+	await process_frame
+	_check(str(main.get("_current_screen")) == "play" and game_state.adventure_step == 2 and bool(game_state.today_adventure["step1_done"]),
+		"Completing Step 1 must advance directly into Step 2 with step1_done=true")
+	var pfp2 := main.find_child("PlayAdventureFootprints", true, false) as Control
+	if _check(is_instance_valid(pfp2), "Step 2 Play screen must show PlayAdventureFootprints"):
+		_check(pfp2.get("step_states") == ["done", "active", "todo"] and int(pfp2.get("completed_steps")) == 1,
+			"Step 2 footprints must be ['done','active','todo'], got %s" % str(pfp2.get("step_states")))
+
+	# 5c. Mid-flow exit during Step 2 -> progress persisted -> reload -> resumes directly at Step 2!
+	var play_home := main.find_child("BtnPlayHome", true, false) as Button
+	if _check(is_instance_valid(play_home), "Play screen missing BtnPlayHome"):
+		play_home.emit_signal("pressed")
+		for _w2 in range(30):
+			await create_timer(0.04).timeout
+			if str(main.get("_current_screen")) == "title":
+				break
+		await process_frame
+	_check(str(main.get("_current_screen")) == "title" and not game_state.is_adventure_active(),
+		"Tapping Home mid-adventure must return cleanly to Village Hub")
+	var hub_fp_mid := main.find_child("HubAdventureFootprints", true, false) as Control
+	if _check(is_instance_valid(hub_fp_mid), "Village Hub missing HubAdventureFootprints after pausing Step 2"):
+		_check(hub_fp_mid.get("step_states") == ["done", "active", "todo"] and int(hub_fp_mid.get("completed_steps")) == 1,
+			"Hub footprints after pausing at Step 2 must be ['done','active','todo'], got %s" % str(hub_fp_mid.get("step_states")))
+
+	# Simulate app restart (wipe in-memory adventure state & reload from disk)
+	game_state.today_adventure = {}
+	game_state.load_all()
+	_check(game_state.get_adventure_next_step() == 2 and str(game_state.today_adventure["theme_id"]) == today_theme_before,
+		"After reload, paused adventure must still resume at Step 2 with the SAME daily theme")
+
+	# Check AdventureMapModal allows choosing Step OR restarting while keeping same daily theme
+	var map_btn := main.find_child("BtnAdventureMap", true, false) as Button
+	if _check(is_instance_valid(map_btn), "Hub missing BtnAdventureMap"):
+		map_btn.emit_signal("pressed")
+		await process_frame
+		_check(main.find_child("AdventureMapModal", true, false) != null, "Clicking BtnAdventureMap must open AdventureMapModal")
+		_check(main.find_child("AdvStepCard_1", true, false) != null and main.find_child("AdvStepCard_2", true, false) != null and main.find_child("AdvStepCard_3", true, false) != null,
+			"AdventureMapModal must show all 3 tappable step cards")
+		_check(main.find_child("BtnAdvContinue", true, false) != null and main.find_child("BtnAdvRestart", true, false) != null,
+			"AdventureMapModal must expose both Continue and Restart (re-choose) buttons")
+		main.call("_close_modal")
+
+	# Tap Hub Hero Banner -> MUST resume directly at Step 2!
+	var hero_resume := main.find_child("BtnTodayAdventure", true, false) as Button
+	hero_resume.emit_signal("pressed")
+	for _w3 in range(30):
+		await create_timer(0.04).timeout
+		if str(main.get("_current_screen")) == "play":
+			break
+	await process_frame
+	_check(str(main.get("_current_screen")) == "play" and game_state.adventure_step == 2,
+		"Returning from Hub after mid-flow exit must resume directly at unfinished Step 2")
+
+	# 5d. Finish Step 2 -> automatically enters Step 3 (Create & Say Goodnight) on existing Sticker Canvas!
+	play_mod.call("finish_adventure_current_step", false)
+	await process_frame
+	await process_frame
+	_check(str(main.get("_current_screen")) == "stickers" and game_state.adventure_step == 3 and bool(game_state.today_adventure["step2_done"]),
+		"Completing Step 2 must enter Step 3 on existing Quiet-Book Stickers screen")
+	var cfp3 := main.find_child("CanvasAdventureFootprints", true, false) as Control
+	if _check(is_instance_valid(cfp3), "Step 3 Stickers canvas missing CanvasAdventureFootprints"):
+		_check(cfp3.get("step_states") == ["done", "done", "active"] and int(cfp3.get("completed_steps")) == 2,
+			"Step 3 footprints must be ['done','done','active'], got %s" % str(cfp3.get("step_states")))
+
+	# Verify Step 3 Prompt Pill, Canvas, and Theme Sticker Tray geometry across ALL 5 viewports x 3 languages (catches vertical-ribbon collapse!)
+	for prof3 in ["desktop", "ipad_land", "ipad_port", "phone_port", "phone_land"]:
+		for tl3 in ["zh", "en", "both"]:
+			game_state.set_lang(tl3)
+			main.show_screen("stickers", false)
+			main.call("apply_test_profile", prof3)
+			await process_frame
+			await process_frame
+			var vp3: Vector2 = main.get_viewport_rect().size
+			var ppill := main.find_child("AdventureStep3PromptPill", true, false) as Control
+			var acanvas := main.find_child("AdventureStickerCanvas", true, false) as Control
+			var atray := main.find_child("AdvThemeStickerTray", true, false) as Control
+			if _check(is_instance_valid(ppill) and is_instance_valid(acanvas) and is_instance_valid(atray),
+				"[%s/%s] Step 3 missing prompt pill, canvas, or sticker tray" % [prof3, tl3]):
+				var pr := ppill.get_global_rect()
+				var cr := acanvas.get_global_rect()
+				var tr := atray.get_global_rect()
+				_check(pr.size.x >= 160.0 and pr.size.y <= 92.0 and pr.end.x <= vp3.x + 1.5,
+					"[%s/%s] Step 3 prompt pill collapsed or overflowed (rect=%s, vp=%s)" % [prof3, tl3, str(pr), str(vp3)])
+				_check(cr.size.y >= 110.0,
+					"[%s/%s] Step 3 sticker canvas squeezed too small (rect=%s, vp=%s)" % [prof3, tl3, str(cr), str(vp3)])
+				_check(tr.end.y <= vp3.y + 1.5 and tr.position.y >= cr.position.y,
+					"[%s/%s] Step 3 sticker tray pushed off viewport (rect=%s, vp=%s)" % [prof3, tl3, str(tr), str(vp3)])
+				for si in range(3):
+					var sb := main.find_child("AdvThemeSticker_%d" % si, true, false) as Button
+					if is_instance_valid(sb):
+						var sbr := sb.get_global_rect()
+						_check(sbr.position.x >= -1.0 and sbr.end.x <= vp3.x + 1.5 and sbr.end.y <= vp3.y + 1.5,
+							"[%s/%s] Step 3 theme sticker %d clips viewport (rect=%s, vp=%s)" % [prof3, tl3, si, str(sbr), str(vp3)])
+
+	game_state.set_lang("zh")
+	main.call("apply_test_profile", "desktop")
+	main.show_screen("stickers", false)
+	await process_frame
+	await process_frame
+
+	# Verify 2-3 visible theme stickers -> pick #0 -> places on canvas without deleting earlier sticker -> Goodnight button appears!
+	var st_btn0 := main.find_child("AdvThemeSticker_0", true, false) as Button
+	var st_btn1 := main.find_child("AdvThemeSticker_1", true, false) as Button
+	_check(is_instance_valid(st_btn0) and is_instance_valid(st_btn1), "Step 3 must show at least 2 visible theme stickers")
+	if is_instance_valid(st_btn0):
+		var chosen_sid := str(st_btn0.get_meta("sticker_id"))
+		st_btn0.emit_signal("pressed")
+		await process_frame
+		await process_frame
+		_check(game_state.placed_stickers.size() == init_placed_cnt + 1 and str(game_state.placed_stickers[0]["id"]) == "base-sun",
+			"Picking theme sticker in Step 3 must append to canvas without deleting earlier sticker")
+		_check(str(game_state.today_adventure["picked_sticker_id"]) == chosen_sid,
+			"Step 3 must persist picked_sticker_id='%s'" % chosen_sid)
+
+	var gn_btn := main.find_child("BtnAdventureGoodnight", true, false) as Button
+	if _check(is_instance_valid(gn_btn), "After picking Step 3 sticker, BtnAdventureGoodnight must appear"):
+		gn_btn.emit_signal("pressed")
+		await process_frame
+		await process_frame
+		_check(bool(game_state.today_adventure["step3_done"]) and bool(game_state.today_adventure["completed"]),
+			"Tapping Say Goodnight must complete Step 3 and today's adventure")
+		var gfp := main.find_child("GoodnightAdventureFootprints", true, false) as Control
+		if _check(is_instance_valid(gfp), "Goodnight farewell view must show GoodnightAdventureFootprints"):
+			_check(gfp.get("step_states") == ["done", "done", "done"] and int(gfp.get("completed_steps")) == 3,
+				"Goodnight footprints must be all 3 done, got %s" % str(gfp.get("step_states")))
+
+	var gn_home := main.find_child("BtnGoodnightHome", true, false) as Button
+	if _check(is_instance_valid(gn_home), "Goodnight view missing BtnGoodnightHome"):
+		gn_home.emit_signal("pressed")
+		for _w4 in range(30):
+			await create_timer(0.04).timeout
+			if str(main.get("_current_screen")) == "title":
+				break
+		await process_frame
+		_check(str(main.get("_current_screen")) == "title" and not game_state.is_adventure_active(),
+			"BtnGoodnightHome must return cleanly to Village Hub")
+		var hub_fp_done := main.find_child("HubAdventureFootprints", true, false) as Control
+		_check(is_instance_valid(hub_fp_done) and hub_fp_done.get("step_states") == ["done", "done", "done"],
+			"Village Hub footprints must reflect 3/3 done after completing Today's Adventure")
+
+	# 5e. All 6 old Village Hub entries remain intact and clickable alongside Today's Adventure!
+	var hub_final: Variant = main.get("_hub_screen")
+	var old_lms: Dictionary = hub_final.get("landmarks_by_kind")
+	for old_k in ["cottage", "balloon", "treehouse", "memory", "jukebox", "quietbook"]:
+		_check(old_lms.has(old_k) and is_instance_valid(old_lms[old_k]), "Old Village Hub entry '%s' must remain intact!" % old_k)
+
+	main.queue_free()
+	await process_frame
+	await process_frame
+
+# ------------------------------------------------------------------------------
+# R16: Buddy's Cozy Cottage (Zones, Persistence, Positive Skills, Zero Guilt,
+#      Switching Buddies Preserves Learning Progress, v3->v4 Lossless Migration)
+# ------------------------------------------------------------------------------
+func _test_r16_buddy_cozy_cottage(game_data: Node, game_state: Node) -> void:
+	print("[R16] Checking Buddy's Cozy Cottage (3 zones, persistence, positive milestones, zero guilt, buddy switch)...")
+	var cot_script := load("res://scripts/screens/buddy_cottage_screen.gd") as GDScript
+	if not _check(cot_script != null, "Missing or broken module: res://scripts/screens/buddy_cottage_screen.gd"):
+		return
+
+	# 1. Zone definitions (3 zones, max 2 items each) & milestone icons exist and load
+	_check(game_data.COTTAGE_ZONES.size() == 3, "Expected 3 cottage zones (bed/table/window), got %d" % game_data.COTTAGE_ZONES.size())
+	for z in game_data.COTTAGE_ZONES:
+		var zid := str(z["id"])
+		var ic := str(z["icon"])
+		_check(zid in ["bed", "table", "window"], "Unexpected cottage zone id: '%s'" % zid)
+		_check(int(z.get("max_items", 0)) == 2, "Cottage zone '%s' should cap at 2 items" % zid)
+		_check(FileAccess.file_exists(ic) or ResourceLoader.exists(ic), "Zone '%s' icon missing: %s" % [zid, ic])
+	for m in game_data.COTTAGE_MILESTONES:
+		var mic := str(m["icon"])
+		_check(FileAccess.file_exists(mic) or ResourceLoader.exists(mic), "Milestone '%s' icon missing: %s" % [str(m["id"]), mic])
+
+	# 2. Zero hunger / sickness / sadness / guilt copy in ALL cottage strings & milestones!
+	var forbidden_words := ["餓", "饿", "生病", "難過", "难过", "生氣", "生气", "責備", "沒來", "没来", "hungry", "starv", "sick", "ill", "sad", "neglect", "cry", "scold"]
+	for k in game_data.UI_STRINGS:
+		if str(k).begins_with("cottage_") or str(k) == "btn_cottage":
+			var joined := (str(game_data.UI_STRINGS[k].get("en", "")) + " " + str(game_data.UI_STRINGS[k].get("zh", ""))).to_lower()
+			for fw in forbidden_words:
+				_check(not (fw in joined), "Cottage string '%s' must not contain guilt/hunger/sick wording '%s': %s" % [str(k), fw, joined])
+	for m in game_data.COTTAGE_MILESTONES:
+		var mj := (str(m.get("en", "")) + " " + str(m.get("zh", ""))).to_lower()
+		for fw in forbidden_words:
+			_check(not (fw in mj), "Cottage milestone '%s' must be purely positive (no '%s'): %s" % [str(m["id"]), fw, mj])
+
+	# 3. Zone placement, per-zone cap (2), locked-sticker rejection, slot swap, remove & full reload persistence
+	game_state.unlocked_stickers = ["p1-1"]
+	game_state.cottage_decor = {"bed": [], "table": [], "window": []}
+	game_state.cottage_learned_skills = []
+
+	_check(game_state.place_cottage_sticker("window", "base-sun"), "New player must be able to place starter sticker in Window zone")
+	_check(game_state.place_cottage_sticker("window", "p1-1"), "Player must be able to place earned sticker in Window zone")
+	_check(not game_state.place_cottage_sticker("window", "base-star"), "Window zone must enforce max 2 items without overflowing")
+	_check(not game_state.place_cottage_sticker("table", "p2-9"), "Locked sticker 'p2-9' must be rejected")
+	_check(game_state.place_cottage_sticker("bed", "base-flower"), "Placing starter sticker in Sleep Nook must succeed")
+	_check(game_state.place_cottage_sticker("table", "base-rainbow"), "Placing starter sticker on Table must succeed")
+	_check(game_state.get_cottage_total_items() == 4 and game_state.cottage_progress() == "4/6",
+		"Expected 4/6 placed cottage items, got %s" % game_state.cottage_progress())
+	_check(game_state.has_buddy_milestone("decorated_home"), "Placing a cottage item must record positive 'decorated_home' milestone")
+
+	# Slot swap & remove
+	_check(game_state.place_cottage_sticker("window", "base-star", 0), "Swapping Window slot 0 must succeed")
+	_check(game_state.get_cottage_zone_items("window") == ["base-star", "p1-1"], "Window slot 0 swap result mismatch")
+	_check(game_state.remove_cottage_sticker("table", 0), "Removing Table slot 0 must succeed")
+	_check(game_state.get_cottage_zone_items("table").is_empty() and game_state.is_sticker_unlocked("base-rainbow"),
+		"Putting away a cottage item must keep the sticker in collection")
+
+	# Persist to disk -> wipe memory -> reload -> decor & positive milestones survive!
+	game_state.unlock_buddy_skill("grew_flower")
+	game_state.save_all()
+	game_state.cottage_decor = {"bed": [], "table": [], "window": []}
+	game_state.cottage_learned_skills = []
+	game_state.load_all()
+	_check(game_state.get_cottage_zone_items("window") == ["base-star", "p1-1"] and game_state.get_cottage_zone_items("bed") == ["base-flower"],
+		"Cottage decorations must persist across save/reload! got %s" % str(game_state.cottage_decor))
+	_check(game_state.has_buddy_milestone("grew_flower") and game_state.has_buddy_milestone("decorated_home"),
+		"Positive learned skills must persist across save/reload")
+
+	# 4. Switching buddies NEVER clears learning progress, vocab, domain stats, play days, or cottage decor!
+	game_state.vocab_mastery = {
+		"zh": {"apple": {"seen": 4, "right": 4, "last_day": "2026-12-30"}},
+		"en": {"banana": {"seen": 3, "right": 2, "last_day": "2026-12-30"}},
+	}
+	game_state.domain_stats = {"life": {"played": 10, "right": 9}}
+	game_state.weekly_play_log = {"2026-12-30": {"seconds": 360, "rounds": 3}}
+	game_state.total_play_days = 7
+	game_state.completed_rounds = 10
+	game_state.switch_active_buddy("cat")
+	game_state.switch_active_buddy("dino")
+	_check(game_state.animal_id == "dino", "switch_active_buddy('dino') should update active buddy")
+	_check(int(game_state.vocab_mastery["zh"]["apple"]["right"]) == 4 and int(game_state.vocab_mastery["en"]["banana"]["right"]) == 2,
+		"Switching buddies must NEVER clear vocab_mastery")
+	_check(int(game_state.domain_stats["life"]["right"]) == 9 and game_state.total_play_days == 7 and game_state.completed_rounds == 10,
+		"Switching buddies must NEVER clear domain_stats, total_play_days, or completed_rounds")
+	_check(game_state.get_cottage_zone_items("window") == ["base-star", "p1-1"],
+		"Switching buddies must NEVER clear cottage decorations")
+
+	# 5. Legacy v3 -> v4 lossless save migration preserves all v3 fields!
+	var v3_save := {
+		"schema_version": 3,
+		"lang": "zh",
+		"total_play_days": 6,
+		"last_play_date": "2026-12-20",
+		"unlocked_stickers": ["p1-2", "p2-3"],
+		"unlocked_accessories": ["acc_star"],
+		"buddy_outfits": {"cat": {"head": "acc_star"}},
+		"placed_stickers": [{"id": "base-sun", "x": 0.4, "y": 0.5}],
+		"today_adventure": {"date": "2026-12-30", "theme_id": "picnic", "current_step": 2, "step1_done": true, "step2_done": false, "step3_done": false, "completed": false},
+		"completed_rounds": 5,
+	}
+	var fv3 := FileAccess.open(game_state.SAVE_PATH, FileAccess.WRITE)
+	fv3.store_string(JSON.stringify(v3_save))
+	fv3.close()
+	game_state.load_all()
+	_check(game_state.last_migration_status == "migrated", "v3 save must migrate cleanly to v4")
+	_check(game_state.unlocked_stickers == ["p1-2", "p2-3"] and str(game_state.today_adventure.get("theme_id", "")) == "picnic" and bool(game_state.today_adventure.get("step1_done", false)),
+		"v3->v4 migration must preserve stickers & today_adventure progress")
+
+	# 6. Live UI end-to-end: Enter Cottage from Village Hub, place a sticker, verify Buddy stays happy after 14-day gap,
+	#    switch buddy via modal, test joyful actions & verify layout across all 5 viewports x 3 languages!
+	game_state.cottage_decor = {"bed": [], "table": [], "window": []}
+	game_state.cottage_learned_skills = []
+	game_state.last_play_date = "2020-01-01" # Long gap -> Buddy must STILL be happy, NEVER hungry/sick/sad!
+	game_state.animal_id = "bunny"
+	game_state.set_lang("zh")
+
+	var main_scene := load("res://scenes/main.tscn") as PackedScene
+	var main := main_scene.instantiate() as Control
+	root.size = Vector2i(1024, 768)
+	root.add_child(main)
+	await process_frame
+	await process_frame
+
+	# Check compact Hub quick strip (BtnTodayAdventure + BtnBuddyCottage) fits cleanly across all 5 viewports x 3 langs!
+	for prof in ["desktop", "ipad_land", "ipad_port", "phone_port", "phone_land"]:
+		for tl in ["zh", "en", "both"]:
+			game_state.set_lang(tl)
+			main.show_screen("title", false)
+			main.call("apply_test_profile", prof)
+			await process_frame
+			await process_frame
+			var vp: Vector2 = main.get_viewport_rect().size
+			var adv_b := main.find_child("BtnTodayAdventure", true, false) as Button
+			var cot_b := main.find_child("BtnBuddyCottage", true, false) as Button
+			if _check(is_instance_valid(adv_b) and is_instance_valid(cot_b), "[%s/%s] Hub missing BtnTodayAdventure or BtnBuddyCottage" % [prof, tl]):
+				var ar := adv_b.get_global_rect()
+				var cr := cot_b.get_global_rect()
+				_check(ar.position.x >= -1.0 and cr.end.x <= vp.x + 1.5 and not ar.intersects(cr),
+					"[%s/%s] Hub Adventure/Cottage quick strip overflows or overlaps (%s vs %s, vp=%s)" % [prof, tl, str(ar), str(cr), str(vp)])
+
+	# Tap BtnBuddyCottage on Village Hub -> enters Cozy Cottage screen!
+	game_state.set_lang("zh")
+	main.call("apply_test_profile", "desktop")
+	main.show_screen("title", false)
+	await process_frame
+	var enter_btn := main.find_child("BtnBuddyCottage", true, false) as Button
+	enter_btn.emit_signal("pressed")
+	for _wc in range(30):
+		await create_timer(0.04).timeout
+		if str(main.get("_current_screen")) == "cottage":
+			break
+	await process_frame
+	await process_frame
+	_check(str(main.get("_current_screen")) == "cottage", "Clicking BtnBuddyCottage must enter cottage screen")
+
+	# Verify Buddy inside Cottage is strictly happy even after 6-year simulated break, and ZERO guilt labels appear!
+	var cot_buddy := main.find_child("CottageBuddy", true, false) as Control
+	_check(is_instance_valid(cot_buddy) and str(cot_buddy.get("feeling")) == "happy",
+		"Buddy inside Cozy Cottage must stay happy after any absence (never hungry/sick/sad!)")
+	var rendered_lbls := _collect_label_texts(main)
+	for lt in rendered_lbls:
+		var low := str(lt).to_lower()
+		for fw in forbidden_words:
+			_check(not (fw in low), "Cottage UI rendered forbidden guilt/hunger/sick text '%s' in '%s'" % [fw, str(lt)])
+
+	# Place a starter sticker in Window zone via live tray button!
+	var tray_sun := main.find_child("CottageTraySticker_base-sun", true, false) as Button
+	if _check(is_instance_valid(tray_sun), "Cottage tray must expose free starter sticker CottageTraySticker_base-sun"):
+		tray_sun.emit_signal("pressed")
+		await process_frame
+		await process_frame
+		_check(game_state.get_cottage_total_items() == 1 and "base-sun" in game_state.get_cottage_zone_items("window"),
+			"Tapping tray sticker in Cottage must place it into active zone")
+		_check(main.find_child("MilestoneChip_decorated_home", true, false) != null,
+			"Decorating Cottage must show positive MilestoneChip_decorated_home")
+
+	# Trigger joyful optional interactions (Grow Flower, Treat, Bubbles) -> positive milestones appear!
+	var btn_fl := main.find_child("BtnCottageFlower", true, false) as Button
+	if _check(is_instance_valid(btn_fl), "Cottage missing BtnCottageFlower"):
+		btn_fl.emit_signal("pressed")
+		await process_frame
+		await process_frame
+		_check(game_state.has_buddy_milestone("grew_flower") and main.find_child("CottageGrownFlower", true, false) != null,
+			"Growing a flower together must bloom CottageGrownFlower beside Buddy")
+
+	# Switch buddy inside Cottage via switcher modal -> keeps cottage decor & learning progress!
+	var sw_btn := main.find_child("BtnCottageSwitchBuddy", true, false) as Button
+	if _check(is_instance_valid(sw_btn), "Cottage missing BtnCottageSwitchBuddy"):
+		sw_btn.emit_signal("pressed")
+		await process_frame
+		var pick_cat := main.find_child("SwitchBuddy_cat", true, false) as Button
+		if _check(is_instance_valid(pick_cat), "Buddy switcher modal missing SwitchBuddy_cat"):
+			pick_cat.emit_signal("pressed")
+			await process_frame
+			await process_frame
+			_check(game_state.animal_id == "cat" and "base-sun" in game_state.get_cottage_zone_items("window"),
+				"Switching buddy inside Cottage must switch to Cat while preserving all decorations")
+
+	# Verify Cottage room slots & bottom tray fit cleanly across ALL 5 viewports x 3 languages!
+	for prof_c in ["desktop", "ipad_land", "ipad_port", "phone_port", "phone_land"]:
+		for tl_c in ["zh", "en", "both"]:
+			game_state.set_lang(tl_c)
+			main.show_screen("cottage", false)
+			main.call("apply_test_profile", prof_c)
+			await process_frame
+			await process_frame
+			var vpc: Vector2 = main.get_viewport_rect().size
+			var ctray := main.find_child("CottageTrayPanel", true, false) as Control
+			if _check(is_instance_valid(ctray), "[%s/%s] Cottage missing CottageTrayPanel" % [prof_c, tl_c]):
+				var trc := ctray.get_global_rect()
+				_check(trc.end.y <= vpc.y + 1.5 and trc.position.x >= -1.0 and trc.end.x <= vpc.x + 1.5,
+					"[%s/%s] CottageTrayPanel clips viewport (rect=%s, vp=%s)" % [prof_c, tl_c, str(trc), str(vpc)])
+			for z_id in ["window", "table", "bed"]:
+				var ztab := main.find_child("ZoneTab_" + z_id, true, false) as Button
+				_check(is_instance_valid(ztab) and ztab.get_global_rect().end.x <= vpc.x + 1.5,
+					"[%s/%s] ZoneTab_%s missing or clips x" % [prof_c, tl_c, z_id])
 
 	main.queue_free()
 	await process_frame

@@ -174,9 +174,12 @@ func build_hub(host: Control) -> void:
 	var village_stage := VBoxContainer.new()
 	village_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	village_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	village_stage.add_theme_constant_override("separation", 3 if is_ph_land else 5)
+	village_stage.add_theme_constant_override("separation", 3 if is_ph_land else 4)
 	village_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root_vb.add_child(village_stage)
+
+	# Prominent Hero Entry: Today's Little Adventure (今日小冒險 — 3 visual footprints, 1-tap start/resume!)
+	village_stage.add_child(TodayAdventure.build_hub_hero_banner(_app))
 
 	var lm_center := CenterContainer.new()
 	lm_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -186,36 +189,36 @@ func build_hub(host: Control) -> void:
 
 	var lm_grid := GridContainer.new()
 	lm_grid.columns = 3
-	var lm_sz := Vector2(206, 188)
-	var lm_hsep := 26
-	var lm_vsep := 10
+	var lm_sz := Vector2(206, 174)
+	var lm_hsep := 24
+	var lm_vsep := 8
 	var lm_lbl_sz := 18
 	var lm_badge_sz := 15
 	match prof:
 		"phone_port":
-			lm_sz = Vector2(148, 160)
+			lm_sz = Vector2(146, 146)
 			lm_hsep = 10
-			lm_vsep = 10
-			lm_lbl_sz = 11 if GameState.lang == "both" else 15
-			lm_badge_sz = 10 if GameState.lang == "both" else 13
-		"ipad_port":
-			lm_sz = Vector2(200, 190)
-			lm_hsep = 14
-			lm_vsep = 12
-			lm_lbl_sz = 15 if GameState.lang == "both" else 18
-			lm_badge_sz = 13 if GameState.lang == "both" else 15
-		"ipad_land":
-			lm_sz = Vector2(204, 164)
-			lm_hsep = 20
 			lm_vsep = 8
-			lm_lbl_sz = 17
-			lm_badge_sz = 14
-		"phone_land":
-			lm_sz = Vector2(168, 126)
-			lm_hsep = 16
+			lm_lbl_sz = 11 if GameState.lang == "both" else 14
+			lm_badge_sz = 10 if GameState.lang == "both" else 12
+		"ipad_port":
+			lm_sz = Vector2(198, 172)
+			lm_hsep = 14
+			lm_vsep = 10
+			lm_lbl_sz = 15 if GameState.lang == "both" else 17
+			lm_badge_sz = 13 if GameState.lang == "both" else 14
+		"ipad_land":
+			lm_sz = Vector2(202, 148)
+			lm_hsep = 20
 			lm_vsep = 6
-			lm_lbl_sz = 15
-			lm_badge_sz = 12
+			lm_lbl_sz = 16
+			lm_badge_sz = 13
+		"phone_land":
+			lm_sz = Vector2(166, 110)
+			lm_hsep = 16
+			lm_vsep = 4
+			lm_lbl_sz = 14
+			lm_badge_sz = 11
 	lm_grid.add_theme_constant_override("h_separation", lm_hsep)
 	lm_grid.add_theme_constant_override("v_separation", lm_vsep)
 	lm_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -228,6 +231,7 @@ func build_hub(host: Control) -> void:
 			"badge": "",
 			"cb": func(pt: Vector2):
 				AudioMgr.sfx_pick()
+				GameState.leave_adventure()
 				GameState.mode = "play"
 				open_playboard("topic", pt),
 		},
@@ -237,6 +241,7 @@ func build_hub(host: Control) -> void:
 			"badge": "",
 			"cb": func(pt: Vector2):
 				AudioMgr.sfx_pick()
+				GameState.leave_adventure()
 				GameState.mode = "practice"
 				open_playboard("topic", pt),
 		},
@@ -246,6 +251,7 @@ func build_hub(host: Control) -> void:
 			"badge": "",
 			"cb": func(pt: Vector2):
 				AudioMgr.sfx_pick()
+				GameState.leave_adventure()
 				GameState.mode = "peekaboo" if GameState.mode == "peekaboo" else "find"
 				open_playboard("room", pt),
 		},
@@ -255,6 +261,7 @@ func build_hub(host: Control) -> void:
 			"badge": "",
 			"cb": func(pt: Vector2):
 				AudioMgr.sfx_pick()
+				GameState.leave_adventure()
 				GameState.mode = "memory"
 				_app.show_screen("memory", true, pt),
 		},
@@ -264,6 +271,7 @@ func build_hub(host: Control) -> void:
 			"badge": GameState.music_progress(),
 			"cb": func(pt: Vector2):
 				AudioMgr.sfx_pick()
+				GameState.leave_adventure()
 				_app.show_screen("music", true, pt),
 		},
 		{
@@ -272,6 +280,7 @@ func build_hub(host: Control) -> void:
 			"badge": GameState.sticker_progress(),
 			"cb": func(pt: Vector2):
 				AudioMgr.sfx_pick()
+				GameState.leave_adventure()
 				_app.show_screen("stickers", true, pt),
 		},
 	]
@@ -372,8 +381,8 @@ func build_hub(host: Control) -> void:
 		buddies_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		buddy_safe_wrap.add_child(buddies_vb)
 
-		var b_act := 102 if is_ph_port else 134
-		var b_oth := 88 if is_ph_port else 116
+		var b_act := 96 if is_ph_port else 118
+		var b_oth := 84 if is_ph_port else 104
 		var f_lbl := 13 if is_ph_port else 15
 		if GameState.lang == "both":
 			f_lbl = 11 if is_ph_port else 13
@@ -399,8 +408,8 @@ func build_hub(host: Control) -> void:
 		buddy_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		buddy_safe_wrap.add_child(buddy_row)
 
-		var b_act := 94 if is_ph_land else (126 if is_ipad_land else 148)
-		var b_oth := 78 if is_ph_land else (100 if is_ipad_land else 116)
+		var b_act := 86 if is_ph_land else (114 if is_ipad_land else 138)
+		var b_oth := 72 if is_ph_land else (94 if is_ipad_land else 110)
 		var f_lbl := 12 if is_ph_land else (14 if is_ipad_land else 15)
 		if GameState.lang == "both":
 			f_lbl = 11 if is_ph_land else (12 if is_ipad_land else 13)

@@ -99,6 +99,108 @@ const BASE_STICKERS := [
 	{"id": "base-tree", "en": "Tree", "zh": "大樹", "src": "res://assets/felt/items/tree.png", "free": true},
 ]
 
+const COTTAGE_ZONES := [
+	{"id": "bed",    "en": "Sleep Nook", "zh": "睡覺的地方", "icon": "res://assets/felt/items/bed.png",    "max_items": 2},
+	{"id": "table",  "en": "Table",      "zh": "小桌子",     "icon": "res://assets/felt/items/lamp.png",   "max_items": 2},
+	{"id": "window", "en": "Window",     "zh": "窗邊",       "icon": "res://assets/felt/items/window.png", "max_items": 2},
+]
+
+const COTTAGE_MILESTONES := [
+	{"id": "grew_flower",      "en": "Grew a flower together",   "zh": "一起種出毛氈小花",   "icon": "res://assets/felt/items/flower.png"},
+	{"id": "picked_outfit",    "en": "Wearing your chosen hat",  "zh": "戴上你選的可愛打扮", "icon": "res://assets/felt/items/hat.png"},
+	{"id": "decorated_home",   "en": "Decorated cozy cottage",   "zh": "學會佈置溫暖小屋",   "icon": "res://assets/felt/items/lamp.png"},
+	{"id": "shared_treat",     "en": "Shared a yummy treat",     "zh": "一起分享美味點心",   "icon": "res://assets/felt/items/cookie.png"},
+	{"id": "bubble_play",      "en": "Sparkly bubble bath fun",  "zh": "開心的泡泡浴時光",   "icon": "res://assets/felt/toys/soap_bubble.png"},
+	{"id": "shared_adventure", "en": "Explored an adventure",    "zh": "一起完成小冒險",     "icon": "res://assets/felt/items/star-item.png"},
+]
+
+const ADVENTURE_THEMES := [
+	{
+		"id": "picnic",
+		"en": "Picnic Prep", "zh": "準備野餐",
+		"icon": "res://assets/felt/items/strawberry.png",
+		"story_en": "{name} is packing a yummy picnic!",
+		"story_zh": "{name}想一起準備香噴噴的野餐！",
+		"discover_cat": "food",
+		"review_items": ["apple", "banana", "milk"],
+		"new_items": ["strawberry", "watermelon", "grape", "pizza"],
+		"step2": {"kind": "find", "scene_id": "picnic", "targets": ["strawberry", "watermelon", "grape"]},
+		"stickers": ["p2-3", "base-sun", "base-flower"],
+	},
+	{
+		"id": "rainy_day",
+		"en": "Rainy Outing", "zh": "雨天出門",
+		"icon": "res://assets/felt/items/umbrella.png",
+		"story_en": "{name} hears raindrops! Let's get ready!",
+		"story_zh": "{name}聽到滴答下雨聲，一起準備出門吧！",
+		"discover_cat": "world",
+		"review_items": ["sun", "hat", "shoes"],
+		"new_items": ["rain", "umbrella", "rainbow", "coat"],
+		"step2": {"kind": "flashlight", "scene_id": "weather", "targets": ["umbrella", "rainbow", "rain"]},
+		"stickers": ["base-rainbow", "p2-5", "base-sun"],
+	},
+	{
+		"id": "zoo_friends",
+		"en": "Zoo Walk", "zh": "動物園散步",
+		"icon": "res://assets/felt/items/ani-lion.png",
+		"story_en": "{name} is visiting animal friends at the zoo!",
+		"story_zh": "{name}要去動物園找好朋友玩囉！",
+		"discover_cat": "animals",
+		"review_items": ["ani-duck", "ani-lion", "ani-frog"],
+		"new_items": ["ani-elephant", "ani-giraffe", "ani-panda", "ani-owl"],
+		"step2": {"kind": "peekaboo", "scene_id": "zoo", "targets": ["ani-lion", "ani-elephant", "ani-panda"]},
+		"stickers": ["base-butterfly", "base-tree", "p2-6"],
+	},
+	{
+		"id": "bedtime_stars",
+		"en": "Starry Bedtime", "zh": "晚安數星星",
+		"icon": "res://assets/felt/items/moon.png",
+		"story_en": "{name} is getting cozy for a starry bedtime!",
+		"story_zh": "{name}準備好溫馨的晚安小睡時光囉！",
+		"discover_cat": "home",
+		"review_items": ["bed", "book", "lamp"],
+		"new_items": ["moon", "star", "clock", "toy"],
+		"step2": {"kind": "flashlight", "scene_id": "home", "targets": ["bed", "lamp", "book"]},
+		"stickers": ["base-star", "p3-4", "p3-9"],
+	},
+	{
+		"id": "kitchen_bake",
+		"en": "Kitchen Treat", "zh": "小廚房點心",
+		"icon": "res://assets/felt/items/cake.png",
+		"story_en": "{name} is making a yummy kitchen treat!",
+		"story_zh": "{name}要在小廚房準備美味小點心！",
+		"discover_cat": "food",
+		"review_items": ["cookie", "cake", "cup"],
+		"new_items": ["bread", "juice", "banana", "apple"],
+		"step2": {"kind": "find", "scene_id": "kitchen", "targets": ["cake", "cookie", "milk"]},
+		"stickers": ["p1-1", "p2-1", "base-flower"],
+	},
+	{
+		"id": "dress_up_park",
+		"en": "Park Dress-Up", "zh": "公園穿新衣",
+		"icon": "res://assets/felt/items/hat.png",
+		"story_en": "{name} wants to dress up for the park!",
+		"story_zh": "{name}想換好可愛衣服去公園玩！",
+		"discover_cat": "clothes",
+		"review_items": ["hat", "shoes", "shirt"],
+		"new_items": ["dress", "coat", "scarf", "socks"],
+		"step2": {"kind": "peekaboo", "scene_id": "closet", "targets": ["hat", "shoes", "dress"]},
+		"stickers": ["p1-2", "base-flower", "base-rainbow"],
+	},
+	{
+		"id": "playground_count",
+		"en": "Sunny Park", "zh": "遊樂場數一數",
+		"icon": "res://assets/felt/items/carousel.png",
+		"story_en": "{name} is playing at the sunny playground!",
+		"story_zh": "{name}要去陽光照耀的遊樂場玩囉！",
+		"discover_cat": "playground",
+		"review_items": ["ball", "slide", "swing"],
+		"new_items": ["carousel", "bike", "tree", "flower"],
+		"step2": {"kind": "count", "scene_id": "playground", "category": "numbers", "targets": []},
+		"stickers": ["base-sun", "base-tree", "p2-9"],
+	},
+]
+
 const STICKER_BOOKS := [
 	{
 		"id": 1, "en": "Book 1 · Friends", "zh": "第 1 本 · 好朋友",
@@ -247,6 +349,7 @@ const TRAD_TO_SIMP := {
 	"屬": "属", "碼": "码", "暫": "暂", "餘": "余", "儲": "储", "輸": "输", "預": "预",
 	"週": "周", "彙": "汇", "議": "议", "態": "态", "統": "统", "報": "报",
 	"礎": "础", "獲": "获", "創": "创",
+	"別": "别", "佈": "布", "繼": "继", "莊": "庄", "驟": "骤",
 }
 
 const MEMORY_ITEM_POOL: Array[String] = [
@@ -465,6 +568,34 @@ const UI_STRINGS := {
 	"eye_warm_off": {"en": "Night Warm OFF", "zh": "夜間暖色：關"},
 	"eye_motion_on": {"en": "Reduce Motion ON", "zh": "減少動態：開"},
 	"eye_motion_off": {"en": "Reduce Motion OFF", "zh": "減少動態：關"},
+	"adv_title": {"en": "Today's Adventure", "zh": "今日小冒險"},
+	"adv_step1": {"en": "Discover", "zh": "1. 發現"},
+	"adv_step2": {"en": "Hands-On", "zh": "2. 動手"},
+	"adv_step3": {"en": "Create & Goodnight", "zh": "3. 創作與道別"},
+	"adv_start_btn": {"en": "Start 3-step adventure!", "zh": "出發！走三個腳印玩一玩"},
+	"adv_continue_fmt": {"en": "Continue Step %d", "zh": "從第 %d 步繼續冒險"},
+	"adv_done_today": {"en": "Adventure done today!", "zh": "今日小冒險完成囉！"},
+	"adv_restart": {"en": "Play Again from Step 1", "zh": "從第 1 步重新玩"},
+	"adv_step3_prompt": {"en": "Pick a sticker to decorate, then say goodnight!", "zh": "挑一張主題貼紙佈置草地，再跟夥伴道晚安！"},
+	"adv_goodnight_btn": {"en": "Say Goodnight", "zh": "跟夥伴道晚安"},
+	"adv_goodnight_title": {"en": "Sweet dreams, little friend!", "zh": "晚安！今天玩得好開心！"},
+	"adv_goodnight_sub": {"en": "{name} is ready for a cozy rest. See you next time!", "zh": "{name}準備去休息囉，我們下次再一起冒險！"},
+	"adv_goodnight_home": {"en": "Back to Village", "zh": "回毛氈村莊"},
+	"btn_cottage": {"en": "Buddy Cottage", "zh": "夥伴小屋"},
+	"cottage_title": {"en": "Buddy's Cozy Cottage", "zh": "夥伴溫暖小屋"},
+	"cottage_hint": {"en": "Tap a zone & pick a sticker to decorate!", "zh": "選一個小角落，放上你喜歡的貼紙吧！"},
+	"cottage_zone_full": {"en": "This spot has 2 items! Tap another zone or tap an item to swap.", "zh": "這個小角落放滿 2 個囉！可以換別的角落或點一下已放的東西交換。"},
+	"cottage_remove_item": {"en": "Put Away", "zh": "收起來"},
+	"cottage_btn_treat": {"en": "Treat", "zh": "小點心"},
+	"cottage_btn_bubble": {"en": "Bubbles", "zh": "泡泡浴"},
+	"cottage_btn_flower": {"en": "Flower", "zh": "種小花"},
+	"cottage_btn_dress": {"en": "Dress Up", "zh": "穿衣服"},
+	"cottage_skills_title": {"en": "Learned Together", "zh": "一起學會的事"},
+	"cottage_skills_empty": {"en": "Play, decorate, or dress up to make happy memories!", "zh": "佈置小屋、種小花或幫夥伴穿衣，都會成為快樂記憶喔！"},
+	"cottage_treat_say": {"en": "Yummy treat! Thank you!", "zh": "好好吃的小點心！謝謝你！"},
+	"cottage_bubble_say": {"en": "Pop pop bubbles! So sparkly!", "zh": "亮晶晶泡泡浴！好開心！"},
+	"cottage_flower_say": {"en": "Look! We grew a cozy flower together!", "zh": "哇！我們一起種出一朵毛氈小花啦！"},
+	"cottage_buddy_switch": {"en": "Invite Buddy", "zh": "換夥伴來玩"},
 }
 
 var ITEMS: Dictionary = {}
@@ -578,6 +709,23 @@ func get_sticker(sid: String) -> Dictionary:
 		if s["id"] == sid:
 			return s
 	return {}
+
+func get_adventure_theme(theme_id: String) -> Dictionary:
+	for th in ADVENTURE_THEMES:
+		if str(th["id"]) == theme_id:
+			return th
+	return ADVENTURE_THEMES[0]
+
+func get_adventure_theme_by_index(idx: int) -> Dictionary:
+	var n := ADVENTURE_THEMES.size()
+	var safe_i := ((idx % n) + n) % n
+	return ADVENTURE_THEMES[safe_i]
+
+func get_cottage_zone(zone_id: String) -> Dictionary:
+	for z in COTTAGE_ZONES:
+		if str(z["id"]) == zone_id:
+			return z
+	return COTTAGE_ZONES[0]
 
 func all_music() -> Array:
 	var out: Array = []

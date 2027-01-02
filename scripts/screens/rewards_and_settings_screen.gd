@@ -387,7 +387,7 @@ func _build_adventure_step3_canvas(parent_vb: VBoxContainer, host: Control) -> v
 
 		var cap_st: Dictionary = st
 		b.pressed.connect(func():
-			AudioMgr.sfx_star()
+			AudioMgr.sfx_cottage_place()
 			GameState.set_adventure_picked_sticker(str(cap_st["id"]))
 			var placed_ok := GameState.add_placed_sticker(str(cap_st["id"]), randf_range(0.24, 0.76), randf_range(0.22, 0.62))
 			if not placed_ok:
@@ -559,7 +559,7 @@ func _build_sticker_play_canvas(parent_vb: VBoxContainer) -> void:
 			b.pressed.connect(func():
 				var added := GameState.add_placed_sticker(cap_st["id"], randf_range(0.22, 0.78), randf_range(0.24, 0.72))
 				if added:
-					AudioMgr.sfx_star()
+					AudioMgr.sfx_cottage_place()
 					AudioMgr.speak_bilingual(cap_st["en"] + "!", cap_st["zh"] + "！")
 					_app.show_screen("stickers", false)
 				else:

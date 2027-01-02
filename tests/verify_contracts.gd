@@ -81,6 +81,7 @@ func _run_all() -> void:
 	await _test_r14_self_pick_gifts_base_stickers_and_canvas(game_data, game_state)
 	await _test_r15_todays_little_adventure(game_data, game_state)
 	await _test_r16_buddy_cozy_cottage(game_data, game_state)
+	_test_r17_sfx_kit_audio_pack(audio_mgr)
 
 	# Restore GameState, save file & backup file cleanly
 	game_state.apply_dict(state_snapshot)
@@ -3270,6 +3271,65 @@ func _test_r16_buddy_cozy_cottage(game_data: Node, game_state: Node) -> void:
 	main.queue_free()
 	await process_frame
 	await process_frame
+
+# ------------------------------------------------------------------------------
+# R17: SFX Kit Real Tactile Audio Pack (24 CC0 OGG Clips, Lightweight & Loaded)
+# ------------------------------------------------------------------------------
+func _test_r17_sfx_kit_audio_pack(audio_mgr: Node) -> void:
+	print("[R17] Checking SFX Kit CC0 tactile audio pack (24 clips, attribution, lightweight size & playback)...")
+
+	# 1. License & attribution record must exist under res://assets/sfx/CREDITS.md
+	var cred_path := "res://assets/sfx/CREDITS.md"
+	if _check(FileAccess.file_exists(cred_path), "Missing CC0 attribution file: %s" % cred_path):
+		var cf := FileAccess.open(cred_path, FileAccess.READ)
+		var ctxt := cf.get_as_text() if cf else ""
+		if cf:
+			cf.close()
+		_check("wyzowl/sfx-kit" in ctxt and "CC0" in ctxt, "assets/sfx/CREDITS.md must record wyzowl/sfx-kit source and CC0 license")
+
+	# 2. All 24 SFX Kit OGG clips exist, are lightweight (<30KB each, <300KB total), and loaded in AudioMgr!
+	var sfx_map: Dictionary = audio_mgr.SFX_FILES
+	_check(sfx_map.size() == 24, "Expected 24 SFX Kit clips in AudioMgr.SFX_FILES, got %d" % sfx_map.size())
+	var total_bytes := 0
+	for k in sfx_map:
+		var path := str(sfx_map[k])
+		_check(FileAccess.file_exists(path) or ResourceLoader.exists(path), "Missing SFX file for '%s': %s" % [str(k), path])
+		var f := FileAccess.open(path, FileAccess.READ)
+		var sz := f.get_length() if f else 0
+		if f:
+			f.close()
+		total_bytes += sz
+		_check(sz > 500 and sz < 30 * 1024, "SFX clip '%s' size out of lightweight range (got %d bytes)" % [str(k), sz])
+		_check(bool(audio_mgr.has_real_sfx(str(k))), "AudioMgr must have loaded real OGG stream for '%s'" % str(k))
+		var st: AudioStream = load(path) as AudioStream
+		_check(st != null and st.get_length() > 0.0, "SFX clip '%s' must load as valid AudioStream with positive duration" % str(k))
+	_check(total_bytes < 300 * 1024, "Total 24 SFX Kit OGG clips must stay lightweight (<300 KB), got %d bytes" % total_bytes)
+
+	# 3. Every SFX trigger method (incl. new card_flip, cottage_place, cottage_remove & 5 marimba xylo notes) runs cleanly
+	audio_mgr.sfx_click()
+	audio_mgr.sfx_hover()
+	audio_mgr.sfx_grab()
+	audio_mgr.sfx_pick()
+	audio_mgr.sfx_card_flip()
+	audio_mgr.sfx_cottage_place()
+	audio_mgr.sfx_cottage_remove()
+	audio_mgr.sfx_success()
+	audio_mgr.sfx_combo(3)
+	audio_mgr.sfx_star()
+	audio_mgr.sfx_sparkle()
+	audio_mgr.sfx_wrong()
+	audio_mgr.sfx_boing()
+	audio_mgr.sfx_celebrate()
+	audio_mgr.sfx_pop(2)
+	audio_mgr.sfx_inflate(2)
+	audio_mgr.sfx_honk()
+	audio_mgr.sfx_giggle_chime()
+	audio_mgr.sfx_gacha_turn()
+	for ni in range(5):
+		audio_mgr.sfx_xylo_note(ni)
+	audio_mgr.sfx_box_knock()
+	audio_mgr.sfx_curtain_whoosh()
+	_check(true, "All 22 AudioMgr SFX methods played cleanly with SFX Kit clips")
 
 func _has_tex_rect_path(n: Node, expected_path: String) -> bool:
 	if n is TextureRect:

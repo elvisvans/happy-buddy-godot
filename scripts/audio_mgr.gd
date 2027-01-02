@@ -107,6 +107,35 @@ var _voice_random_idx: int = 0
 var _last_hover_ms: int = 0
 var _web_audio_unlocked: bool = false
 
+const SFX_FILES := {
+	"click":          "res://assets/sfx/click.ogg",
+	"hover":          "res://assets/sfx/hover.ogg",
+	"grab":           "res://assets/sfx/grab.ogg",
+	"pick":           "res://assets/sfx/pick.ogg",
+	"card_flip":      "res://assets/sfx/card_flip.ogg",
+	"cottage_place":  "res://assets/sfx/cottage_place.ogg",
+	"cottage_remove": "res://assets/sfx/cottage_remove.ogg",
+	"success":        "res://assets/sfx/success.ogg",
+	"star":           "res://assets/sfx/star.ogg",
+	"sparkle":        "res://assets/sfx/sparkle.ogg",
+	"wrong":          "res://assets/sfx/wrong.ogg",
+	"boing":          "res://assets/sfx/boing.ogg",
+	"celebrate":      "res://assets/sfx/celebrate.ogg",
+	"pop":            "res://assets/sfx/pop.ogg",
+	"inflate":        "res://assets/sfx/inflate.ogg",
+	"giggle":         "res://assets/sfx/giggle.ogg",
+	"gacha":          "res://assets/sfx/gacha.ogg",
+	"knock":          "res://assets/sfx/knock.ogg",
+	"whoosh":         "res://assets/sfx/whoosh.ogg",
+	"xylo_1":         "res://assets/sfx/xylo_1.ogg",
+	"xylo_2":         "res://assets/sfx/xylo_2.ogg",
+	"xylo_3":         "res://assets/sfx/xylo_3.ogg",
+	"xylo_4":         "res://assets/sfx/xylo_4.ogg",
+	"xylo_5":         "res://assets/sfx/xylo_5.ogg",
+}
+
+var _sfx_streams: Dictionary = {} # key -> AudioStream (CC0 SFX Kit OGG clips)
+
 var _wav_click: AudioStreamWAV
 var _wav_hover: AudioStreamWAV
 var _wav_grab: AudioStreamWAV
@@ -127,9 +156,9 @@ var _wav_knock: AudioStreamWAV
 var _wav_whoosh: AudioStreamWAV
 
 func _ready() -> void:
-	for i in range(6):
+	for i in range(8):
 		var p := AudioStreamPlayer.new()
-		p.volume_db = -4.0
+		p.volume_db = -3.5
 		add_child(p)
 		_sfx_players.append(p)
 	_music_player = AudioStreamPlayer.new()
@@ -145,6 +174,7 @@ func _ready() -> void:
 	_voice_wait_timer.timeout.connect(_poll_zh_tts_before_en_voice)
 	add_child(_voice_wait_timer)
 	_load_en_voice_manifest()
+	_load_sfx_kit_streams()
 
 	# Synthesize cheerful toddler-friendly wooden toybox & marimba chimes cleanly in memory
 	_wav_click = _synth_notes([[587.3, 0.055, 0.24]])
@@ -290,12 +320,39 @@ func _synth_honk() -> AudioStreamWAV:
 	wav.data = bytes
 	return wav
 
-func _play_sfx(wav: AudioStreamWAV, pitch: float = 1.0, vol_db: float = -4.0) -> void:
-	if wav == null:
+func _load_sfx_kit_streams() -> void:
+	_sfx_streams.clear()
+	for k in SFX_FILES:
+		var path: String = str(SFX_FILES[k])
+		if ResourceLoader.exists(path):
+			var st := load(path) as AudioStream
+			if st != null:
+				_sfx_streams[k] = st
+
+func _exit_tree() -> void:
+	for p in _sfx_players:
+		if is_instance_valid(p):
+			p.stop()
+			p.stream = null
+	_sfx_streams.clear()
+
+func has_real_sfx(key: String) -> bool:
+	return _sfx_streams.has(key) and _sfx_streams[key] is AudioStream
+
+func get_loaded_sfx_keys() -> Array:
+	return _sfx_streams.keys()
+
+func _pick_sfx(key: String, fallback: AudioStream) -> AudioStream:
+	if _sfx_streams.has(key):
+		return _sfx_streams[key] as AudioStream
+	return fallback
+
+func _play_sfx(stream: AudioStream, pitch: float = 1.0, vol_db: float = -3.5) -> void:
+	if stream == null:
 		return
 	var p := _sfx_players[_sfx_idx]
 	_sfx_idx = (_sfx_idx + 1) % _sfx_players.size()
-	p.stream = wav
+	p.stream = stream
 	p.pitch_scale = pitch
 	p.volume_db = vol_db
 	p.play()
@@ -309,55 +366,74 @@ func _ensure_web_audio_unlocked() -> void:
 
 func sfx_click() -> void:
 	_ensure_web_audio_unlocked()
-	_play_sfx(_wav_click, 1.0, -4.0)
+	_play_sfx(_pick_sfx("click", _wav_click), randf_range(0.97, 1.04), -3.0)
 func sfx_hover() -> void:
 	var now := Time.get_ticks_msec()
 	if now - _last_hover_ms < 85:
 		return
 	_last_hover_ms = now
-	_play_sfx(_wav_hover, randf_range(0.95, 1.12), -9.0)
+	_play_sfx(_pick_sfx("hover", _wav_hover), randf_range(0.96, 1.08), -7.0)
 func sfx_grab() -> void:
 	_ensure_web_audio_unlocked()
-	_play_sfx(_wav_grab, randf_range(0.96, 1.06), -5.0)
+	_play_sfx(_pick_sfx("grab", _wav_grab), randf_range(0.95, 1.06), -3.0)
 func sfx_pick() -> void:
 	_ensure_web_audio_unlocked()
-	_play_sfx(_wav_pick, 1.0, -4.0)
-func sfx_success() -> void: _play_sfx(_wav_success, 1.0, -3.5)
+	_play_sfx(_pick_sfx("pick", _wav_pick), randf_range(0.97, 1.05), -3.5)
+func sfx_card_flip() -> void:
+	_ensure_web_audio_unlocked()
+	_play_sfx(_pick_sfx("card_flip", _wav_click), randf_range(0.96, 1.06), -2.5)
+func sfx_cottage_place() -> void:
+	_ensure_web_audio_unlocked()
+	_play_sfx(_pick_sfx("cottage_place", _wav_star), randf_range(0.98, 1.04), -2.5)
+func sfx_cottage_remove() -> void:
+	_ensure_web_audio_unlocked()
+	_play_sfx(_pick_sfx("cottage_remove", _wav_click), randf_range(0.96, 1.04), -3.5)
+func sfx_success() -> void:
+	_play_sfx(_pick_sfx("success", _wav_success), 1.0, -2.5)
 func sfx_combo(streak: int) -> void:
-	var pitch := clampf(1.0 + float(maxi(0, streak - 1)) * 0.06, 1.0, 1.32)
-	_play_sfx(_wav_success, pitch, -3.0)
-func sfx_star() -> void: _play_sfx(_wav_star, randf_range(0.98, 1.08), -4.5)
-func sfx_sparkle() -> void: _play_sfx(_wav_sparkle, randf_range(0.96, 1.08), -5.5)
-func sfx_wrong() -> void: _play_sfx(_wav_wrong, 1.0, -5.0)
-func sfx_boing() -> void: _play_sfx(_wav_boing, randf_range(0.95, 1.08), -4.5)
-func sfx_celebrate() -> void: _play_sfx(_wav_celebrate, 1.0, -3.0)
+	var pitch := clampf(1.0 + float(maxi(0, streak - 1)) * 0.045, 1.0, 1.20)
+	_play_sfx(_pick_sfx("success", _wav_success), pitch, -2.5)
+func sfx_star() -> void:
+	_play_sfx(_pick_sfx("star", _wav_star), randf_range(0.98, 1.05), -3.5)
+func sfx_sparkle() -> void:
+	_play_sfx(_pick_sfx("sparkle", _wav_sparkle), randf_range(0.96, 1.06), -4.0)
+func sfx_wrong() -> void:
+	_play_sfx(_pick_sfx("wrong", _wav_wrong), 1.0, -4.5)
+func sfx_boing() -> void:
+	_play_sfx(_pick_sfx("boing", _wav_boing), randf_range(0.96, 1.06), -3.5)
+func sfx_celebrate() -> void:
+	_play_sfx(_pick_sfx("celebrate", _wav_celebrate), 1.0, -2.0)
 func sfx_pop(step: int = 0) -> void:
 	_ensure_web_audio_unlocked()
-	var pitch := clampf(0.92 + float(step) * 0.11, 0.90, 1.65)
-	_play_sfx(_wav_pop, pitch, -3.5)
+	var pitch := clampf(0.92 + float(step) * 0.08, 0.90, 1.35)
+	_play_sfx(_pick_sfx("pop", _wav_pop), pitch, -2.5)
 func sfx_inflate(step: int = 0) -> void:
 	_ensure_web_audio_unlocked()
-	var pitch := clampf(0.88 + float(step) * 0.14, 0.88, 1.55)
-	_play_sfx(_wav_inflate, pitch, -4.0)
+	var pitch := clampf(0.90 + float(step) * 0.09, 0.88, 1.30)
+	_play_sfx(_pick_sfx("inflate", _wav_inflate), pitch, -3.5)
 func sfx_honk() -> void:
 	_ensure_web_audio_unlocked()
 	_play_sfx(_wav_honk, randf_range(0.97, 1.05), -3.5)
 func sfx_giggle_chime() -> void:
-	_play_sfx(_wav_giggle, 1.0, -3.5)
+	_play_sfx(_pick_sfx("giggle", _wav_giggle), 1.0, -2.5)
 func sfx_gacha_turn() -> void:
 	_ensure_web_audio_unlocked()
-	_play_sfx(_wav_gacha, randf_range(0.96, 1.04), -3.5)
+	_play_sfx(_pick_sfx("gacha", _wav_gacha), randf_range(0.96, 1.04), -3.0)
 func sfx_xylo_note(note_idx: int = 0) -> void:
 	_ensure_web_audio_unlocked()
-	var ratios := [1.0, 1.1225, 1.2599, 1.4983, 1.6818]
-	var pitch: float = ratios[clampi(note_idx, 0, ratios.size() - 1)]
-	_play_sfx(_wav_xylo, pitch, -3.0)
+	var idx := clampi(note_idx, 0, 4)
+	var key := "xylo_%d" % (idx + 1)
+	if has_real_sfx(key):
+		_play_sfx(_sfx_streams[key] as AudioStream, 1.0, -2.0)
+	else:
+		var ratios := [1.0, 1.1225, 1.2599, 1.4983, 1.6818]
+		_play_sfx(_wav_xylo, ratios[idx], -3.0)
 func sfx_box_knock() -> void:
 	_ensure_web_audio_unlocked()
-	_play_sfx(_wav_knock, randf_range(0.94, 1.08), -3.5)
+	_play_sfx(_pick_sfx("knock", _wav_knock), randf_range(0.94, 1.08), -2.5)
 func sfx_curtain_whoosh() -> void:
 	_ensure_web_audio_unlocked()
-	_play_sfx(_wav_whoosh, randf_range(0.96, 1.06), -3.5)
+	_play_sfx(_pick_sfx("whoosh", _wav_whoosh), randf_range(0.96, 1.05), -2.5)
 
 func toggle_music() -> void:
 	if music_on:

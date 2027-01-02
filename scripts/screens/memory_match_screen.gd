@@ -365,7 +365,7 @@ func _on_card_tap(idx: int) -> void:
 	var card_node: ToyWidgets.FeltMemoryCard = entry["node"]
 	if is_instance_valid(card_node):
 		card_node.set_flipped(true, true)
-	AudioMgr.sfx_click()
+	AudioMgr.sfx_card_flip()
 
 	var item := GameData.get_item(str(entry["id"]))
 	AudioMgr.speak_bilingual(item["en"], item["zh"], item["en"], item["zh"])

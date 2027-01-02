@@ -215,7 +215,7 @@ func build_screen(host: Control) -> void:
 		var cap_z := selected_zone
 		var cap_s := selected_slot
 		rem_btn.pressed.connect(func():
-			AudioMgr.sfx_click()
+			AudioMgr.sfx_cottage_remove()
 			GameState.remove_cottage_sticker(cap_z, cap_s)
 			selected_slot = -1
 			_app.show_screen("cottage", false)
@@ -256,7 +256,7 @@ func build_screen(host: Control) -> void:
 		sb.pressed.connect(func():
 			var ok := GameState.place_cottage_sticker(selected_zone, str(cap_st["id"]), selected_slot)
 			if ok:
-				AudioMgr.sfx_star()
+				AudioMgr.sfx_cottage_place()
 				selected_slot = -1
 				_app._stage.burst_stars(sb.global_position + sb.size * 0.5, 14, Color("#ffe066"))
 				_app._stage.burst_hearts(sb.global_position + sb.size * 0.5, 6)
